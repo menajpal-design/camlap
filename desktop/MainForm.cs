@@ -500,7 +500,7 @@ public sealed partial class MainForm : Form
         }
 
         AddQuickAction("📷", "স্মার্ট স্ক্যান", _teal, () => StartSmartScanFlow());
-        AddQuickAction("🖼️", "ছবি ইমপোর্ট", Color.FromArgb(59, 130, 246), () => ImportImagesToNewDoc(openCropFirst: false));
+        AddQuickAction("🖼️", "ছবি ইমপোর্ট", Color.FromArgb(59, 130, 246), () => ImportImagesToNewDoc(openCropFirst: true));
         AddQuickAction("📄", "PDF ইমপোর্ট", Color.FromArgb(239, 68, 68), () => ImportExternalPdfToVault());
         AddQuickAction("💳", "আইডি কার্ড", Color.FromArgb(16, 185, 129), () => NavigateTo("studio_idcard", "💳 আইডি কার্ড (২-সাইড A4)", showBack: true));
         AddQuickAction("🪪", "আইডি ফটো", Color.FromArgb(139, 92, 246), () => NavigateTo("studio_passport", "🪪 পাসপোর্ট / আইডি ফটো স্টুডিও", showBack: true));
@@ -1271,7 +1271,24 @@ public sealed partial class MainForm : Form
 
         if (openCropFirst && _docRawPages.Count > 0)
         {
-            OpenCropDialogForCurrentPage();
+            for (int i = 0; i < _docRawPages.Count; i++)
+            {
+                _docCurrentIndex = i;
+                RefreshDocEditorUi();
+                using var dlg = new CropDialog(_docRawPages[i], autoDetect: true);
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.CroppedResult != null)
+                {
+                    _docRawPages[i].Dispose();
+                    _docRawPages[i] = dlg.CroppedResult;
+                    ReprocessCurrentDocPage();
+                }
+                else
+                {
+                    break;
+                }
+            }
+            _docCurrentIndex = 0;
+            RefreshDocEditorUi();
         }
     }
 
@@ -1694,7 +1711,7 @@ public sealed partial class MainForm : Form
 
         AddGroup("📂 ইমপোর্ট", new (string, string, Action)[]
         {
-            ("🖼️", "ছবি ইমপোর্ট", () => ImportImagesToNewDoc(openCropFirst: false)),
+            ("🖼️", "ছবি ইমপোর্ট", () => ImportImagesToNewDoc(openCropFirst: true)),
             ("📄", "PDF ইমপোর্ট", () => ImportExternalPdfToVault())
         });
 

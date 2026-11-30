@@ -105,7 +105,16 @@ function setupBatchUploadHandlers() {
                     reader.onload = (evt) => openCropScreen(evt.target.result);
                     reader.readAsDataURL(files[0]);
                 } else if (files.length > 1) {
-                    handleBatchFileUpload(files);
+                    Promise.all(files.map(f => new Promise((res) => {
+                        const r = new FileReader();
+                        r.onload = (ev) => res(ev.target.result);
+                        r.onerror = () => res(null);
+                        r.readAsDataURL(f);
+                    }))).then((urls) => {
+                        const valid = urls.filter(Boolean);
+                        if (valid.length === 1) openCropScreen(valid[0]);
+                        else if (valid.length > 1) openCropScreen(null, valid);
+                    });
                 }
                 e.target.value = '';
             }

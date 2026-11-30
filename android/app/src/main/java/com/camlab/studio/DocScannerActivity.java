@@ -647,7 +647,8 @@ public class DocScannerActivity extends AppCompatActivity {
                 currentPageIdx = filteredPages.size() - 1;
                 dirty = true;
                 refreshPreview();
-                saveToStore(false);
+                // CamScanner exact flow: immediately open full-screen 8-handle crop screen
+                openInteractiveCropDialog();
             });
         });
     }
@@ -659,37 +660,80 @@ public class DocScannerActivity extends AppCompatActivity {
                 (idx < uncroppedPages.size()) ? uncroppedPages.get(idx) : rawPages.get(idx)
         };
 
+        android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(Color.parseColor("#0F172A"));
+        wrap.setBackgroundColor(Color.parseColor("#0B0F19"));
+        wrap.setFitsSystemWindows(true);
 
+        // Top Bar
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(Color.parseColor("#111827"));
+        topBar.setPadding(20, 18, 20, 18);
+
+        Button btnCancel = new Button(this);
+        btnCancel.setText("✕ বাতিল");
+        btnCancel.setAllCaps(false);
+        btnCancel.setTextColor(Color.WHITE);
+        btnCancel.setBackgroundColor(Color.TRANSPARENT);
+        btnCancel.setOnClickListener(v -> dialog.dismiss());
+
+        TextView tvCropTitle = new TextView(this);
+        tvCropTitle.setText("✂️ ক্রপ করুন (" + (idx + 1) + "/" + rawPages.size() + ")");
+        tvCropTitle.setTextColor(Color.WHITE);
+        tvCropTitle.setTextSize(15f);
+        tvCropTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvCropTitle.setGravity(Gravity.CENTER);
+        tvCropTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        topBar.addView(btnCancel);
+        topBar.addView(tvCropTitle);
+
+        // Full-Screen 8-Handle CornerCropView with Magnifier Loupe
         CornerCropView cropView = new CornerCropView(this);
-        cropView.setBackgroundColor(Color.parseColor("#0F172A"));
-        float density = getResources().getDisplayMetrics().density;
+        cropView.setBackgroundColor(Color.parseColor("#0B0F19"));
         cropView.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Math.round(380 * density)
-        ));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         PointF[] detected = NativeImageUtils.detectDocumentQuadLive(workingSrc[0]);
         cropView.setImageAndCorners(workingSrc[0], detected);
 
+        // CamScanner Bottom Action Bar: Rotate Left | Rotate Right | Full/Auto | Next ->
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
-        bar.setPadding(16, 10, 16, 10);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Color.parseColor("#111827"));
+        bar.setPadding(16, 16, 16, 20);
 
-        Button btnRot = new Button(this);
-        btnRot.setText("⟲ ঘোরান");
-        btnRot.setAllCaps(false);
-        btnRot.setOnClickListener(v -> {
+        Button btnRotL = new Button(this);
+        btnRotL.setText("↺ বামে");
+        btnRotL.setAllCaps(false);
+        btnRotL.setTextColor(Color.WHITE);
+        btnRotL.setBackgroundColor(Color.TRANSPARENT);
+        btnRotL.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnRotL.setOnClickListener(v -> {
+            workingSrc[0] = NativeImageUtils.rotateBitmap(workingSrc[0], -90f);
+            cropView.setImageAndCorners(workingSrc[0], NativeImageUtils.detectDocumentQuadLive(workingSrc[0]));
+        });
+
+        Button btnRotR = new Button(this);
+        btnRotR.setText("↻ ডানে");
+        btnRotR.setAllCaps(false);
+        btnRotR.setTextColor(Color.WHITE);
+        btnRotR.setBackgroundColor(Color.TRANSPARENT);
+        btnRotR.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btnRotR.setOnClickListener(v -> {
             workingSrc[0] = NativeImageUtils.rotateBitmap(workingSrc[0], 90f);
-            PointF[] det2 = NativeImageUtils.detectDocumentQuadLive(workingSrc[0]);
-            cropView.setImageAndCorners(workingSrc[0], det2);
+            cropView.setImageAndCorners(workingSrc[0], NativeImageUtils.detectDocumentQuadLive(workingSrc[0]));
         });
 
         Button btnFullToggle = new Button(this);
         btnFullToggle.setText("⛶ সম্পূর্ণ");
         btnFullToggle.setAllCaps(false);
+        btnFullToggle.setTextColor(Color.WHITE);
+        btnFullToggle.setBackgroundColor(Color.TRANSPARENT);
+        btnFullToggle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btnFullToggle.setOnClickListener(v -> {
             if (cropView.isFullImage()) {
                 cropView.restoreAutoQuad();
@@ -700,32 +744,42 @@ public class DocScannerActivity extends AppCompatActivity {
             }
         });
 
-        bar.addView(btnRot);
+        Button btnNext = new Button(this);
+        btnNext.setText("পরবর্তী →");
+        btnNext.setAllCaps(false);
+        btnNext.setTextColor(Color.WHITE);
+        btnNext.setBackgroundResource(R.drawable.bg_btn_primary);
+        btnNext.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f));
+        btnNext.setOnClickListener(v -> {
+            PointF[] pts = cropView.getNormalizedCorners();
+            final Bitmap finalSrc = workingSrc[0];
+            dialog.dismiss();
+            executor.execute(() -> {
+                Bitmap warped = NativeImageUtils.perspectiveCropWithQuad(finalSrc, pts);
+                Bitmap proc = processBitmap(warped);
+                runOnUiThread(() -> {
+                    if (idx < uncroppedPages.size()) uncroppedPages.set(idx, finalSrc);
+                    rawPages.set(idx, warped);
+                    filteredPages.set(idx, proc);
+                    dirty = true;
+                    refreshPreview();
+                    saveToStore(false);
+                    Toast.makeText(this, "✂️ পার্সপেক্টিভ ক্রপ ও ফিল্টার সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                });
+            });
+        });
+
+        bar.addView(btnRotL);
+        bar.addView(btnRotR);
         bar.addView(btnFullToggle);
+        bar.addView(btnNext);
+
+        wrap.addView(topBar);
         wrap.addView(cropView);
         wrap.addView(bar);
 
-        new AlertDialog.Builder(this)
-                .setTitle("✂️ ৮-হ্যান্ডেল ক্রপ (টেনে ঠিক করুন)")
-                .setView(wrap)
-                .setPositiveButton("✓ ক্রপ সম্পন্ন", (d, w) -> {
-                    PointF[] pts = cropView.getNormalizedCorners();
-                    final Bitmap finalSrc = workingSrc[0];
-                    executor.execute(() -> {
-                        Bitmap warped = NativeImageUtils.perspectiveCropWithQuad(finalSrc, pts);
-                        Bitmap proc = processBitmap(warped);
-                        runOnUiThread(() -> {
-                            if (idx < uncroppedPages.size()) uncroppedPages.set(idx, finalSrc);
-                            rawPages.set(idx, warped);
-                            filteredPages.set(idx, proc);
-                            dirty = true;
-                            refreshPreview();
-                            Toast.makeText(this, "✂️ পার্সপেক্টিভ ক্রপ সম্পন্ন!", Toast.LENGTH_SHORT).show();
-                        });
-                    });
-                })
-                .setNegativeButton("বাতিল", null)
-                .show();
+        dialog.setContentView(wrap);
+        dialog.show();
     }
 
     private void runOcrOnCurrentPage() {
