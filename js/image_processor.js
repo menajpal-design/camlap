@@ -413,6 +413,16 @@ class ImageProcessor {
                 }
                 break;
 
+            case 'auto':
+                // Auto Enhance: normalize lighting + crisp balanced contrast
+                ImageProcessor.autoBrightnessNormalize(imageData);
+                for (let i = 0; i < len; i += 4) {
+                    d[i] = Math.min(255, Math.max(0, 1.15 * (d[i] - 128) + 128 + brightness));
+                    d[i+1] = Math.min(255, Math.max(0, 1.15 * (d[i+1] - 128) + 128 + brightness));
+                    d[i+2] = Math.min(255, Math.max(0, 1.15 * (d[i+2] - 128) + 128 + brightness));
+                }
+                break;
+
             case 'magic':
                 // Automatic Brightness & Lighting Normalization
                 ImageProcessor.autoBrightnessNormalize(imageData);
@@ -453,6 +463,22 @@ class ImageProcessor {
                     // Threshold at 128 + brightness adjustment
                     const threshold = Math.max(40, Math.min(220, 130 - brightness * 0.5));
                     const val = lum > threshold ? 255 : 0;
+                    d[i] = val;
+                    d[i+1] = val;
+                    d[i+2] = val;
+                }
+                break;
+
+            case 'bw2':
+                // B&W 2 (Normalized high-clarity crisp text scan)
+                ImageProcessor.autoBrightnessNormalize(imageData);
+                for (let i = 0; i < len; i += 4) {
+                    const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+                    const threshold = Math.max(50, Math.min(230, 152 - brightness * 0.6));
+                    let val;
+                    if (lum > threshold) val = 255;
+                    else if (lum < threshold - 35) val = 0;
+                    else val = Math.round(((lum - (threshold - 35)) / 35) * 255);
                     d[i] = val;
                     d[i+1] = val;
                     d[i+2] = val;

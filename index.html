@@ -19,281 +19,232 @@
 </head>
 <body data-theme="light">
 
-    <!-- Clean Minimal App Header -->
+    <!-- Clean Minimal App Header (Spec §2) -->
     <header class="cs-header">
         <div class="cs-header-left">
             <div class="cs-brand" id="cs-brand-home" title="camlab Home">
                 <img src="assets/camlab_icon.png" alt="camlab" class="cs-logo-img">
                 <div class="cs-brand-text">
                     <h1>camlab</h1>
-                    <span class="cs-sync-badge">স্মার্ট স্টুডিও</span>
                 </div>
             </div>
         </div>
 
-        <!-- Clean Center Search Bar (Desktop) -->
-        <div class="cs-search-box">
+        <!-- Expandable Search Bar -->
+        <div id="cs-header-search-wrap" class="cs-search-box">
             <span class="cs-search-icon">🔍</span>
             <input type="text" id="cs-doc-search" class="cs-search-input" placeholder="ডকুমেন্ট খুঁজুন...">
             <button id="cs-search-clear" class="cs-search-clear" style="display:none;" title="ক্লিয়ার করুন">✕</button>
         </div>
 
-        <!-- Clean Minimal Header Actions -->
+        <!-- Minimal Header Right Actions: Search + Profile -->
         <div class="cs-header-actions">
-            <button id="cs-btn-search-mobile-toggle" class="cs-icon-btn cs-mobile-only" title="খুঁজুন">🔍</button>
-
-            <button id="cs-btn-header-get-app" class="cs-icon-btn cs-btn-get-app-header" title="Android APK ও Desktop App ডাউনলোড">
-                <span>📲</span>
-                <span class="cs-get-app-label">APK / অ্যাপ</span>
-            </button>
-
-            <label class="cs-icon-btn cs-desktop-only" title="ছবি আপলোড করুন" style="cursor:pointer;">
-                <span>📂</span>
-                <span>আপলোড</span>
-                <input type="file" id="cs-batch-upload-header" accept="image/*" multiple style="display:none;">
-            </label>
-
-            <button id="cs-btn-header-camera" class="cs-icon-btn cs-btn-scan-header cs-desktop-only" title="নতুন স্ক্যান করুন">
-                <span>📷</span>
-                <span>নতুন স্ক্যান</span>
-            </button>
-
-            <button id="cs-btn-lang" class="cs-icon-btn cs-desktop-only" title="ভাষা পরিবর্তন">🌐 বাংলা</button>
-            <button id="cs-btn-theme" class="cs-icon-btn" title="ডার্ক / লাইট থিম">🌙 ডার্ক</button>
+            <button id="cs-btn-search-toggle" class="cs-header-circle-btn" title="ডকুমেন্ট খুঁজুন">🔍</button>
+            <button id="cs-btn-header-profile" class="cs-header-circle-btn" title="প্রোফাইল ও সেটিংস">👤</button>
         </div>
     </header>
 
-    <!-- Mobile Expandable Search Bar Drawer -->
-    <div id="cs-mobile-search-drawer" class="cs-mobile-search-drawer" style="display:none;">
-        <div class="cs-mobile-search-inner">
-            <span class="cs-search-icon">🔍</span>
-            <input type="text" id="cs-doc-search-mobile" class="cs-search-input" placeholder="ডকুমেন্ট বা OCR টেক্সট খুঁজুন...">
-            <button id="cs-mobile-search-close" class="cs-icon-btn" style="border:none; padding:4px 8px;">✕</button>
-        </div>
-    </div>
-
-    <!-- Category Filter Pills Ribbon -->
-    <div class="cs-pills-bar">
-        <button class="cs-pill active" data-category="All Docs">📁 সকল ফাইল (All Docs)</button>
-        <button class="cs-pill" data-category="ID Photo">📸 পাসপোর্ট ছবি (ID Photo)</button>
-        <button class="cs-pill" data-category="ID Card">🪪 আইডি কার্ড ২-সাইড</button>
-        <button class="cs-pill" data-category="Book">📖 বই (Books)</button>
-        <button class="cs-pill" data-category="Receipts">🧾 রসিদ ও বিল</button>
-        <button class="cs-pill" data-category="Official">🏛️ অফিসিয়াল</button>
-        <button class="cs-pill" data-category="PDF Tools">📑 পিডিএফ ও টুলস</button>
-        <button class="cs-pill" data-category="Watermark">✍️ জলছাপ, সীল ও ইরেজার</button>
-        <button class="cs-pill" data-category="OCR">🔍 ওসিআর ও অনুবাদ</button>
-        <button class="cs-pill" data-category="Trash">🗑️ ট্র্যাশ (Recycle Bin)</button>
-    </div>
+    <!-- Hidden Global File Inputs (Image Import & PDF/File Import) -->
+    <input type="file" id="cs-batch-upload-home" accept="image/*" multiple style="display:none;">
+    <input type="file" id="cs-pdf-import-input" accept="application/pdf,image/*" multiple style="display:none;">
 
     <!-- Main Screens Container -->
     <main class="cs-main">
 
         <!-- ============================================================= -->
-        <!-- SCREEN 1: HOME (SIMPLE & FRESH CLEAN WORKSPACE) -->
+        <!-- SCREEN 1: HOME (SPEC §2) -->
         <!-- ============================================================= -->
         <section id="screen-home" class="cs-screen active">
 
-            <!-- Ultra-Simple Clean Workspace Header -->
-            <div class="cs-simple-home-card" id="cs-desktop-dropzone">
-                <div class="cs-simple-home-top">
-                    <div>
-                        <h2>সহজ স্ক্যান ও পাসপোর্ট স্টুডিও</h2>
-                        <p>ছবি তুলুন বা ইমপোর্ট করুন — বাকি কাজ camlab করবে</p>
-                    </div>
-                    <div class="cs-simple-dl-pills">
-                        <button class="cs-app-dl-quick-btn mobile" id="cs-btn-home-dl-mobile" title="রিয়েল Android APK ডাউনলোড">
-                            <span class="dl-icon">📱</span>
-                            <div class="dl-text">
-                                <strong>মোবাইল APK</strong>
-                                <small>camlab.apk</small>
-                            </div>
-                        </button>
-                        <button class="cs-app-dl-quick-btn desktop" id="cs-btn-home-dl-desktop" title="রিয়েল Windows Desktop App ডাউনলোড">
-                            <span class="dl-icon">💻</span>
-                            <div class="dl-text">
-                                <strong>ডেস্কটপ অ্যাপ</strong>
-                                <small>camlab.exe</small>
-                            </div>
-                        </button>
-                        <button class="cs-app-dl-more-btn" id="cs-btn-home-dl-center" title="সব ডাউনলোড অপশন">⋮</button>
-                    </div>
-                </div>
-
-                <!-- 4 Simple Core Actions -->
-                <div class="cs-simple-actions-grid">
-                    <button class="cs-simple-action primary" onclick="openCameraViewfinder('docs')">
-                        <span class="act-ico">📷</span>
-                        <strong>ডকুমেন্ট স্ক্যান</strong>
-                        <small>ক্যামেরা / PDF</small>
+            <!-- Quick Actions Row (8 Round Icon Tiles) -->
+            <div class="cs-quick-actions-card" id="cs-desktop-dropzone">
+                <div class="cs-quick-actions-row">
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="camera-docs">
+                        <span class="cs-quick-circle q-teal">📷</span>
+                        <span class="cs-quick-label">স্মার্ট স্ক্যান</span>
                     </button>
-                    <button class="cs-simple-action cs-shortcut-item" data-action="tool-idphoto">
-                        <span class="act-ico">🪪</span>
-                        <strong>পাসপোর্ট ফটো (A4)</strong>
-                        <small>মুখ ও গলা অটো-ক্রপ</small>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="import-image">
+                        <span class="cs-quick-circle q-blue">🖼️</span>
+                        <span class="cs-quick-label">ছবি ইমপোর্ট</span>
                     </button>
-                    <button class="cs-simple-action cs-shortcut-item" data-action="tool-idcard">
-                        <span class="act-ico">💳</span>
-                        <strong>আইডি কার্ড (২-সাইড)</strong>
-                        <small>A4 ১:১ সাইজ</small>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="import-pdf">
+                        <span class="cs-quick-circle q-red">📄</span>
+                        <span class="cs-quick-label">ফাইল ইমপোর্ট (PDF)</span>
                     </button>
-                    <label class="cs-simple-action" style="cursor:pointer;">
-                        <span class="act-ico">📁</span>
-                        <strong>ছবি ইমপোর্ট</strong>
-                        <small>গ্যালারি / ফাইল</small>
-                        <input type="file" id="cs-batch-upload-dropzone" accept="image/*" multiple style="display:none;">
-                    </label>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="tool-idcard">
+                        <span class="cs-quick-circle q-indigo">🪪</span>
+                        <span class="cs-quick-label">আইডি কার্ড</span>
+                    </button>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="tool-idphoto">
+                        <span class="cs-quick-circle q-cyan">📸</span>
+                        <span class="cs-quick-label">আইডি ফটো</span>
+                    </button>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="tool-ocr">
+                        <span class="cs-quick-circle q-amber">🔤</span>
+                        <span class="cs-quick-label">টেক্সট বের করুন (OCR)</span>
+                    </button>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="tool-pdf-hub">
+                        <span class="cs-quick-circle q-rose">📑</span>
+                        <span class="cs-quick-label">PDF টুলস</span>
+                    </button>
+                    <button class="cs-quick-tile cs-shortcut-item" data-action="all-tools">
+                        <span class="cs-quick-circle q-slate">🧰</span>
+                        <span class="cs-quick-label">সব টুলস</span>
+                    </button>
                 </div>
             </div>
 
-            <!-- Library Header & Controls Toolbar -->
+            <!-- Section Header: সাম্প্রতিক ডকুমেন্ট + Sort / List⇄Grid / Select -->
             <div class="cs-library-toolbar">
                 <div class="cs-library-title-wrap">
-                    <h2 class="cs-library-title">আমার ডকুমেন্ট</h2>
+                    <h2 class="cs-library-title">সাম্প্রতিক ডকুমেন্ট</h2>
                     <span id="cs-library-count" class="cs-library-count">১ টি</span>
                 </div>
 
                 <div class="cs-library-actions">
-                    <button id="cs-btn-view-toggle" class="cs-icon-btn" title="ভিউ পরিবর্তন করুন (Grid/List)">
-                        <span id="cs-view-toggle-icon">📋</span>
-                        <span id="cs-view-toggle-text">লিস্ট</span>
-                    </button>
-
-                    <!-- Batch Select Button -->
-                    <button id="cs-btn-toggle-select-mode" class="cs-icon-btn" title="একাধিক ফাইল নির্বাচন করুন">
-                        <span>☑️</span>
-                        <span>সিলেক্ট</span>
-                    </button>
-
-                    <!-- Sort Dropdown -->
-                    <select id="cs-doc-sort-select" class="cs-select-clean" title="সাজান">
-                        <option value="newest">🕒 নতুন</option>
-                        <option value="oldest">🕰️ পুরনো</option>
-                        <option value="name_asc">🔤 A - Z</option>
-                        <option value="name_desc">🔡 Z - A</option>
+                    <select id="cs-doc-sort-select" class="cs-select-clean cs-select-compact" title="সাজান">
+                        <option value="newest">নতুন</option>
+                        <option value="oldest">পুরনো</option>
+                        <option value="name_asc">A - Z</option>
+                        <option value="name_desc">Z - A</option>
                     </select>
 
-                    <label class="cs-icon-btn cs-btn-batch-primary" title="একসাথে একাধিক ছবি আপলোড করুন">
-                        <span>📂</span>
-                        <span>আপলোড</span>
-                        <input type="file" id="cs-batch-upload-home" accept="image/*" multiple style="display:none;">
-                    </label>
+                    <button id="cs-btn-view-toggle" class="cs-icon-btn cs-compact-btn" title="লিস্ট ⇄ গ্রিড ভিউ">
+                        <span id="cs-view-toggle-icon">🔲</span>
+                    </button>
 
-                    <button id="cs-btn-home-camera" class="cs-icon-btn cs-btn-cam-primary">
-                        <span>📷</span>
-                        <span>স্ক্যান</span>
+                    <button id="cs-btn-toggle-select-mode" class="cs-icon-btn cs-compact-btn" title="সিলেক্ট মোড">
+                        <span>☑️</span>
                     </button>
                 </div>
             </div>
 
-            <!-- Batch Selection Action Bar (Shown when user is selecting items) -->
+            <!-- Select Mode Top Header Bar -->
             <div id="cs-batch-action-bar" class="cs-batch-action-bar" style="display:none;">
                 <div class="cs-batch-action-info">
                     <label class="cs-checkbox-label">
                         <input type="checkbox" id="cs-batch-select-all">
-                        <span>সব সিলেক্ট করুন</span>
+                        <span>সব সিলেক্ট</span>
                     </label>
-                    <span id="cs-batch-selected-count" class="cs-vip-badge">0 টি নির্বাচিত</span>
+                    <span id="cs-batch-selected-count" class="cs-count-pill">0 টি নির্বাচিত</span>
                 </div>
-                <div class="cs-batch-action-buttons">
-                    <button id="cs-btn-batch-merge-pdf" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); font-weight:700;">
-                        <span>📑</span>
-                        <span>একত্রিত PDF</span>
-                    </button>
-                    <button id="cs-btn-batch-delete" class="cs-icon-btn" style="color:#ef4444; border-color:#ef4444;">
-                        <span>🗑️</span>
-                        <span>মুছে ফেলুন</span>
-                    </button>
-                    <button id="cs-btn-batch-cancel" class="cs-icon-btn">
-                        <span>✕</span>
-                        <span>বাতিল</span>
-                    </button>
-                </div>
+                <button id="cs-btn-batch-cancel" class="cs-icon-btn cs-compact-btn">✕ বাতিল</button>
             </div>
 
-            <!-- Documents Container (Supports both Grid and List View!) -->
-            <div id="cs-docs-container" class="cs-docs-grid"></div>
+            <!-- Documents Container (List / Grid) -->
+            <div id="cs-docs-container" class="cs-docs-list"></div>
+
+            <!-- Select Mode Fixed Bottom Bar (Spec §2: শেয়ার · মার্জ · সরান · মুছুন) -->
+            <div id="cs-select-bottom-bar" class="cs-select-bottom-bar" style="display:none;">
+                <button id="cs-btn-batch-share" class="cs-select-bottom-btn">
+                    <span>📤</span>
+                    <span>শেয়ার</span>
+                </button>
+                <button id="cs-btn-batch-merge-pdf" class="cs-select-bottom-btn">
+                    <span>🧩</span>
+                    <span>মার্জ</span>
+                </button>
+                <button id="cs-btn-batch-move" class="cs-select-bottom-btn">
+                    <span>📁</span>
+                    <span>সরান</span>
+                </button>
+                <button id="cs-btn-batch-delete" class="cs-select-bottom-btn danger">
+                    <span>🗑️</span>
+                    <span>মুছুন</span>
+                </button>
+            </div>
         </section>
 
         <!-- ============================================================= -->
-        <!-- SCREEN 2: DOCUMENT DETAIL & MULTI-PAGE PDF STUDIO -->
+        <!-- SCREEN 1B: FILES TAB (SPEC §3: FOLDERS, TAGS & TRASH) -->
+        <!-- ============================================================= -->
+        <section id="screen-files" class="cs-screen">
+            <!-- Folder Overview Mode -->
+            <div id="cs-files-overview">
+                <div class="cs-files-header">
+                    <h2 class="cs-library-title">ফাইল ও ফোল্ডার</h2>
+                    <button id="btn-create-folder" class="cs-icon-btn cs-btn-teal-solid">
+                        <span>➕</span>
+                        <span>নতুন ফোল্ডার</span>
+                    </button>
+                </div>
+
+                <!-- Primary & User Folders List -->
+                <div class="cs-files-section-label">ফোল্ডারসমূহ</div>
+                <div id="cs-files-folders-list" class="cs-files-list-card"></div>
+
+                <!-- Tags List -->
+                <div class="cs-files-section-label">ট্যাগ / ক্যাটাগরি</div>
+                <div id="cs-files-tags-list" class="cs-files-list-card"></div>
+
+                <!-- Trash Entry -->
+                <div class="cs-files-section-label">অন্যান্য</div>
+                <div id="cs-files-trash-card" class="cs-files-list-card"></div>
+            </div>
+
+            <!-- Folder / Tag / Trash Drill-down View -->
+            <div id="cs-files-detail" style="display:none;">
+                <div class="cs-files-detail-bar">
+                    <button id="btn-files-back" class="cs-icon-btn cs-compact-btn" title="ফিরে যান">← ফোল্ডার</button>
+                    <h3 id="cs-files-detail-title" class="cs-files-detail-title">সকল ডকুমেন্ট</h3>
+                    <button id="btn-empty-trash" class="cs-icon-btn cs-compact-btn danger" style="display:none;">🧹 ট্র্যাশ খালি করুন</button>
+                </div>
+                <div id="cs-files-docs-container" class="cs-docs-list"></div>
+            </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SCREEN 2: DOCUMENT DETAIL & MULTI-PAGE STUDIO (SPEC §7) -->
         <!-- ============================================================= -->
         <section id="screen-doc-detail" class="cs-screen">
             <div class="cs-docdetail-header">
                 <div class="cs-docdetail-title-box">
-                    <button id="btn-back-to-home" class="cs-icon-btn" style="border:none; font-size:1.2rem;" title="ফিরে যান">←</button>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <input type="text" id="docdetail-title" class="cs-docdetail-title-input" value="camlab Document">
-                        <span style="font-size:0.8rem; color:var(--cs-text-dim);" title="এডিট করুন">✏️</span>
-                    </div>
+                    <button id="btn-back-to-home" class="cs-header-circle-btn" title="ফিরে যান">←</button>
+                    <input type="text" id="docdetail-title" class="cs-docdetail-title-input" value="camlab Document">
                 </div>
 
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <!-- Iconic camlab PDF Button -->
-                    <button id="btn-open-pdf-dialog" class="cs-pdf-prominent-btn" title="পিডিএফ এক্সপোর্ট করুন">
-                        <img src="assets/icon_type_pdf.webp" alt="PDF">
-                        <span>PDF এক্সপোর্ট</span>
-                    </button>
-                    <button id="btn-share-current-doc" class="cs-icon-btn" style="border:none;" title="শেয়ার করুন">
-                        <img src="assets/home_toolbar_share.webp" alt="Share" style="width:20px; height:20px;">
-                    </button>
+                <div class="cs-docdetail-top-actions">
+                    <button id="btn-share-current-doc" class="cs-header-circle-btn" title="শেয়ার করুন">🔗</button>
+                    <button id="btn-doc-top-more" class="cs-header-circle-btn" title="আরও অপশন">⋮</button>
                 </div>
             </div>
 
-            <!-- Multi-page grid header toolbar -->
-            <div class="cs-docdetail-toolbar">
-                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                    <span id="docdetail-page-counter" class="cs-page-counter-badge">মোট পেজ: 1</span>
-                    <select id="docdetail-category-select" class="cs-select-clean" style="padding:4px 10px; font-size:0.78rem; width:auto;" title="ফোল্ডার / ট্যাগ পরিবর্তন করুন">
-                        <option value="All Docs">📁 সকল ফাইল</option>
-                        <option value="Book">📖 বই (Book)</option>
-                        <option value="Receipts">🧾 রসিদ ও বিল</option>
-                        <option value="Official">🏛️ অফিসিয়াল</option>
-                        <option value="ID Card">🪪 আইডি কার্ড</option>
-                        <option value="ID Photo">📸 পাসপোর্ট ছবি</option>
-                    </select>
-                </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <button id="btn-doc-export-word" class="cs-icon-btn" style="padding:5px 10px; font-size:0.78rem;" title="Word (.doc) হিসেবে ডাউনলোড">📝 Word (.doc)</button>
-                    <button id="btn-doc-export-excel" class="cs-icon-btn" style="padding:5px 10px; font-size:0.78rem;" title="Excel (.csv) হিসেবে ডাউনলোড">📊 Excel (.csv)</button>
-                    <button id="btn-doc-export-ppt" class="cs-icon-btn" style="padding:5px 10px; font-size:0.78rem;" title="PPT স্লাইড হিসেবে ডাউনলোড">📽️ PPT স্লাইড</button>
-                    <button id="btn-doc-long-image" class="cs-icon-btn" style="padding:5px 10px; font-size:0.78rem;" title="সব পেজ একত্রে লম্বা ছবি (Long Image)">🖼️ লং ইমেজ</button>
-                    <button id="btn-doc-split-pdf" class="cs-icon-btn" style="padding:5px 10px; font-size:0.78rem;" title="নির্দিষ্ট পেজ আলাদা PDF করুন">✂️ PDF স্প্লিট</button>
-                    <label class="cs-icon-btn" style="padding:5px 12px; font-size:0.78rem; cursor:pointer; background:rgba(0,168,132,0.15); border-color:var(--cs-teal); color:var(--cs-teal); font-weight:700;" title="একাধিক পেজ একসাথে আপলোড করুন">
-                        ➕ নতুন পেজ যোগ করুন
-                        <input type="file" id="docdetail-add-page-upload" accept="image/*" multiple style="display:none;">
-                    </label>
-                </div>
+            <div class="cs-docdetail-subbar">
+                <span id="docdetail-page-counter" class="cs-page-counter-badge">মোট পেজ: 1</span>
+                <span id="docdetail-folder-chip" class="cs-doc-tag-chip">সকল ডকুমেন্ট</span>
             </div>
 
-            <!-- Scanned Pages Grid -->
+            <!-- Hidden Upload Input for Adding Pages from Gallery -->
+            <input type="file" id="docdetail-add-page-upload" accept="image/*" multiple style="display:none;">
+
+            <!-- 2-Column Scanned Pages Grid -->
             <div id="docdetail-pages-container" class="cs-docdetail-pages-grid"></div>
 
-            <!-- Document Bottom Action Toolbar -->
+            <!-- Document Bottom Action Toolbar (Spec §7: শেয়ার · পেজ যোগ · সিগনেচার · টেক্সট/Word · এডিট · আরও) -->
             <div class="cs-docdetail-bottombar">
-                <button class="cs-doc-bottom-action" id="btn-doc-add-page" title="ক্যামেরা দিয়ে নতুন পেজ">
-                    <span class="icon">📷</span>
-                    <span>নতুন পেজ</span>
+                <button class="cs-doc-bottom-action" id="btn-doc-share-sheet" title="শেয়ার ও এক্সপোর্ট">
+                    <span class="icon">📤</span>
+                    <span>শেয়ার</span>
                 </button>
-                <button class="cs-doc-bottom-action" id="btn-doc-pdf-trigger" title="পিডিএফ তৈরি করুন">
-                    <span class="icon">📑</span>
-                    <span>পিডিএফ</span>
+                <button class="cs-doc-bottom-action" id="btn-doc-add-page" title="নতুন পেজ যোগ করুন">
+                    <span class="icon">➕</span>
+                    <span>পেজ যোগ</span>
                 </button>
-                <button class="cs-doc-bottom-action" id="btn-doc-ocr-trigger" title="টেক্সট স্ক্যান">
-                    <span class="icon">🔤</span>
-                    <span>ওসিআর</span>
-                </button>
-                <button class="cs-doc-bottom-action" id="btn-doc-watermark-trigger" title="জলছাপ, ইরেজার ও সীল">
-                    <span class="icon">🛡️</span>
-                    <span>জলছাপ/সীল</span>
-                </button>
-                <button class="cs-doc-bottom-action" id="btn-doc-sign-trigger" title="স্বাক্ষর ও মার্কআপ">
+                <button class="cs-doc-bottom-action" id="btn-doc-sign-trigger" title="সিগনেচার">
                     <span class="icon">✍️</span>
-                    <span>স্বাক্ষর/ইরেজার</span>
+                    <span>সিগনেচার</span>
                 </button>
-                <button class="cs-doc-bottom-action" id="btn-doc-compress-trigger" title="ফাইল সাইজ কমান">
-                    <span class="icon">🗜️</span>
-                    <span>কম্প্রেস</span>
+                <button class="cs-doc-bottom-action" id="btn-doc-ocr-trigger" title="টেক্সট / Word">
+                    <span class="icon">🔤</span>
+                    <span>টেক্সট/Word</span>
+                </button>
+                <button class="cs-doc-bottom-action" id="btn-doc-edit-trigger" title="পেজ এডিট করুন">
+                    <span class="icon">✏️</span>
+                    <span>এডিট</span>
+                </button>
+                <button class="cs-doc-bottom-action" id="btn-doc-more-sheet" title="আরও টুলস">
+                    <span class="icon">⋯</span>
+                    <span>আরও</span>
                 </button>
             </div>
         </section>
@@ -323,15 +274,15 @@
             <!-- Card Template Selector -->
             <div class="cs-card-template-grid">
                 <div class="cs-template-btn active" data-tmpl="nid">
-                    <img src="assets/ic_idcard_idcard_en_60px.webp" alt="NID">
+                    <span style="font-size:28px; line-height:1;">🪪</span>
                     <span>জাতীয় পরিচয়পত্র / NID</span>
                 </div>
                 <div class="cs-template-btn" data-tmpl="driver_license">
-                    <img src="assets/ic_idcard_drive_license_60px.webp" alt="License">
+                    <span style="font-size:28px; line-height:1;">🚗</span>
                     <span>ড্রাইভিং লাইসেন্স</span>
                 </div>
                 <div class="cs-template-btn" data-tmpl="passport">
-                    <img src="assets/ic_idcard_passport_60px.webp" alt="Passport">
+                    <span style="font-size:28px; line-height:1;">🛂</span>
                     <span>পাসপোর্ট বায়োপেজ</span>
                 </div>
             </div>
@@ -339,7 +290,7 @@
             <!-- Step 1 & 2: Interactive Card Scanner Viewport -->
             <div id="idcard-capture-view" style="display:block;">
                 <div class="cs-card-scanner-frame" id="idcard-frame">
-                    <img src="assets/ic_idcard_head.webp" class="cs-card-silhouette" alt="Card Silhouette">
+                    <div class="cs-card-silhouette" style="font-size:56px; line-height:1; opacity:0.85;">🪪</div>
                     <h3 id="idcard-capture-title" class="cs-card-capture-title">কার্ডের সামনের পাতা ফ্রেমের মাঝে রাখুন</h3>
                     <p class="cs-card-capture-sub">চারপাশের কোণগুলো স্বয়ংক্রিয়ভাবে ডিটেক্ট হয়ে সোজা হবে</p>
                     <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; justify-content:center;">
@@ -403,7 +354,7 @@
                     </div>
 
                     <div>
-                        <div class="cs-control-title">✨ ক্যামস্ক্যানার ফিল্টার</div>
+                        <div class="cs-control-title">✨ camlab ফিল্টার</div>
                         <select id="idcard-filter-mode" class="cs-select-clean">
                             <option value="magic">🪄 ম্যাজিক কালার (Magic Color)</option>
                             <option value="bw">⬛ কালো ও সাদা (B&W)</option>
@@ -769,148 +720,145 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- SCREEN 7: TOOLS HUB (ALL 7 FEATURE GROUPS - 25+ TOOLS) -->
+        <!-- SCREEN 7: TOOLS HUB (SPEC §8 GROUPED GRID) -->
         <!-- ============================================================= -->
         <section id="screen-tools" class="cs-screen">
             <div class="cs-tools-hub">
-                <div>
-                    <div class="cs-tool-section-title">
-                        <span>📸</span> ১. স্ক্যানিং ও ক্যাপচার মোড (Scan Modes)
-                    </div>
+                <!-- Group 1: স্ক্যান -->
+                <div class="cs-tool-group-card">
+                    <div class="cs-tool-section-title">📷 স্ক্যান</div>
                     <div class="cs-tools-grid">
-                        <div class="cs-tool-item" data-action="tool-idphoto">
-                            <div class="cs-tool-icon">👤</div>
-                            <span class="cs-tool-name">পাসপোর্ট ফটো মেকার (A4)</span>
-                            <span class="cs-tool-badge">PRO</span>
+                        <div class="cs-tool-item" data-action="tool-camera-doc">
+                            <div class="cs-tool-icon q-teal">📄</div>
+                            <span class="cs-tool-name">স্মার্ট স্ক্যান</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-idcard">
-                            <div class="cs-tool-icon">🪪</div>
-                            <span class="cs-tool-name">আইডি কার্ড ২-সাইড</span>
-                            <span class="cs-tool-badge">HOT</span>
+                            <div class="cs-tool-icon q-indigo">🪪</div>
+                            <span class="cs-tool-name">আইডি কার্ড</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-camera-doc">
-                            <div class="cs-tool-icon">📄</div>
-                            <span class="cs-tool-name">সিঙ্গেল ও ব্যাচ স্ক্যান</span>
+                        <div class="cs-tool-item" data-action="tool-idphoto">
+                            <div class="cs-tool-icon q-cyan">📸</div>
+                            <span class="cs-tool-name">আইডি ফটো</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-book">
-                            <div class="cs-tool-icon">📖</div>
-                            <span class="cs-tool-name">বুক স্ক্যান (২ পেজ স্প্লিট)</span>
+                            <div class="cs-tool-icon q-blue">📖</div>
+                            <span class="cs-tool-name">বই স্ক্যান</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-whiteboard">
-                            <div class="cs-tool-icon">🧑‍🏫</div>
-                            <span class="cs-tool-name">হোয়াইটবোর্ড / প্রশ্নপত্র</span>
+                            <div class="cs-tool-icon q-amber">🧑‍🏫</div>
+                            <span class="cs-tool-name">হোয়াইটবোর্ড</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-qr">
-                            <div class="cs-tool-icon">🏁</div>
-                            <span class="cs-tool-name">QR কোড স্ক্যান ও জেনারেটর</span>
+                            <div class="cs-tool-icon q-slate">🏁</div>
+                            <span class="cs-tool-name">QR কোড</span>
                         </div>
                     </div>
                 </div>
 
-                <div>
-                    <div class="cs-tool-section-title">
-                        <span>📑</span> ২. পিডিএফ প্রসেসিং টুলস (PDF Tools)
-                    </div>
+                <!-- Group 2: ইমপোর্ট -->
+                <div class="cs-tool-group-card">
+                    <div class="cs-tool-section-title">📥 ইমপোর্ট</div>
                     <div class="cs-tools-grid">
-                        <div class="cs-tool-item" data-action="tool-pdfmerge">
-                            <div class="cs-tool-icon">🧩</div>
-                            <span class="cs-tool-name">পিডিএফ মার্জ (একত্রিত)</span>
+                        <div class="cs-tool-item" data-action="tool-import-image">
+                            <div class="cs-tool-icon q-blue">🖼️</div>
+                            <span class="cs-tool-name">ছবি ইমপোর্ট</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-pdfsplit">
-                            <div class="cs-tool-icon">✂️</div>
-                            <span class="cs-tool-name">পিডিএফ স্প্লিট (আলাদা পেজ)</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-reorder">
-                            <div class="cs-tool-icon">🔢</div>
-                            <span class="cs-tool-name">পেজ রি-অর্ডার ও রোটেশন</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-compress">
-                            <div class="cs-tool-icon">🗜️</div>
-                            <span class="cs-tool-name">পিডিএফ কম্প্রেস (সাইজ কমান)</span>
-                            <span class="cs-tool-badge">PRO</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-pagenum">
-                            <div class="cs-tool-icon">📑</div>
-                            <span class="cs-tool-name">পেজ নম্বর যুক্ত করুন</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-pdfpassword">
-                            <div class="cs-tool-icon">🔐</div>
-                            <span class="cs-tool-name">পিডিএফ পাসওয়ার্ড ও সিকিউরিটি</span>
+                        <div class="cs-tool-item" data-action="tool-import-pdf">
+                            <div class="cs-tool-icon q-red">📄</div>
+                            <span class="cs-tool-name">PDF ইমপোর্ট</span>
                         </div>
                     </div>
                 </div>
 
-                <div>
-                    <div class="cs-tool-section-title">
-                        <span>🔄</span> ৩. কনভার্টার ও এক্সপোর্ট টুলস (Converters)
-                    </div>
+                <!-- Group 3: কনভার্ট -->
+                <div class="cs-tool-group-card">
+                    <div class="cs-tool-section-title">🔄 কনভার্ট</div>
                     <div class="cs-tools-grid">
                         <div class="cs-tool-item" data-action="tool-to-word">
-                            <div class="cs-tool-icon">📝</div>
-                            <span class="cs-tool-name">ইমেজ/PDF → Word (.doc)</span>
-                            <span class="cs-tool-badge">HOT</span>
+                            <div class="cs-tool-icon q-blue">📝</div>
+                            <span class="cs-tool-name">PDF→Word</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-to-excel">
-                            <div class="cs-tool-icon">📊</div>
-                            <span class="cs-tool-name">টেবিল → Excel (.csv/.xls)</span>
+                            <div class="cs-tool-icon q-teal">📊</div>
+                            <span class="cs-tool-name">ছবি→Excel</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-to-ppt">
-                            <div class="cs-tool-icon">📽️</div>
-                            <span class="cs-tool-name">ডকুমেন্ট → PPT স্লাইড</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-long-image">
-                            <div class="cs-tool-icon">🖼️</div>
-                            <span class="cs-tool-name">লং ইমেজ স্টিচ (Long Image)</span>
+                            <div class="cs-tool-icon q-amber">📽️</div>
+                            <span class="cs-tool-name">PDF→PPT</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-pdf-to-jpg">
-                            <div class="cs-tool-icon">🗂️</div>
-                            <span class="cs-tool-name">ডকুমেন্ট → সব পেজ JPG</span>
+                            <div class="cs-tool-icon q-indigo">🗂️</div>
+                            <span class="cs-tool-name">PDF→JPG</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-collage">
-                            <div class="cs-tool-icon">🧩</div>
-                            <span class="cs-tool-name">কোলাজ (২/৪ ছবি ১ পেজে)</span>
-                            <span class="cs-tool-badge">NEW</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-count">
-                            <div class="cs-tool-icon">🔢</div>
-                            <span class="cs-tool-name">অবজেক্ট কাউন্টার (Count)</span>
-                            <span class="cs-tool-badge">NEW</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-ocr">
-                            <div class="cs-tool-icon">🔤</div>
-                            <span class="cs-tool-name">ওসিআর ও অনুবাদ হেল্পার</span>
+                        <div class="cs-tool-item" data-action="tool-long-image">
+                            <div class="cs-tool-icon q-cyan">🖼️</div>
+                            <span class="cs-tool-name">লং ইমেজ</span>
                         </div>
                     </div>
                 </div>
 
-                <div>
-                    <div class="cs-tool-section-title">
-                        <span>✨</span> ৪. এডিটিং, স্মার্ট ইরেজার, সীল ও ব্যাকআপ
-                    </div>
+                <!-- Group 4: PDF এডিট -->
+                <div class="cs-tool-group-card">
+                    <div class="cs-tool-section-title">📑 PDF এডিট</div>
                     <div class="cs-tools-grid">
-                        <div class="cs-tool-item" data-action="tool-eraser">
-                            <div class="cs-tool-icon">🧹</div>
-                            <span class="cs-tool-name">স্মার্ট ইরেজার (দাগ মোছা)</span>
+                        <div class="cs-tool-item" data-action="tool-pdfmerge">
+                            <div class="cs-tool-icon q-teal">🧩</div>
+                            <span class="cs-tool-name">মার্জ</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-annotate">
-                            <div class="cs-tool-icon">🖍️</div>
-                            <span class="cs-tool-name">অ্যানোটেশন, হাইলাইট ও টেক্সট</span>
+                        <div class="cs-tool-item" data-action="tool-pdfsplit">
+                            <div class="cs-tool-icon q-red">✂️</div>
+                            <span class="cs-tool-name">স্প্লিট</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-watermark">
-                            <div class="cs-tool-icon">🛡️</div>
-                            <span class="cs-tool-name">অ্যান্টি-থেফট ওয়াটারমার্ক</span>
+                        <div class="cs-tool-item" data-action="tool-reorder">
+                            <div class="cs-tool-icon q-blue">🔢</div>
+                            <span class="cs-tool-name">পেজ সাজান</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-compress">
+                            <div class="cs-tool-icon q-amber">🗜️</div>
+                            <span class="cs-tool-name">কম্প্রেস</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-pagenum">
+                            <div class="cs-tool-icon q-indigo">📑</div>
+                            <span class="cs-tool-name">পেজ নম্বর</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-pdfpassword">
+                            <div class="cs-tool-icon q-rose">🔐</div>
+                            <span class="cs-tool-name">পাসওয়ার্ড</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-stamp">
-                            <div class="cs-tool-icon">✍️</div>
-                            <span class="cs-tool-name">ই-সিগনেচার ও অফিসিয়াল সীল</span>
+                            <div class="cs-tool-icon q-teal">✍️</div>
+                            <span class="cs-tool-name">সিগনেচার</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-watermark">
+                            <div class="cs-tool-icon q-slate">🛡️</div>
+                            <span class="cs-tool-name">ওয়াটারমার্ক</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-annotate">
+                            <div class="cs-tool-icon q-amber">🖍️</div>
+                            <span class="cs-tool-name">অ্যানোটেশন</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Group 5: অন্যান্য -->
+                <div class="cs-tool-group-card">
+                    <div class="cs-tool-section-title">✨ অন্যান্য</div>
+                    <div class="cs-tools-grid">
+                        <div class="cs-tool-item" data-action="tool-ocr">
+                            <div class="cs-tool-icon q-blue">🔤</div>
+                            <span class="cs-tool-name">টেক্সট বের করুন (OCR)</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-count">
+                            <div class="cs-tool-icon q-teal">🔢</div>
+                            <span class="cs-tool-name">কাউন্ট</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-collage">
+                            <div class="cs-tool-icon q-indigo">🧩</div>
+                            <span class="cs-tool-name">কোলাজ</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-trash">
-                            <div class="cs-tool-icon">🗑️</div>
-                            <span class="cs-tool-name">ট্র্যাশ / রিসাইকেল বিন</span>
-                        </div>
-                        <div class="cs-tool-item" data-action="tool-backup-export">
-                            <div class="cs-tool-icon">💾</div>
-                            <span class="cs-tool-name">ভল্ট ব্যাকআপ সেভ (.camlab)</span>
+                            <div class="cs-tool-icon q-red">🗑️</div>
+                            <span class="cs-tool-name">ট্র্যাশ</span>
                         </div>
                     </div>
                 </div>
@@ -918,77 +866,109 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- SCREEN 8: ME / PROFILE, BACKUP & SETTINGS -->
+        <!-- SCREEN 8: ME / PROFILE, SETTINGS & BACKUP (SPEC §9) -->
         <!-- ============================================================= -->
         <section id="screen-me" class="cs-screen">
             <div class="cs-profile-card">
-                <div class="cs-profile-vip-banner">
-                    <div>
-                        <div style="font-size:1.15rem; font-weight:800;">👑 camlab VIP Unlocked</div>
-                        <div style="font-size:0.8rem; opacity:0.9; margin-top:2px;">সকল প্রো ফিচার, এইচডি এক্সপোর্ট ও নো ওয়াটারমার্ক আনলকড</div>
+                <!-- Local Profile & Storage Meter -->
+                <div class="cs-card-panel cs-me-profile-header">
+                    <div class="cs-me-avatar">👤</div>
+                    <div class="cs-me-name-wrap">
+                        <label for="me-local-name" style="font-size:0.72rem; color:var(--cs-text-dim);">লোকাল প্রোফাইল নাম</label>
+                        <input type="text" id="me-local-name" class="cs-me-name-input" value="camlab ব্যবহারকারী" placeholder="আপনার নাম লিখুন...">
                     </div>
-                    <span class="cs-vip-tag">LIFETIME</span>
                 </div>
 
                 <div class="cs-card-panel" style="padding:14px;">
                     <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:8px;">
-                        <span>লোকাল স্টোরেজ (Local Vault):</span>
-                        <span id="me-doc-count" style="color:var(--cs-teal); font-weight:700;">1 টি ডকুমেন্ট</span>
+                        <span>লোকাল স্টোরেজ</span>
+                        <span id="me-doc-count" style="color:var(--cs-teal); font-weight:700;">1 টি ডকুমেন্ট • 0.1 MB</span>
                     </div>
-                    <div style="height:6px; background:#334155; border-radius:3px; overflow:hidden;">
-                        <div style="width:25%; height:100%; background:var(--cs-teal);"></div>
+                    <div class="cs-storage-bar-track">
+                        <div id="me-storage-bar-fill" class="cs-storage-bar-fill" style="width:10%;"></div>
                     </div>
                     <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
-                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 ভল্ট ব্যাকআপ ডাউনলোড (.camlab)</button>
+                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 ব্যাকআপ এক্সপোর্ট (.camlab.json)</button>
                         <label class="cs-icon-btn" style="flex:1; justify-content:center; cursor:pointer;">
-                            📂 ব্যাকআপ রিস্টোর করুন
+                            📂 ব্যাকআপ রিস্টোর
                             <input type="file" id="vault-backup-import-input" accept=".camlab,.json" style="display:none;">
                         </label>
                     </div>
                 </div>
 
-                <!-- Scan & App Default Settings -->
-                <div class="cs-card-panel" style="padding:14px;">
-                    <h4 style="font-size:0.95rem; font-weight:700; margin-bottom:10px;">⚙️ স্ক্যান ও অ্যাপ সেটিংস</h4>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                        <div>
-                            <label style="font-size:0.78rem; color:var(--cs-text-dim);">ডিফল্ট স্ক্যান ফিল্টার:</label>
-                            <select id="setting-default-filter" class="cs-select-clean" style="margin-top:4px;">
-                                <option value="magic" selected>🪄 ম্যাজিক কালার (Magic Color)</option>
-                                <option value="bw">⬛ কালো ও সাদা (B&W)</option>
-                                <option value="lighten">☀️ উজ্জ্বল (Lighten)</option>
-                                <option value="original">🖼️ আসল ছবি (Original)</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label style="font-size:0.78rem; color:var(--cs-text-dim);">ডিফল্ট PDF কোয়ালিটি:</label>
-                            <select id="setting-default-quality" class="cs-select-clean" style="margin-top:4px;">
-                                <option value="original" selected>💎 আসল মান (High 300 DPI)</option>
-                                <option value="medium">⚡ স্ট্যান্ডার্ড (Medium)</option>
-                                <option value="low">🗜️ স্মল সাইজ (Small)</option>
-                            </select>
-                        </div>
+                <!-- Settings Card (Spec §9) -->
+                <div class="cs-card-panel cs-settings-card">
+                    <h4 class="cs-settings-heading">⚙️ সেটিংস</h4>
+
+                    <div class="cs-setting-row">
+                        <span>ডিফল্ট ফিল্টার</span>
+                        <select id="setting-default-filter" class="cs-select-clean cs-setting-select">
+                            <option value="original">আসল</option>
+                            <option value="auto">অটো</option>
+                            <option value="magic" selected>ম্যাজিক কালার</option>
+                            <option value="grayscale">গ্রে</option>
+                            <option value="bw">B&amp;W</option>
+                            <option value="bw2">B&amp;W 2</option>
+                            <option value="lighten">উজ্জ্বল</option>
+                        </select>
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <span>অটো-ক্রপ চালু/বন্ধ</span>
+                        <label class="cs-switch">
+                            <input type="checkbox" id="setting-auto-crop" checked>
+                            <span class="cs-switch-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <span>অটো-ক্যাপচার চালু/বন্ধ</span>
+                        <label class="cs-switch">
+                            <input type="checkbox" id="setting-auto-capture" checked>
+                            <span class="cs-switch-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <span>PDF পেজ সাইজ</span>
+                        <select id="setting-pdf-pagesize" class="cs-select-clean cs-setting-select">
+                            <option value="a4" selected>A4</option>
+                            <option value="letter">Letter</option>
+                            <option value="auto">Auto</option>
+                        </select>
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <span>PDF কোয়ালিটি</span>
+                        <select id="setting-default-quality" class="cs-select-clean cs-setting-select">
+                            <option value="original" selected>উচ্চ (High)</option>
+                            <option value="medium">স্ট্যান্ডার্ড (Medium)</option>
+                            <option value="low">কম্প্রেসড (Small)</option>
+                        </select>
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <span>ডার্ক মোড</span>
+                        <label class="cs-switch">
+                            <input type="checkbox" id="setting-dark-mode">
+                            <span class="cs-switch-slider"></span>
+                        </label>
                     </div>
                 </div>
 
-                <div style="font-size:0.85rem; color:var(--cs-text-dim); line-height:1.6;">
-                    <p>• ভার্সন: camlab Studio Pro v6.84.0 Web, Mobile APK & Desktop Edition</p>
-                    <p>• ১০০% ক্লায়েন্ট-সাইড অফলাইন প্রাইভেসি এনক্রিপ্টেড। আপনার ডকুমেন্ট কোথাও আপলোড হয় না।</p>
-                </div>
-
-                <!-- Profile Screen Mobile & Desktop App Download Card -->
+                <!-- Mobile & Desktop App Download Card (Me tab only) -->
                 <div class="cs-card-panel cs-profile-dl-panel">
                     <div class="cs-profile-dl-header">
                         <span style="font-size:1.5rem;">📲</span>
                         <div>
-                            <h4 style="font-size:1rem; font-weight:800; color:var(--cs-text-white);">মোবাইল ও ডেস্কটপ অ্যাপ ডাউনলোড</h4>
-                            <p style="font-size:0.8rem; color:var(--cs-text-dim);">Android, iOS, Windows এবং macOS-এর জন্য অফিশিয়াল অ্যাপ ইনস্টলার</p>
+                            <h4 style="font-size:0.95rem; font-weight:800; color:var(--cs-text-white);">মোবাইল ও ডেস্কটপ অ্যাপ ডাউনলোড</h4>
+                            <p style="font-size:0.78rem; color:var(--cs-text-dim);">Android APK এবং Windows Desktop অ্যাপ ইনস্টলার</p>
                         </div>
                     </div>
                     <div class="cs-profile-dl-grid">
                         <button class="cs-icon-btn cs-profile-dl-btn" id="cs-btn-me-dl-mobile">
                             <span>📱</span>
-                            <span>মোবাইল অ্যাপ (camlab.apk)</span>
+                            <span>মোবাইল APK (camlab.apk)</span>
                         </button>
                         <button class="cs-icon-btn cs-profile-dl-btn" id="cs-btn-me-dl-desktop">
                             <span>💻</span>
@@ -996,53 +976,57 @@
                         </button>
                         <button class="cs-icon-btn cs-profile-dl-btn primary" id="cs-btn-me-open-dl-modal">
                             <span>✨</span>
-                            <span>ডাউনলোড সেন্টার ও QR কোড খুলুন</span>
+                            <span>ডাউনলোড সেন্টার ও QR কোড</span>
                         </button>
                     </div>
+                </div>
+
+                <!-- About Card -->
+                <div class="cs-card-panel" style="padding:14px; font-size:0.82rem; color:var(--cs-text-dim); line-height:1.6;">
+                    <div style="font-weight:700; color:var(--cs-text-white); margin-bottom:4px;">ℹ️ অ্যাপ সম্পর্কে</div>
+                    <p>camlab v6.84.0 • ১০০% অফলাইন প্রাইভেসি-ফার্স্ট ডকুমেন্ট ও পাসপোর্ট স্টুডিও।</p>
+                    <p>আপনার ডকুমেন্ট শুধুমাত্র আপনার ডিভাইসেই সংরক্ষিত থাকে।</p>
                 </div>
             </div>
         </section>
 
     </main>
 
-    <!-- Bottom Tab Bar (Authentic 5 Tabs with Centered Green FAB Shutter) -->
+    <!-- Bottom Tab Bar (Spec §1: হোম · ফাইল · [📷 FAB] · টুলস · আমি) -->
     <nav class="cs-tabbar">
         <button class="cs-tab-item active" data-screen="screen-home">
-            <img src="assets/cs_ic_tabbar_home_normal.webp" alt="Home">
-            <span>ডকুমেন্টস</span>
+            <span class="cs-tab-ico">🏠</span>
+            <span>হোম</span>
         </button>
+        <button class="cs-tab-item" data-screen="screen-files">
+            <span class="cs-tab-ico">📁</span>
+            <span>ফাইল</span>
+        </button>
+
+        <button class="cs-fab-shutter" id="cs-fab-camera" title="স্ক্যান করুন" aria-label="ক্যামেরা স্ক্যান">
+            <span class="cs-fab-cam-ico">📷</span>
+        </button>
+
         <button class="cs-tab-item" data-screen="screen-tools">
-            <img src="assets/cs_ic_tabbar_tools_normal.webp" alt="Tools">
+            <span class="cs-tab-ico">🧰</span>
             <span>টুলস</span>
         </button>
-
-        <button class="cs-fab-shutter" id="cs-fab-camera" title="স্ক্যান করুন">
-            <img src="assets/camlab_icon.png" alt="camlab স্ক্যান" style="width:40px; height:40px; border-radius:10px; object-fit:cover;">
-        </button>
-
-        <button class="cs-tab-item cs-tab-download-btn" id="cs-tab-btn-download" title="মোবাইল ও ডেস্কটপ অ্যাপ ডাউনলোড করুন">
-            <span style="font-size:22px; line-height:1;">📲</span>
-            <span>অ্যাপ ডাউনলোড</span>
-        </button>
         <button class="cs-tab-item" data-screen="screen-me">
-            <img src="assets/cs_ic_tabbar_me_normal.webp" alt="Me">
-            <span>প্রোফাইল</span>
+            <span class="cs-tab-ico">👤</span>
+            <span>আমি</span>
         </button>
     </nav>
 
     <!-- ============================================================= -->
-    <!-- MODAL 1: FULL-SCREEN CAMERA VIEWFINDER -->
+    <!-- MODAL 1: FULL-SCREEN CAMERA VIEWFINDER (SPEC §4) -->
     <!-- ============================================================= -->
     <div id="cs-camera-overlay" class="cs-camera-overlay">
         <div class="cs-camera-topbar">
             <button id="cs-btn-close-camera" class="cs-camera-top-btn" title="বন্ধ করুন">✕</button>
-            <button id="cs-btn-toggle-autocapture" class="cs-pill" title="অটো ক্যাপচার চালু করুন">
-                ⚡ অটো-ক্যাপচার: বন্ধ (OFF)
-            </button>
-            <div style="display:flex; align-items:center; gap:12px;">
-                <button id="cs-btn-camera-torch" class="cs-camera-top-btn" title="ফ্ল্যাশ / টর্চ">⚡</button>
-                <button id="cs-btn-camera-grid" class="cs-camera-top-btn" title="গ্রিড গাইড">▦</button>
-                <span class="cs-vip-badge">HD AUTO</span>
+            <div class="cs-camera-top-controls">
+                <button id="cs-btn-camera-torch" class="cs-camera-top-btn" title="ফ্ল্যাশ (অটো/অন/অফ)">⚡ <span id="cs-flash-label" style="font-size:0.7rem;">অটো</span></button>
+                <button id="cs-btn-camera-grid" class="cs-camera-top-btn" title="গ্রিড গাইড">⊞</button>
+                <button id="cs-btn-toggle-autocapture" class="cs-camera-auto-pill active" title="অটো-ক্যাপচার চালু/বন্ধ">⚙ অটো: চালু</button>
             </div>
         </div>
 
@@ -1054,80 +1038,98 @@
             <div id="cs-camera-shutter-flash" class="cs-camera-shutter-flash"></div>
             <!-- Camera Grid Lines -->
             <div id="cs-camera-grid-overlay" class="cs-camera-grid-overlay" style="display:none;"></div>
-            <!-- Real-Time Auto Document Frame & Scanner Beam -->
+            <!-- Top Hint Pill (Spec §4) -->
+            <div class="cs-camera-hint-pill">
+                <span class="dot"></span>
+                <span id="cs-camera-status-text">ডকুমেন্ট ফ্রেমে রাখুন</span>
+            </div>
+            <!-- Live Frame Guide -->
             <div id="cs-camera-live-frame" class="cs-camera-live-frame">
-                <div class="cs-camera-laser"></div>
                 <div class="cs-corner-tl"></div>
                 <div class="cs-corner-tr"></div>
                 <div class="cs-corner-bl"></div>
                 <div class="cs-corner-br"></div>
                 <!-- Book Mode Center Spine Split Guide -->
                 <div id="cs-book-split-guide" class="cs-book-split-guide" style="display:none;">
-                    <span class="cs-book-page-tag left">বাম পৃষ্ঠা (Left)</span>
-                    <span class="cs-book-page-tag right">ডান পৃষ্ঠা (Right)</span>
-                </div>
-                <div class="cs-camera-status-pill">
-                    <span class="dot"></span>
-                    <span id="cs-camera-status-text">স্বয়ংক্রিয় ফ্রেম ডিটেকশন চালু (Auto-Detect Active)</span>
+                    <span class="cs-book-page-tag left">বাম পৃষ্ঠা</span>
+                    <span class="cs-book-page-tag right">ডান পৃষ্ঠা</span>
                 </div>
             </div>
             <div id="cs-biometric-face-guide" class="cs-biometric-face-guide"></div>
             <!-- Background Auto-Crop Processing Indicator Pill -->
             <div id="cs-camera-bg-toast" class="cs-camera-bg-toast" style="display:none;">
                 <span class="cs-bg-spinner" id="cs-camera-bg-spinner"></span>
-                <span id="cs-camera-bg-toast-text">আড়ালে অটো-ক্রপ ও প্রসেস হচ্ছে...</span>
+                <span id="cs-camera-bg-toast-text">প্রসেস হচ্ছে...</span>
             </div>
         </div>
 
-        <div class="cs-camera-mode-carousel">
-            <button class="cs-camera-mode-btn active" data-mode="docs">ডকুমেন্ট (DOCS)</button>
-            <button class="cs-camera-mode-btn" data-mode="book">বুক স্ক্যান (BOOK)</button>
-            <button class="cs-camera-mode-btn" data-mode="id_card">আইডি কার্ড (ID CARD)</button>
-            <button class="cs-camera-mode-btn" data-mode="id_photo">পাসপোর্ট ছবি (ID PHOTO)</button>
-            <button class="cs-camera-mode-btn" data-mode="whiteboard">হোয়াইটবোর্ড (BOARD)</button>
-            <button class="cs-camera-mode-btn" data-mode="to_word">টু ওয়ার্ড (TO WORD)</button>
-            <button class="cs-camera-mode-btn" data-mode="qr">QR কোড (QR)</button>
+        <!-- 10-Mode Carousel (Spec §4: Smart Scan default, centered) -->
+        <div class="cs-camera-mode-carousel" id="cs-camera-mode-carousel">
+            <button class="cs-camera-mode-btn" data-mode="ocr">টেক্সট বের করুন</button>
+            <button class="cs-camera-mode-btn" data-mode="id_card">আইডি কার্ড</button>
+            <button class="cs-camera-mode-btn active" data-mode="docs">স্মার্ট স্ক্যান</button>
+            <button class="cs-camera-mode-btn" data-mode="book">বই</button>
+            <button class="cs-camera-mode-btn" data-mode="id_photo">আইডি ফটো</button>
+            <button class="cs-camera-mode-btn" data-mode="whiteboard">হোয়াইটবোর্ড</button>
+            <button class="cs-camera-mode-btn" data-mode="qr">QR কোড</button>
+            <button class="cs-camera-mode-btn" data-mode="to_excel">Excel</button>
+            <button class="cs-camera-mode-btn" data-mode="to_word">Word</button>
+            <button class="cs-camera-mode-btn" data-mode="count">কাউন্ট</button>
+        </div>
+
+        <!-- Single / Batch Toggle Pill (Spec §4) -->
+        <div class="cs-camera-batch-toggle-wrap">
+            <div class="cs-camera-batch-pill">
+                <button type="button" id="cs-btn-mode-single" class="cs-batch-opt active">একক</button>
+                <button type="button" id="cs-btn-mode-batch" class="cs-batch-opt">ব্যাচ</button>
+            </div>
         </div>
 
         <div class="cs-camera-shutter-bar">
+            <!-- Left: Gallery import or last-capture thumbnail+badge in batch -->
             <div class="cs-camera-left-controls">
-                <label class="cs-camera-sub-action" title="অ্যালবাম থেকে এক বা একাধিক ছবি আপলোড">
+                <div id="cs-camera-thumb-wrap" class="cs-camera-thumb-stack" style="display:none;" title="স্ক্যান করা পেজ">
+                    <img id="cs-camera-last-thumb" src="" alt="Scanned Page">
+                    <span id="cs-camera-page-badge" class="cs-camera-page-badge">0</span>
+                    <button id="cs-btn-camera-undo" class="cs-camera-undo-btn" title="সর্বশেষ পেজ মুছুন">✕</button>
+                </div>
+                <label class="cs-camera-sub-action" id="cs-camera-gallery-label" title="গ্যালারি থেকে ছবি ইমপোর্ট">
                     <span style="font-size:22px;">🖼️</span>
-                    <span>অ্যালবাম</span>
+                    <span>গ্যালারি</span>
                     <input type="file" id="cs-camera-import-file" accept="image/*" multiple style="display:none;">
                 </label>
-
-                <button id="cs-btn-camera-flip" class="cs-camera-sub-action" title="ক্যামেরা ঘোরান (Flip Camera)">
-                    <span style="font-size:22px;">🔄</span>
-                    <span>ঘোরান</span>
-                </button>
             </div>
 
-            <button class="cs-shutter-main-btn" id="cs-btn-shutter" title="ছবি তুলুন (Spacebar) — আড়ালে অটো-ক্রপ হবে">
+            <!-- Center: Big Round White Shutter -->
+            <button class="cs-shutter-main-btn" id="cs-btn-shutter" title="ছবি তুলুন (Spacebar)">
                 <div class="cs-shutter-inner"></div>
             </button>
 
+            <!-- Right: Complete (N) in batch + Flip camera -->
             <div class="cs-camera-complete-area">
-                <div id="cs-camera-thumb-wrap" class="cs-camera-thumb-stack" style="display:none;" title="স্ক্যান করা পেজ প্রিভিউ">
-                    <img id="cs-camera-last-thumb" src="" alt="Scanned Page">
-                    <span id="cs-camera-page-badge" class="cs-camera-page-badge">0</span>
-                    <button id="cs-btn-camera-undo" class="cs-camera-undo-btn" title="সর্বশেষ পেজ মুছুন (Undo)">✕</button>
-                </div>
-                <button id="cs-btn-camera-complete" class="cs-btn-camera-complete" disabled title="স্ক্যান শেষ করে ডকুমেন্ট দেখুন">
-                    ✓ কমপ্লিট (<span id="cs-camera-complete-count">0</span>)
+                <button id="cs-btn-camera-flip" class="cs-camera-sub-action" title="ক্যামেরা ঘোরান">
+                    <span style="font-size:20px;">🔄</span>
+                    <span>ঘোরান</span>
+                </button>
+                <button id="cs-btn-camera-complete" class="cs-btn-camera-complete" style="display:none;" disabled title="স্ক্যান সম্পন্ন করুন">
+                    ✓ সম্পন্ন (<span id="cs-camera-complete-count">0</span>)
                 </button>
             </div>
         </div>
     </div>
 
     <!-- ============================================================= -->
-    <!-- MODAL 2: 8-POINT INTELLIGENT CROP VIEW & LOUPE -->
+    <!-- MODAL 2: 8-POINT INTELLIGENT CROP VIEW & LOUPE (SPEC §5) -->
     <!-- ============================================================= -->
     <div id="cs-crop-screen" class="cs-crop-screen">
         <div class="cs-crop-topbar">
-            <button id="cs-btn-crop-close" style="background:transparent; border:none; color:#fff; font-size:1.2rem; cursor:pointer;" title="বন্ধ করুন">✕</button>
-            <span style="font-size:0.95rem; font-weight:700;">ক্রপ ও সীমানা নির্ধারণ (Crop & Align)</span>
-            <span style="font-size:0.8rem; color:var(--cs-teal); font-weight:700;">ধাপ ১/২</span>
+            <button id="cs-btn-crop-close" class="cs-camera-top-btn" title="বন্ধ করুন">✕</button>
+            <span style="font-size:0.95rem; font-weight:700;">ক্রপ ও সীমানা নির্ধারণ</span>
+            <div id="cs-crop-batch-nav" class="cs-crop-batch-nav" style="display:none;">
+                <button type="button" id="cs-btn-crop-prev" class="cs-crop-batch-btn">◀</button>
+                <span id="cs-crop-batch-indicator" style="font-size:0.82rem; font-weight:700; color:var(--cs-teal);">1 / 1</span>
+                <button type="button" id="cs-btn-crop-next-page" class="cs-crop-batch-btn">▶</button>
+            </div>
         </div>
 
         <div class="cs-crop-viewport">
@@ -1136,97 +1138,89 @@
         </div>
 
         <div class="cs-crop-bottombar">
-            <button class="cs-crop-btn" id="cs-btn-crop-auto">
-                <img src="assets/ic_crop_auto.webp" alt="Auto">
-                <span>অটো ডিটেক্ট</span>
-            </button>
-            <button class="cs-crop-btn" id="cs-btn-crop-all">
-                <img src="assets/ic_crop_all.webp" alt="Full">
-                <span>সম্পূর্ণ পেজ</span>
+            <button class="cs-crop-btn" id="cs-btn-crop-retake">
+                <span class="cs-crop-ico">↺</span>
+                <span>রিটেক</span>
             </button>
             <button class="cs-crop-btn" id="cs-btn-crop-rotate">
-                <img src="assets/ic_crop_rotate.webp" alt="Rotate">
+                <span class="cs-crop-ico">⟲</span>
                 <span>ঘোরান</span>
             </button>
+            <button class="cs-crop-btn" id="cs-btn-crop-toggle-full" data-mode="auto">
+                <span class="cs-crop-ico">⛶</span>
+                <span id="cs-crop-toggle-label">সম্পূর্ণ</span>
+            </button>
             <button class="cs-crop-btn primary" id="cs-btn-crop-done">
-                <img src="assets/ic_crop_toolbar_done.webp" alt="Next">
-                <span>পরবর্তী (Next) →</span>
+                <span>পরবর্তী →</span>
             </button>
         </div>
     </div>
 
     <!-- ============================================================= -->
-    <!-- MODAL 3: FILTER & ENHANCEMENT SCREEN -->
+    <!-- MODAL 3: ENHANCE / FILTER SCREEN (SPEC §6) -->
     <!-- ============================================================= -->
     <div id="cs-filter-screen" class="cs-filter-screen">
         <div class="cs-filter-topbar">
-            <button id="cs-btn-filter-back" style="background:transparent; border:none; color:#fff; font-size:1.2rem; cursor:pointer;" title="পেছনে">←</button>
+            <button id="cs-btn-filter-back" class="cs-camera-top-btn" title="পেছনে">←</button>
             <input type="text" id="cs-doc-title-input" value="camlab Document" class="cs-filter-title-input">
-            <button id="cs-btn-filter-done" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); padding:5px 14px; font-weight:700;">✓ সংরক্ষণ</button>
+            <button id="cs-btn-filter-done" class="cs-icon-btn cs-btn-teal-solid">✓ সংরক্ষণ</button>
         </div>
 
         <div class="cs-filter-viewport" id="cs-filter-viewport-wrap"></div>
 
-        <!-- Filter Carousel Tray -->
+        <!-- 7-Filter Carousel Tray with Live Thumbnails (Spec §6) -->
         <div class="cs-filter-carousel">
+            <div class="cs-filter-thumb-card" data-filter="original">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="original" width="56" height="72"></canvas></div>
+                <span>আসল</span>
+            </div>
+            <div class="cs-filter-thumb-card" data-filter="auto">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="auto" width="56" height="72"></canvas></div>
+                <span>অটো</span>
+            </div>
             <div class="cs-filter-thumb-card active" data-filter="magic">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_magic_color_5213.webp" alt="Magic Color">
-                </div>
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="magic" width="56" height="72"></canvas></div>
                 <span>ম্যাজিক কালার</span>
             </div>
+            <div class="cs-filter-thumb-card" data-filter="grayscale">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="grayscale" width="56" height="72"></canvas></div>
+                <span>গ্রে</span>
+            </div>
             <div class="cs-filter-thumb-card" data-filter="bw">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_bw_5213.webp" alt="B&W">
-                </div>
-                <span>কালো ও সাদা</span>
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="bw" width="56" height="72"></canvas></div>
+                <span>B&amp;W</span>
             </div>
             <div class="cs-filter-thumb-card" data-filter="bw2">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_bw2_5213.webp" alt="B&W 2">
-                </div>
-                <span>কালো ও সাদা ২</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="grayscale">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_gray_mode_5213.webp" alt="Grayscale">
-                </div>
-                <span>গ্রে-স্কেল</span>
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="bw2" width="56" height="72"></canvas></div>
+                <span>B&amp;W 2</span>
             </div>
             <div class="cs-filter-thumb-card" data-filter="lighten">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_lighten_5213.webp" alt="Lighten">
-                </div>
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="lighten" width="56" height="72"></canvas></div>
                 <span>উজ্জ্বল</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="original">
-                <div class="cs-filter-thumb-box">
-                    <img src="assets/ic_filter_original_5213.webp" alt="Original">
-                </div>
-                <span>আসল ছবি</span>
             </div>
         </div>
 
-        <!-- Brightness & Contrast Sliders on Filter Screen -->
-        <div style="display:flex; gap:16px; padding:8px 18px; background:rgba(15,23,42,0.85); align-items:center; justify-content:center; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:8px; color:#fff; font-size:0.78rem;">
-                <span>☀️ উজ্জ্বলতা:</span>
-                <input type="range" id="cs-filter-brightness" min="-60" max="60" value="0" style="width:110px; accent-color:var(--cs-teal);">
+        <!-- Brightness, Contrast & Rotate Controls -->
+        <div class="cs-filter-adjust-bar">
+            <div class="cs-filter-slider-item">
+                <span>☀️ উজ্জ্বলতা</span>
+                <input type="range" id="cs-filter-brightness" min="-60" max="60" value="0">
             </div>
-            <div style="display:flex; align-items:center; gap:8px; color:#fff; font-size:0.78rem;">
-                <span>◐ কনট্রাস্ট:</span>
-                <input type="range" id="cs-filter-contrast" min="-60" max="60" value="0" style="width:110px; accent-color:var(--cs-teal);">
+            <div class="cs-filter-slider-item">
+                <span>◐ কনট্রাস্ট</span>
+                <input type="range" id="cs-filter-contrast" min="-60" max="60" value="0">
             </div>
+            <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn">⟲ ঘোরান</button>
         </div>
 
         <!-- Filter Bottom Action Bar -->
         <div class="cs-filter-bottom-actions">
-            <button class="cs-icon-btn" id="cs-btn-filter-recrop">
+            <button class="cs-icon-btn" id="cs-btn-filter-recrop" style="color:#fff; border-color:rgba(255,255,255,0.25);">
                 <span>✂️</span>
-                <span>পুনরায় ক্রপ (Recrop)</span>
+                <span>পুনরায় ক্রপ</span>
             </button>
-            <button class="cs-icon-btn" id="cs-btn-filter-next" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); font-weight:700; padding:10px 24px; box-shadow:0 4px 14px rgba(0,168,132,0.4);">
-                <span>➡️ সেভ করুন ও ওপেন (Save)</span>
+            <button class="cs-icon-btn cs-btn-teal-solid" id="cs-btn-filter-next" style="padding:10px 24px;">
+                <span>✓ সংরক্ষণ</span>
             </button>
         </div>
     </div>
@@ -1238,8 +1232,8 @@
         <div class="modal-content" style="max-width:550px;">
             <div class="modal-header">
                 <div style="display:flex; align-items:center; gap:8px;">
-                    <img src="assets/icon_type_pdf.webp" alt="PDF" style="width:28px; height:28px;">
-                    <h3 style="font-size:1.1rem; color:var(--cs-text-white);">camlab PDF Export Studio</h3>
+                    <span style="font-size:24px;">📄</span>
+                    <h3 style="font-size:1.05rem; color:var(--cs-text-white);">PDF এক্সপোর্ট</h3>
                 </div>
                 <button onclick="document.getElementById('cs-pdf-export-modal').classList.remove('active');" class="cs-icon-btn" style="border:none; font-size:1.2rem;">✕</button>
             </div>
@@ -1506,7 +1500,7 @@
         <span id="cs-comfort-toast-msg">সফলভাবে সম্পন্ন হয়েছে</span>
     </div>
 
-    <!-- Object Counter Modal (CamScanner Count Tool) -->
+    <!-- Object Counter Modal (camlab Count Tool) -->
     <div id="cs-count-modal" class="cs-modal-overlay" style="display:none;">
         <div class="cs-modal-card" style="max-width:640px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -1527,6 +1521,104 @@
             <div style="background:#0f172a; border-radius:8px; overflow:hidden; text-align:center; max-height:380px;">
                 <canvas id="count-canvas" width="560" height="360" style="max-width:100%; max-height:360px; cursor:crosshair;"></canvas>
             </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- ACTION SHEET: PER-DOCUMENT ⋮ MENU (SPEC §2) -->
+    <!-- ============================================================= -->
+    <div id="cs-doc-menu-sheet" class="cs-sheet-overlay">
+        <div class="cs-sheet-card">
+            <div class="cs-sheet-handle"></div>
+            <div id="cs-doc-menu-title" class="cs-sheet-title">ডকুমেন্ট</div>
+            <button class="cs-sheet-item" data-doc-action="share"><span>📤</span> শেয়ার</button>
+            <button class="cs-sheet-item" data-doc-action="rename"><span>✏️</span> রিনেম</button>
+            <button class="cs-sheet-item" data-doc-action="move"><span>📁</span> ফোল্ডারে সরান</button>
+            <button class="cs-sheet-item" data-doc-action="pdf"><span>📄</span> PDF এক্সপোর্ট</button>
+            <button class="cs-sheet-item danger" data-doc-action="delete"><span>🗑️</span> মুছুন (ট্র্যাশে পাঠান)</button>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- ACTION SHEET: SHARE FORMATS (SPEC §7: PDF / JPG / লং ইমেজ / TXT) -->
+    <!-- ============================================================= -->
+    <div id="cs-share-sheet" class="cs-sheet-overlay">
+        <div class="cs-sheet-card">
+            <div class="cs-sheet-handle"></div>
+            <div class="cs-sheet-title">শেয়ার / এক্সপোর্ট ফরম্যাট</div>
+            <button class="cs-sheet-item" data-share-fmt="pdf"><span>📄</span> PDF ফাইল</button>
+            <button class="cs-sheet-item" data-share-fmt="jpg"><span>🖼️</span> JPG ছবি (সব পেজ)</button>
+            <button class="cs-sheet-item" data-share-fmt="long_image"><span>📜</span> লং ইমেজ (Long Image)</button>
+            <button class="cs-sheet-item" data-share-fmt="txt"><span>📝</span> TXT (টেক্সট ফাইল)</button>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- ACTION SHEET: DOC DETAIL MORE (SPEC §7) -->
+    <!-- ============================================================= -->
+    <div id="cs-more-sheet" class="cs-sheet-overlay">
+        <div class="cs-sheet-card">
+            <div class="cs-sheet-handle"></div>
+            <div class="cs-sheet-title">আরও অপশন</div>
+            <div class="cs-sheet-grid">
+                <button class="cs-sheet-grid-btn" data-more-action="rename"><span>✏️</span><span>রিনেম</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="move"><span>📁</span><span>ফোল্ডারে সরান</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="pagenum"><span>🔢</span><span>পেজ নম্বর</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="password"><span>🔐</span><span>পাসওয়ার্ড PDF</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="compress"><span>🗜️</span><span>কম্প্রেস</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="watermark"><span>🛡️</span><span>ওয়াটারমার্ক</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="split"><span>✂️</span><span>PDF স্প্লিট</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="print"><span>🖨️</span><span>প্রিন্ট</span></button>
+                <button class="cs-sheet-grid-btn danger" data-more-action="delete"><span>🗑️</span><span>মুছুন</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- ACTION SHEET: ADD PAGE (CAMERA / GALLERY) -->
+    <!-- ============================================================= -->
+    <div id="cs-addpage-sheet" class="cs-sheet-overlay">
+        <div class="cs-sheet-card">
+            <div class="cs-sheet-handle"></div>
+            <div class="cs-sheet-title">নতুন পেজ যোগ করুন</div>
+            <button class="cs-sheet-item" id="btn-addpage-camera"><span>📷</span> ক্যামেরা দিয়ে স্ক্যান</button>
+            <button class="cs-sheet-item" id="btn-addpage-gallery"><span>🖼️</span> গ্যালারি থেকে ছবি ইমপোর্ট</button>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- MODAL: MOVE TO FOLDER / TAG -->
+    <!-- ============================================================= -->
+    <div id="cs-move-folder-modal" class="cs-sheet-overlay">
+        <div class="cs-sheet-card">
+            <div class="cs-sheet-handle"></div>
+            <div class="cs-sheet-title">ফোল্ডার বা ট্যাগ নির্বাচন করুন</div>
+            <div id="cs-move-folder-list" class="cs-move-folder-list"></div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- MODAL: FULL-SCREEN PAGE VIEWER (SPEC §7) -->
+    <!-- ============================================================= -->
+    <div id="cs-page-viewer-modal" class="cs-page-viewer-modal">
+        <div class="cs-pv-topbar">
+            <button id="btn-pv-close" class="cs-camera-top-btn" title="ফিরে যান">←</button>
+            <span id="pv-page-title" style="font-size:0.95rem; font-weight:700; color:#fff;">পেজ 1 / 1</span>
+            <div style="display:flex; gap:6px;">
+                <button id="btn-pv-prev" class="cs-camera-top-btn" title="আগের পেজ">◀</button>
+                <button id="btn-pv-next" class="cs-camera-top-btn" title="পরের পেজ">▶</button>
+            </div>
+        </div>
+        <div class="cs-pv-viewport">
+            <img id="pv-image" src="" alt="Page Preview">
+        </div>
+        <div class="cs-pv-bottombar">
+            <button class="cs-pv-btn" data-pv-action="crop"><span>✂️</span><span>ক্রপ</span></button>
+            <button class="cs-pv-btn" data-pv-action="rotate"><span>⟲</span><span>ঘোরান</span></button>
+            <button class="cs-pv-btn" data-pv-action="filter"><span>🎨</span><span>ফিল্টার</span></button>
+            <button class="cs-pv-btn" data-pv-action="ocr"><span>🔤</span><span>OCR</span></button>
+            <button class="cs-pv-btn" data-pv-action="annotate"><span>🖍️</span><span>অ্যানোটেট</span></button>
+            <button class="cs-pv-btn danger" data-pv-action="delete"><span>🗑️</span><span>মুছুন</span></button>
         </div>
     </div>
 

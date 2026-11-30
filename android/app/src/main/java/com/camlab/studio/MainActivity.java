@@ -1,102 +1,1241 @@
 package com.camlab.studio;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.content.ContextCompat;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+/**
+ * camlab Main Shell Activity:
+ * 4-tab navigation (Home, Files, Tools, Me) + raised center Camera FAB.
+ */
 public class MainActivity extends AppCompatActivity {
 
-    private LinearLayout savedFilesContainer;
-    private TextView tvFileCount;
-    private String currentVaultFilter = "all";
+    private static final String PREFS_NAME = "camlab_prefs";
+    private static final String[] FILTER_NAMES = new String[]{
+            "আসল", "ম্যাজিক", "B&W", "B&W 2", "গ্রে", "উজ্জ্বল", "অটো"
+    };
+
+    private View tabHome, tabFiles, tabTools, tabMe;
+    private TextView navHome, navFiles, navTools, navMe;
+    private int activeTab = 0;
+
+    // Home views
+    private View searchBarContainer;
+    private EditText etHomeSearch;
+    private Button btnHomeSort, btnHomeViewToggle, btnHomeSelect;
+    private LinearLayout homeDocsContainer;
+    private View homeEmptyState;
+    private View selectActionBar;
+
+    private String searchQuery = "";
+    private int sortMode = 0; // 0=newest, 1=oldest, 2=A-Z, 3=Z-A
+    private boolean homeGridMode = false;
+    private boolean selectMode = false;
+    private final Set<String> selectedDocIds = new HashSet<>();
+
+    // Files views
+    private LinearLayout filesFoldersContainer;
+    private LinearLayout filesDocsContainer;
+    private TextView tvFilesActiveTitle;
+    private Button btnEmptyTrash;
+    private String filesFilterType = "all"; // all, folder, tag, trash
+    private String filesFilterValue = "";
+
+    // Tools views
+    private LinearLayout toolsGroupsContainer;
+
+    // Me views
+    private TextView tvMeName, tvMeStorage, tvPrefFilterVal, tvPrefPdfSizeVal, tvPrefPdfQualityVal;
+    private ProgressBar pbMeStorage;
+    private SwitchCompat switchAutoCrop, switchAutoCapture;
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
     private ActivityResultLauncher<String[]> permissionLauncher;
+    private ActivityResultLauncher<Intent> cameraFabLauncher;
+    private ActivityResultLauncher<String> backupRestoreLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeImageUtils.ensureOpenCV();
+        DocumentStore.ensureLoaded(this);
         setContentView(R.layout.activity_main);
 
-        savedFilesContainer = findViewById(R.id.saved_files_container);
-        tvFileCount = findViewById(R.id.tv_file_count);
-
-        permissionLauncher = registerForActivityResult(
-                new ActivityResultContracts.RequestMultiplePermissions(),
-                result -> {}
-        );
+        bindViews();
+        registerLaunchers();
         requestAppPermissions();
+        setupBottomNav();
+        setupHomeTab();
+        setupFilesTab();
+        setupToolsTab();
+        setupMeTab();
 
-        // === 6 Main Feature Cards ===
-        findViewById(R.id.card_doc_scan).setOnClickListener(v ->
-                startActivity(new Intent(this, DocScannerActivity.class))
-        );
-        findViewById(R.id.card_passport_studio).setOnClickListener(v ->
-                startActivity(new Intent(this, PassportStudioActivity.class))
-        );
-        findViewById(R.id.card_id_card).setOnClickListener(v ->
-                startActivity(new Intent(this, IdCardActivity.class))
-        );
-        findViewById(R.id.card_watermark).setOnClickListener(v ->
-                startActivity(new Intent(this, WatermarkActivity.class))
-        );
-        findViewById(R.id.card_ocr).setOnClickListener(v ->
-                startActivity(new Intent(this, OcrActivity.class))
-        );
-        findViewById(R.id.card_pdf_tools).setOnClickListener(v ->
-                startActivity(new Intent(this, PdfToolsActivity.class))
-        );
-
-        // Search button — quick launch DocScanner
-        View searchBtn = findViewById(R.id.btn_search);
-        if (searchBtn != null) {
-            searchBtn.setOnClickListener(v ->
-                    startActivity(new Intent(this, DocScannerActivity.class))
-            );
-        }
-
-        findViewById(R.id.btn_vault_all).setOnClickListener(v -> { currentVaultFilter = "all"; refreshSavedFilesList(); });
-        findViewById(R.id.btn_vault_pdf).setOnClickListener(v -> { currentVaultFilter = "pdf"; refreshSavedFilesList(); });
-        findViewById(R.id.btn_vault_img).setOnClickListener(v -> { currentVaultFilter = "img"; refreshSavedFilesList(); });
-        findViewById(R.id.btn_vault_doc).setOnClickListener(v -> { currentVaultFilter = "doc"; refreshSavedFilesList(); });
-        findViewById(R.id.btn_vault_trash).setOnClickListener(v -> { currentVaultFilter = "trash"; refreshSavedFilesList(); });
-
-        findViewById(R.id.btn_nav_home).setOnClickListener(v -> { currentVaultFilter = "all"; refreshSavedFilesList(); });
-        findViewById(R.id.btn_nav_pdf).setOnClickListener(v -> startActivity(new Intent(this, PdfToolsActivity.class)));
-        findViewById(R.id.btn_nav_camera_fab).setOnClickListener(v -> {
-            Intent i = new Intent(this, DocScannerActivity.class);
-            i.putExtra("auto_camera", true);
-            startActivity(i);
-        });
-        findViewById(R.id.btn_nav_ocr).setOnClickListener(v -> startActivity(new Intent(this, OcrActivity.class)));
-        findViewById(R.id.btn_nav_passport).setOnClickListener(v -> startActivity(new Intent(this, PassportStudioActivity.class)));
+        switchTab(0);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshSavedFilesList();
+        DocumentStore.reload(this);
+        refreshHomeDocs();
+        refreshFilesTab();
+        refreshMeTab();
+    }
+
+    private void bindViews() {
+        tabHome = findViewById(R.id.tab_home);
+        tabFiles = findViewById(R.id.tab_files);
+        tabTools = findViewById(R.id.tab_tools);
+        tabMe = findViewById(R.id.tab_me);
+
+        navHome = findViewById(R.id.btn_nav_home);
+        navFiles = findViewById(R.id.btn_nav_files);
+        navTools = findViewById(R.id.btn_nav_tools);
+        navMe = findViewById(R.id.btn_nav_me);
+
+        searchBarContainer = findViewById(R.id.search_bar_container);
+        etHomeSearch = findViewById(R.id.et_home_search);
+        btnHomeSort = findViewById(R.id.btn_home_sort);
+        btnHomeViewToggle = findViewById(R.id.btn_home_view_toggle);
+        btnHomeSelect = findViewById(R.id.btn_home_select);
+        homeDocsContainer = findViewById(R.id.home_docs_container);
+        homeEmptyState = findViewById(R.id.home_empty_state);
+        selectActionBar = findViewById(R.id.select_action_bar);
+
+        filesFoldersContainer = findViewById(R.id.files_folders_container);
+        filesDocsContainer = findViewById(R.id.files_docs_container);
+        tvFilesActiveTitle = findViewById(R.id.tv_files_active_title);
+        btnEmptyTrash = findViewById(R.id.btn_empty_trash);
+
+        toolsGroupsContainer = findViewById(R.id.tools_groups_container);
+
+        tvMeName = findViewById(R.id.tv_me_name);
+        tvMeStorage = findViewById(R.id.tv_me_storage);
+        pbMeStorage = findViewById(R.id.pb_me_storage);
+        tvPrefFilterVal = findViewById(R.id.tv_pref_filter_val);
+        tvPrefPdfSizeVal = findViewById(R.id.tv_pref_pdf_size_val);
+        tvPrefPdfQualityVal = findViewById(R.id.tv_pref_pdf_quality_val);
+        switchAutoCrop = findViewById(R.id.switch_pref_autocrop);
+        switchAutoCapture = findViewById(R.id.switch_pref_autocapture);
+    }
+
+    private void registerLaunchers() {
+        permissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(),
+                result -> {}
+        );
+
+        cameraFabLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                res -> {
+                    if (res.getResultCode() != RESULT_OK || res.getData() == null) return;
+                    handleCameraResult(res.getData());
+                }
+        );
+
+        backupRestoreLauncher = registerForActivityResult(
+                new ActivityResultContracts.GetContent(),
+                uri -> {
+                    if (uri == null) return;
+                    executor.execute(() -> {
+                        try {
+                            int count = DocumentStore.importBackupJson(this, uri);
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, "✅ " + count + "টি ডকুমেন্ট রিস্টোর হয়েছে!", Toast.LENGTH_LONG).show();
+                                refreshHomeDocs();
+                                refreshFilesTab();
+                                refreshMeTab();
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> Toast.makeText(this, "রিস্টোর ব্যর্থ: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    });
+                }
+        );
+    }
+
+    private void handleCameraResult(Intent data) {
+        String mode = data.getStringExtra(InAppCameraActivity.EXTRA_SCAN_MODE);
+        if (mode == null) mode = "doc";
+
+        ArrayList<String> uris = data.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_URIS);
+        if (uris == null || uris.isEmpty()) {
+            uris = new ArrayList<>();
+            if (data.getData() != null) uris.add(data.getData().toString());
+        }
+        if (uris.isEmpty()) return;
+
+        if ("id_front".equals(mode) || "id_back".equals(mode)) {
+            startActivity(new Intent(this, IdCardActivity.class));
+        } else if ("passport".equals(mode)) {
+            startActivity(new Intent(this, PassportStudioActivity.class));
+        } else if ("qr".equals(mode)) {
+            Uri first = Uri.parse(uris.get(0));
+            executor.execute(() -> {
+                Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, first, 1200);
+                String decoded = NativeImageUtils.decodeQrFromBitmap(bmp);
+                runOnUiThread(() -> {
+                    String msg = decoded.isEmpty() ? "কোনো QR বা বারকোড শনাক্ত হয়নি।" : decoded;
+                    new AlertDialog.Builder(this)
+                            .setTitle("📱 QR কোড ফলাফল")
+                            .setMessage(msg)
+                            .setPositiveButton("📋 কপি", (d, w) -> copyToClipboard(msg))
+                            .setNegativeButton("বন্ধ", null)
+                            .show();
+                });
+            });
+        } else if ("count".equals(mode)) {
+            Uri first = Uri.parse(uris.get(0));
+            executor.execute(() -> {
+                Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, first, 1200);
+                int count = NativeImageUtils.countObjectsInBitmap(bmp);
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("🔢 অবজেক্ট কাউন্ট ফলাফল")
+                        .setMessage("ছবিতে আনুমানিক " + count + "টি বস্তু শনাক্ত হয়েছে।")
+                        .setPositiveButton("ঠিক আছে", null)
+                        .show());
+            });
+        } else if ("ocr".equals(mode) || "word".equals(mode) || "excel".equals(mode)) {
+            final String targetMode = mode;
+            Uri first = Uri.parse(uris.get(0));
+            Toast.makeText(this, "🔤 টেক্সট পড়া হচ্ছে...", Toast.LENGTH_SHORT).show();
+            executor.execute(() -> {
+                Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, first, 1600);
+                String text = NativeImageUtils.extractTextOCR(bmp);
+                runOnUiThread(() -> {
+                    String msg = text.trim().isEmpty() ? "কোনো স্পষ্ট লেখা পাওয়া যায়নি।" : text.trim();
+                    if ("word".equals(targetMode)) {
+                        exportQuickWord(msg);
+                    } else if ("excel".equals(targetMode)) {
+                        exportQuickExcel(msg);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("🔤 OCR টেক্সট")
+                                .setMessage(msg)
+                                .setPositiveButton("📋 কপি", (d, w) -> copyToClipboard(msg))
+                                .setNeutralButton("📝 Word", (d, w) -> exportQuickWord(msg))
+                                .setNegativeButton("বন্ধ", null)
+                                .show();
+                    }
+                });
+            });
+        } else {
+            Intent intent = new Intent(this, DocScannerActivity.class);
+            intent.putStringArrayListExtra(DocScannerActivity.EXTRA_INITIAL_URIS, uris);
+            intent.putExtra(DocScannerActivity.EXTRA_SCAN_MODE, mode);
+            startActivity(intent);
+        }
+    }
+
+    private void exportQuickWord(String text) {
+        executor.execute(() -> {
+            try {
+                String name = "camlab_Word_" + System.currentTimeMillis() + ".doc";
+                File f = NativePdfUtils.exportToWordDoc(this, "camlab Document", text, name);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ Word সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
+                    NativePdfUtils.shareFile(this, f, "application/msword");
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void exportQuickExcel(String text) {
+        executor.execute(() -> {
+            try {
+                String name = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
+                File f = NativePdfUtils.exportToExcelCsv(this, text, name);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
+                    NativePdfUtils.shareFile(this, f, "text/csv");
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("camlab", text));
+            Toast.makeText(this, "📋 কপি করা হয়েছে!", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchCameraWithMode(String mode) {
+        Intent i = new Intent(this, InAppCameraActivity.class);
+        i.putExtra(InAppCameraActivity.EXTRA_SCAN_MODE, mode);
+        cameraFabLauncher.launch(i);
+    }
+
+    private void setupBottomNav() {
+        navHome.setOnClickListener(v -> switchTab(0));
+        navFiles.setOnClickListener(v -> switchTab(1));
+        navTools.setOnClickListener(v -> switchTab(2));
+        navMe.setOnClickListener(v -> switchTab(3));
+        findViewById(R.id.btn_nav_camera_fab).setOnClickListener(v -> launchCameraWithMode("doc"));
+    }
+
+    private void switchTab(int idx) {
+        activeTab = idx;
+        tabHome.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        tabFiles.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        tabTools.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        tabMe.setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+
+        styleNavItem(navHome, idx == 0);
+        styleNavItem(navFiles, idx == 1);
+        styleNavItem(navTools, idx == 2);
+        styleNavItem(navMe, idx == 3);
+
+        if (idx == 0) refreshHomeDocs();
+        else if (idx == 1) refreshFilesTab();
+        else if (idx == 3) refreshMeTab();
+    }
+
+    private void styleNavItem(TextView tv, boolean active) {
+        tv.setTextColor(Color.parseColor(active ? "#00A884" : "#64748B"));
+        tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    // ==================== HOME TAB ====================
+
+    private void setupHomeTab() {
+        findViewById(R.id.btn_home_search).setOnClickListener(v -> {
+            boolean show = searchBarContainer.getVisibility() != View.VISIBLE;
+            searchBarContainer.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (!show) {
+                etHomeSearch.setText("");
+                searchQuery = "";
+                refreshHomeDocs();
+            }
+        });
+        findViewById(R.id.btn_home_profile).setOnClickListener(v -> switchTab(3));
+        findViewById(R.id.btn_search_clear).setOnClickListener(v -> {
+            etHomeSearch.setText("");
+            searchQuery = "";
+            refreshHomeDocs();
+        });
+        etHomeSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                searchQuery = s == null ? "" : s.toString().trim().toLowerCase(Locale.ROOT);
+                refreshHomeDocs();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        // 8 Quick Actions
+        findViewById(R.id.qa_smart_scan).setOnClickListener(v -> launchCameraWithMode("doc"));
+        findViewById(R.id.qa_img_import).setOnClickListener(v -> {
+            Intent i = new Intent(this, DocScannerActivity.class);
+            i.putExtra(DocScannerActivity.EXTRA_AUTO_GALLERY, true);
+            startActivity(i);
+        });
+        findViewById(R.id.qa_pdf_import).setOnClickListener(v -> {
+            Intent i = new Intent(this, DocScannerActivity.class);
+            i.putExtra(DocScannerActivity.EXTRA_AUTO_PDF, true);
+            startActivity(i);
+        });
+        findViewById(R.id.qa_id_card).setOnClickListener(v -> startActivity(new Intent(this, IdCardActivity.class)));
+        findViewById(R.id.qa_id_photo).setOnClickListener(v -> startActivity(new Intent(this, PassportStudioActivity.class)));
+        findViewById(R.id.qa_ocr).setOnClickListener(v -> startActivity(new Intent(this, OcrActivity.class)));
+        findViewById(R.id.qa_pdf_tools).setOnClickListener(v -> startActivity(new Intent(this, PdfToolsActivity.class)));
+        findViewById(R.id.qa_all_tools).setOnClickListener(v -> switchTab(2));
+
+        btnHomeSort.setOnClickListener(v -> {
+            sortMode = (sortMode + 1) % 4;
+            String[] labels = new String[]{"↕ নতুন", "↕ পুরনো", "↕ A-Z", "↕ Z-A"};
+            btnHomeSort.setText(labels[sortMode]);
+            refreshHomeDocs();
+        });
+
+        btnHomeViewToggle.setOnClickListener(v -> {
+            homeGridMode = !homeGridMode;
+            btnHomeViewToggle.setText(homeGridMode ? "☰" : "⊞");
+            refreshHomeDocs();
+        });
+
+        btnHomeSelect.setOnClickListener(v -> {
+            selectMode = !selectMode;
+            selectedDocIds.clear();
+            selectActionBar.setVisibility(selectMode ? View.VISIBLE : View.GONE);
+            refreshHomeDocs();
+        });
+
+        findViewById(R.id.btn_sel_cancel).setOnClickListener(v -> exitSelectMode());
+        findViewById(R.id.btn_sel_share).setOnClickListener(v -> shareSelectedDocsAsPdf());
+        findViewById(R.id.btn_sel_merge).setOnClickListener(v -> mergeSelectedDocs());
+        findViewById(R.id.btn_sel_move).setOnClickListener(v -> moveSelectedDocsToFolder());
+        findViewById(R.id.btn_sel_delete).setOnClickListener(v -> trashSelectedDocs());
+    }
+
+    private void exitSelectMode() {
+        selectMode = false;
+        selectedDocIds.clear();
+        selectActionBar.setVisibility(View.GONE);
+        refreshHomeDocs();
+    }
+
+    private void shareSelectedDocsAsPdf() {
+        if (selectedDocIds.isEmpty()) {
+            Toast.makeText(this, "অন্তত একটি ডকুমেন্ট নির্বাচন করুন", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<String> ids = new ArrayList<>(selectedDocIds);
+        executor.execute(() -> {
+            List<Bitmap> pages = new ArrayList<>();
+            for (String id : ids) {
+                DocumentStore.DocItem doc = DocumentStore.getById(this, id);
+                if (doc != null) pages.addAll(DocumentStore.loadAllPageBitmaps(this, doc, 1400));
+            }
+            if (pages.isEmpty()) return;
+            try {
+                String name = "camlab_Shared_" + System.currentTimeMillis() + ".pdf";
+                File pdf = NativePdfUtils.saveBitmapsToPdf(this, pages, name, true);
+                runOnUiThread(() -> {
+                    exitSelectMode();
+                    if (pdf != null) NativePdfUtils.shareFile(this, pdf, "application/pdf");
+                });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void mergeSelectedDocs() {
+        if (selectedDocIds.size() < 2) {
+            Toast.makeText(this, "মার্জ করতে অন্তত ২টি ডকুমেন্ট নির্বাচন করুন", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<String> ids = new ArrayList<>(selectedDocIds);
+        executor.execute(() -> {
+            DocumentStore.DocItem merged = DocumentStore.mergeDocs(this, ids, "মার্জড ডকুমেন্ট");
+            runOnUiThread(() -> {
+                exitSelectMode();
+                if (merged != null) {
+                    Toast.makeText(this, "✅ নতুন মার্জড ডকুমেন্ট তৈরি হয়েছে!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void moveSelectedDocsToFolder() {
+        if (selectedDocIds.isEmpty()) return;
+        List<String> folders = DocumentStore.getFolders(this);
+        List<String> opts = new ArrayList<>();
+        opts.add("সকল ডকুমেন্ট (মূল ফোল্ডার)");
+        opts.addAll(folders);
+        new AlertDialog.Builder(this)
+                .setTitle("📁 ফোল্ডারে সরান")
+                .setItems(opts.toArray(new String[0]), (d, which) -> {
+                    String folder = which == 0 ? "" : folders.get(which - 1);
+                    for (String id : selectedDocIds) {
+                        DocumentStore.moveDocToFolder(this, id, folder);
+                    }
+                    exitSelectMode();
+                    Toast.makeText(this, "✅ ফোল্ডারে সরানো হয়েছে", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void trashSelectedDocs() {
+        if (selectedDocIds.isEmpty()) return;
+        for (String id : selectedDocIds) {
+            DocumentStore.moveToTrash(this, id);
+        }
+        exitSelectMode();
+        Toast.makeText(this, "🗑️ নির্বাচিত ডকুমেন্ট ট্র্যাশে পাঠানো হয়েছে", Toast.LENGTH_SHORT).show();
+    }
+
+    private void refreshHomeDocs() {
+        List<DocumentStore.DocItem> all = DocumentStore.getActiveDocs(this);
+        List<DocumentStore.DocItem> filtered = new ArrayList<>();
+        for (DocumentStore.DocItem d : all) {
+            if (searchQuery.isEmpty() || (d.title != null && d.title.toLowerCase(Locale.ROOT).contains(searchQuery))) {
+                filtered.add(d);
+            }
+        }
+        sortDocs(filtered);
+
+        homeDocsContainer.removeAllViews();
+        if (filtered.isEmpty()) {
+            homeEmptyState.setVisibility(View.VISIBLE);
+            return;
+        }
+        homeEmptyState.setVisibility(View.GONE);
+        renderDocumentCards(homeDocsContainer, filtered, homeGridMode, false);
+    }
+
+    private void sortDocs(List<DocumentStore.DocItem> list) {
+        Collections.sort(list, (a, b) -> {
+            if (sortMode == 1) return Long.compare(a.updated, b.updated);
+            if (sortMode == 2) return a.title.compareToIgnoreCase(b.title);
+            if (sortMode == 3) return b.title.compareToIgnoreCase(a.title);
+            return Long.compare(b.updated, a.updated);
+        });
+    }
+
+    private void renderDocumentCards(LinearLayout container, List<DocumentStore.DocItem> items, boolean asGrid, boolean isTrash) {
+        container.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault());
+
+        if (asGrid && !isTrash) {
+            LinearLayout row = null;
+            int gap = Math.round(10 * density);
+            for (int i = 0; i < items.size(); i++) {
+                if (i % 2 == 0) {
+                    row = new LinearLayout(this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = gap;
+                    row.setLayoutParams(rlp);
+                    container.addView(row);
+                }
+                DocumentStore.DocItem doc = items.get(i);
+                View card = buildGridDocCard(doc, sdf, density);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (i % 2 == 0) clp.rightMargin = gap / 2;
+                else clp.leftMargin = gap / 2;
+                card.setLayoutParams(clp);
+                if (row != null) row.addView(card);
+            }
+            if (items.size() % 2 == 1 && row != null) {
+                View spacer = new View(this);
+                spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                row.addView(spacer);
+            }
+            return;
+        }
+
+        for (DocumentStore.DocItem doc : items) {
+            View card = buildListDocCard(doc, sdf, density, isTrash);
+            container.addView(card);
+        }
+    }
+
+    private View buildListDocCard(DocumentStore.DocItem doc, SimpleDateFormat sdf, float density, boolean isTrash) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card);
+        int pad = Math.round(12 * density);
+        card.setPadding(pad, pad, Math.round(8 * density), pad);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(10 * density);
+        card.setLayoutParams(lp);
+
+        if (selectMode && !isTrash) {
+            TextView check = new TextView(this);
+            boolean checked = selectedDocIds.contains(doc.id);
+            check.setText(checked ? "☑️" : "⬜");
+            check.setTextSize(18f);
+            check.setPadding(0, 0, Math.round(8 * density), 0);
+            card.addView(check);
+        }
+
+        ImageView thumb = new ImageView(this);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Math.round(52 * density), Math.round(64 * density));
+        tlp.rightMargin = Math.round(12 * density);
+        thumb.setLayoutParams(tlp);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(Color.parseColor("#E2E8F0"));
+        Bitmap tb = DocumentStore.loadThumbnail(this, doc, 180);
+        if (tb != null) thumb.setImageBitmap(tb);
+        card.addView(thumb);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(this);
+        title.setText(doc.title);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        title.setTextSize(14f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(title);
+
+        int pageCount = doc.pages != null ? doc.pages.size() : 0;
+        TextView meta = new TextView(this);
+        meta.setText(sdf.format(new Date(doc.updated)) + "  •  " + pageCount + " পেজ");
+        meta.setTextColor(Color.parseColor("#64748B"));
+        meta.setTextSize(11.5f);
+        meta.setPadding(0, Math.round(3 * density), 0, 0);
+        info.addView(meta);
+
+        if ((doc.folder != null && !doc.folder.isEmpty()) || (doc.tags != null && !doc.tags.isEmpty())) {
+            StringBuilder chipTxt = new StringBuilder();
+            if (doc.folder != null && !doc.folder.isEmpty()) chipTxt.append("📁 ").append(doc.folder);
+            if (doc.tags != null && !doc.tags.isEmpty()) {
+                if (chipTxt.length() > 0) chipTxt.append("  ");
+                chipTxt.append("🏷️ ").append(doc.tags.get(0));
+            }
+            TextView chip = new TextView(this);
+            chip.setText(chipTxt.toString());
+            chip.setTextColor(Color.parseColor("#00896C"));
+            chip.setTextSize(10.5f);
+            chip.setPadding(0, Math.round(3 * density), 0, 0);
+            info.addView(chip);
+        }
+
+        card.addView(info);
+
+        TextView menuBtn = new TextView(this);
+        menuBtn.setText("⋮");
+        menuBtn.setTextColor(Color.parseColor("#64748B"));
+        menuBtn.setTextSize(20f);
+        menuBtn.setTypeface(null, Typeface.BOLD);
+        menuBtn.setGravity(Gravity.CENTER);
+        menuBtn.setLayoutParams(new LinearLayout.LayoutParams(Math.round(34 * density), Math.round(40 * density)));
+        menuBtn.setOnClickListener(v -> showDocPopupMenu(v, doc, isTrash));
+        card.addView(menuBtn);
+
+        card.setOnClickListener(v -> {
+            if (isTrash) {
+                showDocPopupMenu(menuBtn, doc, true);
+                return;
+            }
+            if (selectMode) {
+                if (selectedDocIds.contains(doc.id)) selectedDocIds.remove(doc.id);
+                else selectedDocIds.add(doc.id);
+                refreshHomeDocs();
+            } else {
+                openDocDetail(doc.id);
+            }
+        });
+
+        return card;
+    }
+
+    private View buildGridDocCard(DocumentStore.DocItem doc, SimpleDateFormat sdf, float density) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card);
+        int pad = Math.round(10 * density);
+        card.setPadding(pad, pad, pad, pad);
+
+        ImageView thumb = new ImageView(this);
+        thumb.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.round(135 * density)));
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(Color.parseColor("#E2E8F0"));
+        Bitmap tb = DocumentStore.loadThumbnail(this, doc, 260);
+        if (tb != null) thumb.setImageBitmap(tb);
+        card.addView(thumb);
+
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+        bottomRow.setPadding(0, Math.round(6 * density), 0, 0);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(this);
+        title.setText((selectMode ? (selectedDocIds.contains(doc.id) ? "☑️ " : "⬜ ") : "") + doc.title);
+        title.setTextColor(Color.parseColor("#0F172A"));
+        title.setTextSize(13f);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(title);
+
+        int pageCount = doc.pages != null ? doc.pages.size() : 0;
+        TextView meta = new TextView(this);
+        meta.setText(sdf.format(new Date(doc.updated)) + " • " + pageCount + " পেজ");
+        meta.setTextColor(Color.parseColor("#64748B"));
+        meta.setTextSize(10.5f);
+        info.addView(meta);
+
+        bottomRow.addView(info);
+
+        TextView menuBtn = new TextView(this);
+        menuBtn.setText("⋮");
+        menuBtn.setTextColor(Color.parseColor("#64748B"));
+        menuBtn.setTextSize(18f);
+        menuBtn.setTypeface(null, Typeface.BOLD);
+        menuBtn.setPadding(Math.round(6 * density), 0, Math.round(2 * density), 0);
+        menuBtn.setOnClickListener(v -> showDocPopupMenu(v, doc, false));
+        bottomRow.addView(menuBtn);
+
+        card.addView(bottomRow);
+
+        card.setOnClickListener(v -> {
+            if (selectMode) {
+                if (selectedDocIds.contains(doc.id)) selectedDocIds.remove(doc.id);
+                else selectedDocIds.add(doc.id);
+                refreshHomeDocs();
+            } else {
+                openDocDetail(doc.id);
+            }
+        });
+        return card;
+    }
+
+    private void openDocDetail(String docId) {
+        Intent i = new Intent(this, DocScannerActivity.class);
+        i.putExtra(DocScannerActivity.EXTRA_DOC_ID, docId);
+        startActivity(i);
+    }
+
+    private void showDocPopupMenu(View anchor, DocumentStore.DocItem doc, boolean isTrash) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        if (isTrash) {
+            pm.getMenu().add(0, 10, 0, "♻️ রিস্টোর করুন");
+            pm.getMenu().add(0, 11, 1, "🗑️ স্থায়ীভাবে মুছুন");
+        } else {
+            pm.getMenu().add(0, 1, 0, "📤 শেয়ার (PDF)");
+            pm.getMenu().add(0, 2, 1, "✏️ রিনেম করুন");
+            pm.getMenu().add(0, 3, 2, "📁 ফোল্ডারে সরান");
+            pm.getMenu().add(0, 4, 3, "📄 PDF এক্সপোর্ট");
+            pm.getMenu().add(0, 5, 4, "🗑️ ট্র্যাশে পাঠান");
+        }
+        pm.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 1 || id == 4) {
+                exportDocAsPdf(doc, id == 1);
+            } else if (id == 2) {
+                EditText input = new EditText(this);
+                input.setText(doc.title);
+                new AlertDialog.Builder(this)
+                        .setTitle("✏️ রিনেম করুন")
+                        .setView(input)
+                        .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                            String name = input.getText().toString().trim();
+                            if (!name.isEmpty()) {
+                                DocumentStore.renameDoc(this, doc.id, name);
+                                refreshHomeDocs();
+                                refreshFilesTab();
+                            }
+                        })
+                        .setNegativeButton("বাতিল", null)
+                        .show();
+            } else if (id == 3) {
+                List<String> folders = DocumentStore.getFolders(this);
+                List<String> opts = new ArrayList<>();
+                opts.add("সকল ডকুমেন্ট (মূল ফোল্ডার)");
+                opts.addAll(folders);
+                new AlertDialog.Builder(this)
+                        .setTitle("📁 ফোল্ডার বেছে নিন")
+                        .setItems(opts.toArray(new String[0]), (d, which) -> {
+                            String folder = which == 0 ? "" : folders.get(which - 1);
+                            DocumentStore.moveDocToFolder(this, doc.id, folder);
+                            refreshHomeDocs();
+                            refreshFilesTab();
+                            Toast.makeText(this, "✅ ফোল্ডার পরিবর্তন হয়েছে", Toast.LENGTH_SHORT).show();
+                        })
+                        .show();
+            } else if (id == 5) {
+                DocumentStore.moveToTrash(this, doc.id);
+                refreshHomeDocs();
+                refreshFilesTab();
+                Toast.makeText(this, "🗑️ ট্র্যাশে পাঠানো হয়েছে", Toast.LENGTH_SHORT).show();
+            } else if (id == 10) {
+                DocumentStore.restoreFromTrash(this, doc.id);
+                refreshHomeDocs();
+                refreshFilesTab();
+                Toast.makeText(this, "♻️ ডকুমেন্ট রিস্টোর হয়েছে!", Toast.LENGTH_SHORT).show();
+            } else if (id == 11) {
+                DocumentStore.deletePermanently(this, doc.id);
+                refreshFilesTab();
+                refreshMeTab();
+                Toast.makeText(this, "✅ স্থায়ীভাবে মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        pm.show();
+    }
+
+    private void exportDocAsPdf(DocumentStore.DocItem doc, boolean shareAfter) {
+        executor.execute(() -> {
+            List<Bitmap> pages = DocumentStore.loadAllPageBitmaps(this, doc, 1600);
+            if (pages.isEmpty()) return;
+            try {
+                String safe = doc.title.replaceAll("[^a-zA-Z0-9_\\-]", "_");
+                String fname = (safe.isEmpty() ? "camlab_Doc" : safe) + "_" + System.currentTimeMillis() + ".pdf";
+                File saved = NativePdfUtils.saveBitmapsToPdf(this, pages, fname, true);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ PDF সংরক্ষিত: Downloads/camlab/" + fname, Toast.LENGTH_LONG).show();
+                    if (shareAfter && saved != null) NativePdfUtils.shareFile(this, saved, "application/pdf");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    // ==================== FILES TAB ====================
+
+    private void setupFilesTab() {
+        findViewById(R.id.btn_new_folder).setOnClickListener(v -> {
+            EditText input = new EditText(this);
+            input.setHint("ফোল্ডারের নাম লিখুন...");
+            new AlertDialog.Builder(this)
+                    .setTitle("➕ নতুন ফোল্ডার তৈরি")
+                    .setView(input)
+                    .setPositiveButton("তৈরি করুন", (d, w) -> {
+                        String name = input.getText().toString().trim();
+                        if (DocumentStore.addFolder(this, name)) {
+                            refreshFilesTab();
+                            Toast.makeText(this, "✅ ফোল্ডার তৈরি হয়েছে: " + name, Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        });
+
+        btnEmptyTrash.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("🗑️ ট্র্যাশ খালি করবেন?")
+                .setMessage("ট্র্যাশের সকল ডকুমেন্ট স্থায়ীভাবে মুছে যাবে।")
+                .setPositiveButton("খালি করুন", (d, w) -> {
+                    DocumentStore.emptyTrash(this);
+                    refreshFilesTab();
+                    refreshMeTab();
+                    Toast.makeText(this, "✅ ট্র্যাশ খালি করা হয়েছে", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show());
+    }
+
+    private void refreshFilesTab() {
+        filesFoldersContainer.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        List<DocumentStore.DocItem> activeDocs = DocumentStore.getActiveDocs(this);
+        List<DocumentStore.DocItem> trashedDocs = DocumentStore.getTrashedDocs(this);
+        List<String> folders = DocumentStore.getFolders(this);
+
+        // Folders rows
+        addFolderRow("📂 সকল ডকুমেন্ট", activeDocs.size(), "all".equals(filesFilterType), () -> {
+            filesFilterType = "all";
+            filesFilterValue = "";
+            refreshFilesTab();
+        }, null);
+
+        for (String folderName : folders) {
+            int count = 0;
+            for (DocumentStore.DocItem d : activeDocs) {
+                if (folderName.equals(d.folder)) count++;
+            }
+            boolean selected = "folder".equals(filesFilterType) && folderName.equals(filesFilterValue);
+            addFolderRow("📁 " + folderName, count, selected, () -> {
+                filesFilterType = "folder";
+                filesFilterValue = folderName;
+                refreshFilesTab();
+            }, () -> new AlertDialog.Builder(this)
+                    .setTitle("ফোল্ডার মুছবেন?")
+                    .setMessage("\"" + folderName + "\" ফোল্ডারটি মুছতে চান? (ডকুমেন্টগুলো মূল ফোল্ডারে থাকবে)")
+                    .setPositiveButton("মুছুন", (d, w) -> {
+                        DocumentStore.deleteFolder(this, folderName);
+                        if (folderName.equals(filesFilterValue)) {
+                            filesFilterType = "all";
+                            filesFilterValue = "";
+                        }
+                        refreshFilesTab();
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show());
+        }
+
+        // Tags horizontal row
+        TextView tagHdr = new TextView(this);
+        tagHdr.setText("🏷️ ট্যাগসমূহ");
+        tagHdr.setTextColor(Color.parseColor("#64748B"));
+        tagHdr.setTextSize(12f);
+        tagHdr.setTypeface(null, Typeface.BOLD);
+        tagHdr.setPadding(Math.round(4 * density), Math.round(8 * density), 0, Math.round(6 * density));
+        filesFoldersContainer.addView(tagHdr);
+
+        android.widget.HorizontalScrollView tagScroll = new android.widget.HorizontalScrollView(this);
+        tagScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tagRow = new LinearLayout(this);
+        tagRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (String tag : DocumentStore.DEFAULT_TAGS) {
+            boolean sel = "tag".equals(filesFilterType) && tag.equals(filesFilterValue);
+            TextView chip = new TextView(this);
+            chip.setText("🏷️ " + tag);
+            chip.setTextSize(12f);
+            chip.setTextColor(Color.parseColor(sel ? "#FFFFFF" : "#00896C"));
+            chip.setBackgroundResource(sel ? R.drawable.bg_pill_teal : R.drawable.bg_chip);
+            chip.setPadding(Math.round(12 * density), Math.round(6 * density), Math.round(12 * density), Math.round(6 * density));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Math.round(8 * density);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(v -> {
+                filesFilterType = "tag";
+                filesFilterValue = tag;
+                refreshFilesTab();
+            });
+            tagRow.addView(chip);
+        }
+        tagScroll.addView(tagRow);
+        LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tslp.bottomMargin = Math.round(10 * density);
+        tagScroll.setLayoutParams(tslp);
+        filesFoldersContainer.addView(tagScroll);
+
+        // Trash row
+        addFolderRow("🗑️ ট্র্যাশ", trashedDocs.size(), "trash".equals(filesFilterType), () -> {
+            filesFilterType = "trash";
+            filesFilterValue = "";
+            refreshFilesTab();
+        }, null);
+
+        // Render documents for current files filter
+        boolean isTrash = "trash".equals(filesFilterType);
+        btnEmptyTrash.setVisibility(isTrash && !trashedDocs.isEmpty() ? View.VISIBLE : View.GONE);
+
+        List<DocumentStore.DocItem> shown = new ArrayList<>();
+        if (isTrash) {
+            tvFilesActiveTitle.setText("🗑️ ট্র্যাশ (" + trashedDocs.size() + ")");
+            shown.addAll(trashedDocs);
+        } else if ("folder".equals(filesFilterType)) {
+            tvFilesActiveTitle.setText("📁 " + filesFilterValue);
+            for (DocumentStore.DocItem d : activeDocs) {
+                if (filesFilterValue.equals(d.folder)) shown.add(d);
+            }
+        } else if ("tag".equals(filesFilterType)) {
+            tvFilesActiveTitle.setText("🏷️ " + filesFilterValue);
+            for (DocumentStore.DocItem d : activeDocs) {
+                if (d.tags != null && d.tags.contains(filesFilterValue)) shown.add(d);
+            }
+        } else {
+            tvFilesActiveTitle.setText("📂 সকল ডকুমেন্ট (" + activeDocs.size() + ")");
+            shown.addAll(activeDocs);
+        }
+
+        if (shown.isEmpty()) {
+            filesDocsContainer.removeAllViews();
+            TextView empty = new TextView(this);
+            empty.setText(isTrash ? "ট্র্যাশ খালি আছে।" : "এই ফোল্ডারে কোনো ডকুমেন্ট নেই।");
+            empty.setTextColor(Color.parseColor("#64748B"));
+            empty.setTextSize(13f);
+            empty.setGravity(Gravity.CENTER);
+            empty.setBackgroundResource(R.drawable.bg_card);
+            empty.setPadding(Math.round(16 * density), Math.round(24 * density), Math.round(16 * density), Math.round(24 * density));
+            filesDocsContainer.addView(empty);
+        } else {
+            renderDocumentCards(filesDocsContainer, shown, false, isTrash);
+        }
+    }
+
+    private void addFolderRow(String label, int count, boolean selected, Runnable onClick, Runnable onLongClick) {
+        float density = getResources().getDisplayMetrics().density;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(selected ? R.drawable.bg_chip : R.drawable.bg_card);
+        row.setPadding(Math.round(14 * density), Math.round(11 * density), Math.round(14 * density), Math.round(11 * density));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(8 * density);
+        row.setLayoutParams(lp);
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor(selected ? "#00896C" : "#0F172A"));
+        tv.setTextSize(13.5f);
+        tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(tv);
+
+        TextView badge = new TextView(this);
+        badge.setText(String.valueOf(count));
+        badge.setTextColor(Color.parseColor("#64748B"));
+        badge.setTextSize(12f);
+        badge.setTypeface(null, Typeface.BOLD);
+        row.addView(badge);
+
+        row.setOnClickListener(v -> onClick.run());
+        if (onLongClick != null) {
+            row.setOnLongClickListener(v -> {
+                onLongClick.run();
+                return true;
+            });
+        }
+        filesFoldersContainer.addView(row);
+    }
+
+    // ==================== TOOLS TAB ====================
+
+    private static final class ToolSpec {
+        final String emoji;
+        final String label;
+        final Runnable action;
+        ToolSpec(String emoji, String label, Runnable action) {
+            this.emoji = emoji;
+            this.label = label;
+            this.action = action;
+        }
+    }
+
+    private void setupToolsTab() {
+        toolsGroupsContainer.removeAllViews();
+
+        List<ToolSpec> scanTools = new ArrayList<>();
+        scanTools.add(new ToolSpec("📷", "স্মার্ট স্ক্যান", () -> launchCameraWithMode("doc")));
+        scanTools.add(new ToolSpec("💳", "আইডি কার্ড", () -> startActivity(new Intent(this, IdCardActivity.class))));
+        scanTools.add(new ToolSpec("🪪", "আইডি ফটো", () -> startActivity(new Intent(this, PassportStudioActivity.class))));
+        scanTools.add(new ToolSpec("📖", "বই স্ক্যান", () -> launchCameraWithMode("book")));
+        scanTools.add(new ToolSpec("🖼️", "হোয়াইটবোর্ড", () -> launchCameraWithMode("whiteboard")));
+        scanTools.add(new ToolSpec("📱", "QR কোড", () -> launchCameraWithMode("qr")));
+        addToolGroup("📷 স্ক্যান", scanTools);
+
+        List<ToolSpec> importTools = new ArrayList<>();
+        importTools.add(new ToolSpec("🖼️", "ছবি ইমপোর্ট", () -> {
+            Intent i = new Intent(this, DocScannerActivity.class);
+            i.putExtra(DocScannerActivity.EXTRA_AUTO_GALLERY, true);
+            startActivity(i);
+        }));
+        importTools.add(new ToolSpec("📄", "PDF ইমপোর্ট", () -> {
+            Intent i = new Intent(this, DocScannerActivity.class);
+            i.putExtra(DocScannerActivity.EXTRA_AUTO_PDF, true);
+            startActivity(i);
+        }));
+        addToolGroup("📥 ইমপোর্ট", importTools);
+
+        List<ToolSpec> convertTools = new ArrayList<>();
+        convertTools.add(new ToolSpec("📝", "PDF → Word", () -> startActivity(new Intent(this, OcrActivity.class))));
+        convertTools.add(new ToolSpec("📊", "ছবি → Excel", () -> launchCameraWithMode("excel")));
+        convertTools.add(new ToolSpec("📽️", "PDF → PPT", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        convertTools.add(new ToolSpec("🖼️", "PDF → JPG", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        convertTools.add(new ToolSpec("📜", "লং ইমেজ", () -> startActivity(new Intent(this, DocScannerActivity.class))));
+        addToolGroup("🔄 কনভার্ট", convertTools);
+
+        List<ToolSpec> pdfEditTools = new ArrayList<>();
+        pdfEditTools.add(new ToolSpec("🔗", "PDF মার্জ", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        pdfEditTools.add(new ToolSpec("✂️", "PDF স্প্লিট", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        pdfEditTools.add(new ToolSpec("🗜️", "কম্প্রেস", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        pdfEditTools.add(new ToolSpec("✍️", "সিগনেচার", () -> startActivity(new Intent(this, WatermarkActivity.class))));
+        pdfEditTools.add(new ToolSpec("💧", "ওয়াটারমার্ক", () -> startActivity(new Intent(this, WatermarkActivity.class))));
+        pdfEditTools.add(new ToolSpec("🧩", "কোলাজ", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
+        addToolGroup("📑 PDF এডিট", pdfEditTools);
+
+        List<ToolSpec> otherTools = new ArrayList<>();
+        otherTools.add(new ToolSpec("🔤", "টেক্সট (OCR)", () -> startActivity(new Intent(this, OcrActivity.class))));
+        otherTools.add(new ToolSpec("🔢", "কাউন্ট", () -> launchCameraWithMode("count")));
+        otherTools.add(new ToolSpec("🗑️", "ট্র্যাশ", () -> {
+            filesFilterType = "trash";
+            filesFilterValue = "";
+            switchTab(1);
+        }));
+        addToolGroup("✨ অন্যান্য", otherTools);
+    }
+
+    private void addToolGroup(String title, List<ToolSpec> tools) {
+        float density = getResources().getDisplayMetrics().density;
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card);
+        card.setPadding(Math.round(12 * density), Math.round(12 * density), Math.round(12 * density), Math.round(8 * density));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = Math.round(12 * density);
+        card.setLayoutParams(clp);
+
+        TextView hdr = new TextView(this);
+        hdr.setText(title);
+        hdr.setTextColor(Color.parseColor("#0F172A"));
+        hdr.setTextSize(14f);
+        hdr.setTypeface(null, Typeface.BOLD);
+        hdr.setPadding(Math.round(4 * density), 0, 0, Math.round(10 * density));
+        card.addView(hdr);
+
+        int cols = 3;
+        LinearLayout row = null;
+        for (int i = 0; i < tools.size(); i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = Math.round(10 * density);
+                row.setLayoutParams(rlp);
+                card.addView(row);
+            }
+            ToolSpec t = tools.get(i);
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tile.setPadding(Math.round(4 * density), Math.round(6 * density), Math.round(4 * density), Math.round(6 * density));
+
+            TextView icon = new TextView(this);
+            icon.setText(t.emoji);
+            icon.setTextSize(20f);
+            icon.setGravity(Gravity.CENTER);
+            icon.setBackgroundResource(R.drawable.bg_icon_circle);
+            icon.setLayoutParams(new LinearLayout.LayoutParams(Math.round(46 * density), Math.round(46 * density)));
+            tile.addView(icon);
+
+            TextView lbl = new TextView(this);
+            lbl.setText(t.label);
+            lbl.setTextColor(Color.parseColor("#0F172A"));
+            lbl.setTextSize(11.5f);
+            lbl.setGravity(Gravity.CENTER);
+            lbl.setPadding(0, Math.round(5 * density), 0, 0);
+            tile.addView(lbl);
+
+            tile.setOnClickListener(v -> t.action.run());
+            if (row != null) row.addView(tile);
+        }
+
+        int rem = tools.size() % cols;
+        if (rem != 0 && row != null) {
+            for (int k = rem; k < cols; k++) {
+                View spacer = new View(this);
+                spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                row.addView(spacer);
+            }
+        }
+
+        toolsGroupsContainer.addView(card);
+    }
+
+    // ==================== ME TAB ====================
+
+    private void setupMeTab() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+
+        findViewById(R.id.btn_me_edit_name).setOnClickListener(v -> {
+            EditText input = new EditText(this);
+            input.setText(prefs.getString("profile_name", "camlab ব্যবহারকারী"));
+            new AlertDialog.Builder(this)
+                    .setTitle("✏️ প্রোফাইল নাম পরিবর্তন")
+                    .setView(input)
+                    .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                        String name = input.getText().toString().trim();
+                        if (!name.isEmpty()) {
+                            prefs.edit().putString("profile_name", name).apply();
+                            refreshMeTab();
+                        }
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_pref_filter).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("ডিফল্ট ফিল্টার নির্বাচন করুন")
+                .setItems(FILTER_NAMES, (d, which) -> {
+                    prefs.edit().putInt("default_filter", which).apply();
+                    refreshMeTab();
+                })
+                .show());
+
+        switchAutoCrop.setOnCheckedChangeListener((btn, isChecked) ->
+                prefs.edit().putBoolean("auto_crop", isChecked).apply());
+
+        switchAutoCapture.setOnCheckedChangeListener((btn, isChecked) ->
+                prefs.edit().putBoolean("auto_capture", isChecked).apply());
+
+        findViewById(R.id.row_pref_pdf_size).setOnClickListener(v -> {
+            String[] sizes = new String[]{"A4", "Letter", "Auto"};
+            new AlertDialog.Builder(this)
+                    .setTitle("PDF পেজ সাইজ")
+                    .setItems(sizes, (d, which) -> {
+                        prefs.edit().putString("pdf_size", sizes[which]).apply();
+                        refreshMeTab();
+                    })
+                    .show();
+        });
+
+        findViewById(R.id.row_pref_pdf_quality).setOnClickListener(v -> {
+            String[] quals = new String[]{"উচ্চ", "মাঝারি", "কম"};
+            new AlertDialog.Builder(this)
+                    .setTitle("PDF কোয়ালিটি")
+                    .setItems(quals, (d, which) -> {
+                        prefs.edit().putString("pdf_quality", quals[which]).apply();
+                        refreshMeTab();
+                    })
+                    .show();
+        });
+
+        findViewById(R.id.btn_me_backup_export).setOnClickListener(v -> executor.execute(() -> {
+            try {
+                File f = DocumentStore.exportBackupJson(this);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ ব্যাকআপ তৈরি হয়েছে: " + f.getName(), Toast.LENGTH_LONG).show();
+                    NativePdfUtils.shareFile(this, f, "application/json");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "ব্যাকআপ ব্যর্থ: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }));
+
+        findViewById(R.id.btn_me_backup_restore).setOnClickListener(v ->
+                backupRestoreLauncher.launch("*/*"));
+    }
+
+    private void refreshMeTab() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        tvMeName.setText(prefs.getString("profile_name", "camlab ব্যবহারকারী"));
+
+        int filterIdx = prefs.getInt("default_filter", 1);
+        if (filterIdx < 0 || filterIdx >= FILTER_NAMES.length) filterIdx = 1;
+        tvPrefFilterVal.setText(FILTER_NAMES[filterIdx] + " ›");
+
+        switchAutoCrop.setChecked(prefs.getBoolean("auto_crop", true));
+        switchAutoCapture.setChecked(prefs.getBoolean("auto_capture", true));
+        tvPrefPdfSizeVal.setText(prefs.getString("pdf_size", "A4") + " ›");
+        tvPrefPdfQualityVal.setText(prefs.getString("pdf_quality", "উচ্চ") + " ›");
+
+        DocumentStore.StorageStats stats = DocumentStore.getStorageStats(this);
+        double mb = stats.totalBytes / (1024.0 * 1024.0);
+        tvMeStorage.setText(String.format(Locale.getDefault(),
+                "%dটি ডকুমেন্ট (%d পেজ) • %.2f MB ব্যবহৃত", stats.activeDocCount, stats.totalPages, mb));
+        pbMeStorage.setProgress(Math.min(100, Math.max(4, (int) Math.round(mb * 2))));
     }
 
     private void requestAppPermissions() {
-        java.util.List<String> needed = new java.util.ArrayList<>();
+        List<String> needed = new ArrayList<>();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.CAMERA);
         }
@@ -114,167 +1253,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void refreshSavedFilesList() {
-        savedFilesContainer.removeAllViews();
-        File exportsDir = NativePdfUtils.getExportsDir(this);
-        File trashDir = new File(exportsDir, ".trash");
-        if (!trashDir.exists()) trashDir.mkdirs();
-
-        boolean isTrash = "trash".equals(currentVaultFilter);
-        File[] files = (isTrash ? trashDir : exportsDir).listFiles(f -> f.isFile());
-
-        if (tvFileCount != null) {
-            tvFileCount.setText(files != null ? String.valueOf(files.length) : "0");
-        }
-
-        if (files == null || files.length == 0) {
-            TextView empty = new TextView(this);
-            empty.setText("এখনো কোনো ফাইল তৈরি করা হয়নি।\nউপরের যেকোনো ফিচার ব্যবহার করুন।");
-            empty.setTextColor(Color.parseColor("#64748B"));
-            empty.setTextSize(13f);
-            empty.setPadding(24, 32, 24, 32);
-            empty.setBackgroundResource(R.drawable.bg_card);
-            savedFilesContainer.addView(empty);
-            return;
-        }
-
-        Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-        java.util.List<File> filtered = new java.util.ArrayList<>();
-        for (File f : files) {
-            String n = f.getName().toLowerCase(Locale.ROOT);
-            if ("pdf".equals(currentVaultFilter) && !n.endsWith(".pdf")) continue;
-            if ("img".equals(currentVaultFilter) && !(n.endsWith(".jpg") || n.endsWith(".png"))) continue;
-            if ("doc".equals(currentVaultFilter) && !(n.endsWith(".doc") || n.endsWith(".csv") || n.endsWith(".txt"))) continue;
-            filtered.add(f);
-        }
-
-        if (tvFileCount != null) {
-            tvFileCount.setText(String.valueOf(filtered.size()));
-        }
-
-        if (filtered.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("এই ক্যাটাগরিতে কোনো ফাইল নেই।");
-            empty.setTextColor(Color.parseColor("#64748B"));
-            empty.setTextSize(13f);
-            empty.setPadding(24, 32, 24, 32);
-            empty.setBackgroundResource(R.drawable.bg_card);
-            savedFilesContainer.addView(empty);
-            return;
-        }
-
-        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault());
-
-        // Show at most 20 recent files
-        int shown = Math.min(filtered.size(), 20);
-        for (int i = 0; i < shown; i++) {
-            File file = filtered.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackgroundResource(R.drawable.bg_card);
-            row.setPadding(28, 20, 28, 20);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-            );
-            lp.bottomMargin = 14;
-            row.setLayoutParams(lp);
-
-            String name = file.getName();
-            String icon;
-            if (name.endsWith(".pdf")) icon = "📄 ";
-            else if (name.endsWith(".doc")) icon = "📝 ";
-            else if (name.endsWith(".csv")) icon = "📊 ";
-            else if (name.endsWith(".txt")) icon = "🗒️ ";
-            else icon = "🖼️ ";
-
-            TextView title = new TextView(this);
-            title.setText(icon + name);
-            title.setTextColor(Color.parseColor("#0F172A"));
-            title.setTextSize(14f);
-            title.setTypeface(null, android.graphics.Typeface.BOLD);
-            title.setMaxLines(1);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-
-            TextView meta = new TextView(this);
-            long kb = Math.max(1, file.length() / 1024);
-            meta.setText(sdf.format(new Date(file.lastModified())) + "  •  " + kb + " KB  •  টাপ করে খুলুন / লং-প্রেস অপশন");
-            meta.setTextColor(Color.parseColor("#64748B"));
-            meta.setTextSize(11f);
-            meta.setPadding(0, 6, 0, 0);
-
-            row.addView(title);
-            row.addView(meta);
-            row.setOnClickListener(v -> {
-                try {
-                    String mime;
-                    if (name.endsWith(".pdf")) mime = "application/pdf";
-                    else if (name.endsWith(".doc")) mime = "application/msword";
-                    else if (name.endsWith(".csv")) mime = "text/csv";
-                    else if (name.endsWith(".txt")) mime = "text/plain";
-                    else mime = "image/*";
-                    NativePdfUtils.shareFile(this, file, mime);
-                } catch (Exception e) {
-                    Toast.makeText(this, "ফাইল খোলা যায়নি: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                }
-            });
-            row.setOnLongClickListener(v -> {
-                if (isTrash) {
-                    new androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle("ট্র্যাশ ফাইল ম্যানেজার")
-                            .setMessage(name + " রিস্টোর করতে চান নাকি স্থায়ীভাবে মুছবেন?")
-                            .setPositiveButton("♻️ রিস্টোর করুন", (d, w) -> {
-                                File dest = new File(exportsDir, name);
-                                if (file.renameTo(dest)) {
-                                    refreshSavedFilesList();
-                                    Toast.makeText(this, "✅ ফাইল রিস্টোর হয়েছে!", Toast.LENGTH_SHORT).show();
-                                }
-                            })
-                            .setNeutralButton("🗑️ স্থায়ীভাবে মুছুন", (d, w) -> {
-                                file.delete();
-                                refreshSavedFilesList();
-                                Toast.makeText(this, "✅ স্থায়ীভাবে মুছে গেছে", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNegativeButton("বাতিল", null)
-                            .show();
-                    return true;
-                }
-                android.widget.EditText input = new android.widget.EditText(this);
-                input.setText(name);
-                new androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle("ফাইল ম্যানেজার (রিনেম / ট্র্যাশ)")
-                        .setView(input)
-                        .setPositiveButton("✏️ রিনেম", (d, w) -> {
-                            String newName = input.getText().toString().trim();
-                            if (!newName.isEmpty() && !newName.equals(name)) {
-                                File dest = new File(file.getParentFile(), newName);
-                                if (file.renameTo(dest)) {
-                                    refreshSavedFilesList();
-                                    Toast.makeText(this, "✅ নাম পরিবর্তন হয়েছে", Toast.LENGTH_SHORT).show();
-                                }
-                            }
-                        })
-                        .setNeutralButton("🗑️ ট্র্যাশে পাঠান", (d, w) -> {
-                            File dest = new File(trashDir, name);
-                            if (file.renameTo(dest)) {
-                                refreshSavedFilesList();
-                                Toast.makeText(this, "✅ ট্র্যাশে পাঠানো হয়েছে", Toast.LENGTH_SHORT).show();
-                            }
-                        })
-                        .setNegativeButton("বাতিল", null)
-                        .show();
-                return true;
-            });
-            savedFilesContainer.addView(row);
-        }
-
-        if (files.length > 20) {
-            TextView more = new TextView(this);
-            more.setText("…আরও " + (files.length - 20) + "টি ফাইল আছে");
-            more.setTextColor(Color.parseColor("#64748B"));
-            more.setTextSize(12f);
-            more.setPadding(24, 8, 24, 16);
-            savedFilesContainer.addView(more);
-        }
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdown();
     }
 }

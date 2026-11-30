@@ -12,9 +12,10 @@ class CamLabEngine {
     constructor() {
         this.documents = [];
         this.trashDocuments = [];
+        this.folders = []; // User-created folders persisted in localStorage
         this.currentDocId = null;
         this.currentImage = null; // Image/Canvas currently being processed
-        this.activeCameraMode = 'docs'; // 'docs', 'id_photo', 'id_card', 'book', 'whiteboard', 'to_word', 'qr'
+        this.activeCameraMode = 'docs'; // 'docs', 'id_photo', 'id_card', 'book', 'whiteboard', 'to_word', 'to_excel', 'ocr', 'qr', 'count'
         this.batchQueue = []; // For batch scanning mode
         this.isBatchMode = false;
 
@@ -56,10 +57,15 @@ class CamLabEngine {
             if (savedTrash) {
                 this.trashDocuments = JSON.parse(savedTrash);
             }
+            const savedFolders = localStorage.getItem('camlab_folders');
+            if (savedFolders) {
+                this.folders = JSON.parse(savedFolders);
+            }
         } catch (e) {
             console.warn('Could not read documents from localStorage:', e);
             this.documents = [];
             this.trashDocuments = [];
+            this.folders = [];
         }
 
         // Add a sample welcoming document if library is empty
@@ -75,9 +81,53 @@ class CamLabEngine {
             localStorage.setItem('cs_documents', JSON.stringify(trimmed));
             const trimmedTrash = (this.trashDocuments || []).slice(0, 15);
             localStorage.setItem('cs_trash_documents', JSON.stringify(trimmedTrash));
+            localStorage.setItem('camlab_folders', JSON.stringify(this.folders || []));
         } catch (e) {
             console.warn('Storage limit reached:', e);
         }
+    }
+
+    createFolder(name) {
+        const clean = (name || '').trim();
+        if (!clean) return null;
+        const folder = {
+            id: 'folder_' + Date.now(),
+            name: clean,
+            createdAt: Date.now()
+        };
+        this.folders = this.folders || [];
+        this.folders.push(folder);
+        this.saveToStorage();
+        return folder;
+    }
+
+    deleteFolder(folderId) {
+        this.folders = (this.folders || []).filter(f => f.id !== folderId);
+        // Unassign docs in this folder back to All Docs
+        this.documents.forEach(d => {
+            if (d.folderId === folderId) delete d.folderId;
+        });
+        this.saveToStorage();
+    }
+
+    moveDocumentToFolder(docId, target) {
+        const doc = this.documents.find(d => d.id === docId);
+        if (!doc) return;
+        if (target && target.startsWith('folder_')) {
+            doc.folderId = target;
+            const f = (this.folders || []).find(x => x.id === target);
+            if (f) doc.folderName = f.name;
+        } else {
+            delete doc.folderId;
+            delete doc.folderName;
+            doc.category = target || 'All Docs';
+        }
+        this.saveToStorage();
+    }
+
+    emptyTrash() {
+        this.trashDocuments = [];
+        this.saveToStorage();
     }
 
     createSampleDocument() {
@@ -147,8 +197,12 @@ class CamLabEngine {
         img.onload = () => {
             this.currentImage = img;
             this.cropRotation = 0;
-            // Use Automatic Document Edge Detection to find paper boundary
-            this.autoDetectCrop();
+            const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
+            if (autoCropEnabled) {
+                this.autoDetectCrop();
+            } else {
+                this.fullPageCrop();
+            }
             if (callback) callback();
         };
         img.src = imageSrc;
@@ -180,37 +234,9 @@ class CamLabEngine {
         };
         img.onload = () => {
             try {
-                let corners8 = preDetectedCorners;
-                if (!corners8 || corners8.length < 8) {
-                    try {
-                        corners8 = ImageProcessor.detectDocumentCorners(img);
-                    } catch (e) {
-                        console.warn('Auto corner detect failed:', e);
-                    }
-                }
-                if (!corners8 || corners8.length < 8) {
-                    const padX = img.width * 0.04;
-                    const padY = img.height * 0.04;
-                    corners8 = [
-                        { x: padX, y: padY, id: 'tl' },
-                        { x: img.width / 2, y: padY, id: 't' },
-                        { x: img.width - padX, y: padY, id: 'tr' },
-                        { x: img.width - padX, y: img.height / 2, id: 'r' },
-                        { x: img.width - padX, y: img.height - padY, id: 'br' },
-                        { x: img.width / 2, y: img.height - padY, id: 'b' },
-                        { x: padX, y: img.height - padY, id: 'bl' },
-                        { x: padX, y: img.height / 2, id: 'l' }
-                    ];
-                }
-                const corners = [corners8[0], corners8[2], corners8[4], corners8[6]];
-
-                const topW = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
-                const btmW = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
-                const lftH = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
-                const rgtH = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
-
-                const targetW = Math.max(100, Math.round(Math.max(topW, btmW)));
-                const targetH = Math.max(100, Math.round(Math.max(lftH, rgtH)));
+                const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
+                const defFilter = localStorage.getItem('camlab_default_filter') || 'magic';
+                let warped = null;
 
                 const srcCanvas = document.createElement('canvas');
                 srcCanvas.width = img.width;
@@ -218,16 +244,50 @@ class CamLabEngine {
                 const sCtx = srcCanvas.getContext('2d');
                 sCtx.drawImage(img, 0, 0);
 
-                // Perspective warp & rectify
-                let warped = ImageProcessor.perspectiveWarp(srcCanvas, corners, targetW, targetH);
+                if (autoCropEnabled) {
+                    let corners8 = preDetectedCorners;
+                    if (!corners8 || corners8.length < 8) {
+                        try {
+                            corners8 = ImageProcessor.detectDocumentCorners(img);
+                        } catch (e) {
+                            console.warn('Auto corner detect failed:', e);
+                        }
+                    }
+                    if (!corners8 || corners8.length < 8) {
+                        const padX = img.width * 0.04;
+                        const padY = img.height * 0.04;
+                        corners8 = [
+                            { x: padX, y: padY, id: 'tl' },
+                            { x: img.width / 2, y: padY, id: 't' },
+                            { x: img.width - padX, y: padY, id: 'tr' },
+                            { x: img.width - padX, y: img.height / 2, id: 'r' },
+                            { x: img.width - padX, y: img.height - padY, id: 'br' },
+                            { x: img.width / 2, y: img.height - padY, id: 'b' },
+                            { x: padX, y: img.height - padY, id: 'bl' },
+                            { x: padX, y: img.height / 2, id: 'l' }
+                        ];
+                    }
+                    const corners = [corners8[0], corners8[2], corners8[4], corners8[6]];
+
+                    const topW = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
+                    const btmW = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
+                    const lftH = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
+                    const rgtH = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
+
+                    const targetW = Math.max(100, Math.round(Math.max(topW, btmW)));
+                    const targetH = Math.max(100, Math.round(Math.max(lftH, rgtH)));
+
+                    warped = ImageProcessor.perspectiveWarp(srcCanvas, corners, targetW, targetH);
+                }
                 if (!warped) warped = srcCanvas;
 
-                // Auto Brightness & Magic Color
-                const wCtx = warped.getContext('2d');
-                let imgData = wCtx.getImageData(0, 0, warped.width, warped.height);
-                ImageProcessor.autoBrightnessNormalize(imgData);
-                ImageProcessor.applyFilter(imgData, 'magic');
-                wCtx.putImageData(imgData, 0, 0);
+                // Apply default filter
+                if (defFilter !== 'original') {
+                    const wCtx = warped.getContext('2d');
+                    let imgData = wCtx.getImageData(0, 0, warped.width, warped.height);
+                    ImageProcessor.applyFilter(imgData, defFilter);
+                    wCtx.putImageData(imgData, 0, 0);
+                }
 
                 if (callback) callback(warped);
             } catch (err) {
@@ -371,6 +431,28 @@ class CamLabEngine {
             contrast: this.contrast
         });
         ctx.putImageData(imgData, 0, 0);
+    }
+
+    /**
+     * Rotate cropped & processed canvas 90 degrees clockwise on Enhance screen
+     */
+    rotateProcessedCanvas() {
+        if (!this.baseCroppedCanvas) return;
+        const src = this.baseCroppedCanvas;
+        const rot = document.createElement('canvas');
+        rot.width = src.height;
+        rot.height = src.width;
+        const rCtx = rot.getContext('2d');
+        rCtx.translate(rot.width / 2, rot.height / 2);
+        rCtx.rotate(Math.PI / 2);
+        rCtx.drawImage(src, -src.width / 2, -src.height / 2);
+        this.baseCroppedCanvas = rot;
+
+        this.processedCanvas = document.createElement('canvas');
+        this.processedCanvas.width = rot.width;
+        this.processedCanvas.height = rot.height;
+        this.processedCanvas.getContext('2d').drawImage(rot, 0, 0);
+        this.applyFilter(this.currentFilter);
     }
 
     /**

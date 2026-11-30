@@ -5,12 +5,24 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.PointF;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -19,50 +31,115 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * Full camlab Document Detail, Enhance & Multi-page Editor backed by DocumentStore.
+ */
 public class DocScannerActivity extends AppCompatActivity {
+
+    public static final String EXTRA_DOC_ID = "doc_id";
+    public static final String EXTRA_AUTO_CAMERA = "auto_camera";
+    public static final String EXTRA_AUTO_GALLERY = "auto_gallery";
+    public static final String EXTRA_AUTO_PDF = "auto_pdf_import";
+    public static final String EXTRA_INITIAL_URIS = "initial_uris";
+    public static final String EXTRA_SCAN_MODE = "scan_mode";
+
+    private String currentDocId = null;
+    private String currentDocTitle = "";
+    private String currentDocFolder = "";
+    private List<String> currentDocTags = new ArrayList<>();
+    private String preferredScanMode = "doc";
+    private boolean autoCropPref = true;
+    private boolean dirty = false;
 
     private final List<Bitmap> uncroppedPages = new ArrayList<>();
     private final List<Bitmap> rawPages = new ArrayList<>();
     private final List<Bitmap> filteredPages = new ArrayList<>();
     private int currentPageIdx = 0;
-    private int currentFilterMode = 1; // Default: Magic Color
+    private int currentFilterMode = 1; // 0=Orig, 1=Magic, 2=B&W, 3=B&W2, 4=Gray, 5=Lighten, 6=Auto
+    private float currentBrightness = 0f;
+    private float currentContrast = 1.0f;
+    private boolean gridMode = false;
 
     private ImageView ivPreview;
     private TextView tvEmpty;
     private TextView tvCount;
+    private TextView tvTitle;
+    private View viewerPanel;
+    private ScrollView gridScroll;
+    private LinearLayout gridContainer;
+    private View adjustPanel;
+    private SeekBar seekBrightness;
+    private SeekBar seekContrast;
+    private Button btnPrev;
+    private Button btnNext;
+    private Button btnGridToggle;
+
+    private final Map<Integer, Button> filterButtons = new LinkedHashMap<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private ActivityResultLauncher<Intent> cameraLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
+    private ActivityResultLauncher<String> pdfImportLauncher;
     private ActivityResultLauncher<String> cameraPermLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NativeImageUtils.ensureOpenCV();
         setContentView(R.layout.activity_doc_scanner);
+
+        SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
+        currentFilterMode = prefs.getInt("default_filter", 1);
+        autoCropPref = prefs.getBoolean("auto_crop", true);
 
         ivPreview = findViewById(R.id.iv_doc_preview);
         tvEmpty = findViewById(R.id.tv_doc_empty);
         tvCount = findViewById(R.id.tv_doc_count);
+        tvTitle = findViewById(R.id.tv_doc_title);
+        viewerPanel = findViewById(R.id.doc_viewer_panel);
+        gridScroll = findViewById(R.id.doc_grid_scroll);
+        gridContainer = findViewById(R.id.doc_grid_container);
+        adjustPanel = findViewById(R.id.adjust_panel);
+        seekBrightness = findViewById(R.id.seek_brightness);
+        seekContrast = findViewById(R.id.seek_contrast);
+        btnPrev = findViewById(R.id.btn_doc_prev);
+        btnNext = findViewById(R.id.btn_doc_next);
+        btnGridToggle = findViewById(R.id.btn_doc_grid_toggle);
+
+        filterButtons.put(0, findViewById(R.id.btn_filter_orig));
+        filterButtons.put(6, findViewById(R.id.btn_filter_auto));
+        filterButtons.put(1, findViewById(R.id.btn_filter_magic));
+        filterButtons.put(4, findViewById(R.id.btn_filter_gray));
+        filterButtons.put(2, findViewById(R.id.btn_filter_bw));
+        filterButtons.put(3, findViewById(R.id.btn_filter_bw2));
+        filterButtons.put(5, findViewById(R.id.btn_filter_light));
+
+        for (Map.Entry<Integer, Button> e : filterButtons.entrySet()) {
+            final int mode = e.getKey();
+            e.getValue().setOnClickListener(v -> setFilter(mode));
+        }
+        updateFilterButtonsUi();
 
         cameraLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
             if (res.getResultCode() == RESULT_OK && res.getData() != null) {
                 Intent d = res.getData();
                 String mode = d.getStringExtra(InAppCameraActivity.EXTRA_SCAN_MODE);
-                java.util.ArrayList<String> batch = d.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_URIS);
+                boolean isBook = "book".equals(mode);
+                ArrayList<String> batch = d.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_URIS);
                 if (batch != null && !batch.isEmpty()) {
-                    loadBatchUriPages(batch, "book".equals(mode));
+                    loadBatchUriPages(batch, isBook);
                 } else if (d.getData() != null) {
-                    loadUriPage(d.getData(), "book".equals(mode));
+                    loadUriPage(d.getData(), isBook);
                 }
             }
         });
@@ -73,39 +150,335 @@ public class DocScannerActivity extends AppCompatActivity {
             }
         });
 
-        cameraPermLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-            if (granted) launchNativeCamera();
-            else Toast.makeText(this, "ক্যামেরা পারমিশন প্রয়োজন!", Toast.LENGTH_SHORT).show();
+        pdfImportLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (uri != null) {
+                importPdfUri(uri);
+            }
         });
 
-        findViewById(R.id.btn_doc_back).setOnClickListener(v -> finish());
-        findViewById(R.id.btn_doc_camera).setOnClickListener(v -> checkCameraAndLaunch());
-        findViewById(R.id.btn_doc_gallery).setOnClickListener(v -> galleryLauncher.launch("image/*"));
+        cameraPermLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            if (granted) launchNativeCamera(preferredScanMode);
+            else Toast.makeText(this, "ক্যামেরা পারমিশন প্রয়োজন!", Toast.LENGTH_SHORT).show();
+        });
 
-        findViewById(R.id.btn_doc_prev).setOnClickListener(v -> navigatePage(-1));
-        findViewById(R.id.btn_doc_next).setOnClickListener(v -> navigatePage(1));
-        findViewById(R.id.btn_doc_del_page).setOnClickListener(v -> deleteCurrentPage());
+        findViewById(R.id.btn_doc_back).setOnClickListener(v -> saveAndFinish());
+        tvTitle.setOnClickListener(v -> promptRenameDocument());
+        tvCount.setOnClickListener(v -> toggleGridView());
+        btnGridToggle.setOnClickListener(v -> toggleGridView());
+        findViewById(R.id.btn_doc_share).setOnClickListener(v -> showExportShareSheet());
+        findViewById(R.id.btn_doc_more).setOnClickListener(this::showMoreMenu);
+
+        btnPrev.setOnClickListener(v -> navigatePage(-1));
+        btnNext.setOnClickListener(v -> navigatePage(1));
 
         findViewById(R.id.btn_doc_autocrop).setOnClickListener(v -> openInteractiveCropDialog());
+        findViewById(R.id.btn_doc_rotate).setOnClickListener(v -> rotateCurrentPage());
+        findViewById(R.id.btn_doc_adjust).setOnClickListener(v -> {
+            adjustPanel.setVisibility(adjustPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        });
         findViewById(R.id.btn_doc_book_split).setOnClickListener(v -> splitCurrentBookPage());
         findViewById(R.id.btn_doc_eraser).setOnClickListener(v -> eraseSmudgesOnCurrentPage());
-        findViewById(R.id.btn_doc_rotate).setOnClickListener(v -> rotateLastPage());
-        findViewById(R.id.btn_doc_ocr).setOnClickListener(v -> runOcrOnLastPage());
+        findViewById(R.id.btn_doc_del_page).setOnClickListener(v -> deleteCurrentPage());
 
-        findViewById(R.id.btn_filter_orig).setOnClickListener(v -> setFilter(0));
-        findViewById(R.id.btn_filter_magic).setOnClickListener(v -> setFilter(1));
-        findViewById(R.id.btn_filter_bw).setOnClickListener(v -> setFilter(2));
-        findViewById(R.id.btn_filter_bw2).setOnClickListener(v -> setFilter(3));
-        findViewById(R.id.btn_filter_gray).setOnClickListener(v -> setFilter(4));
-        findViewById(R.id.btn_filter_light).setOnClickListener(v -> setFilter(5));
+        findViewById(R.id.btn_doc_save_store).setOnClickListener(v -> saveToStore(true));
+        findViewById(R.id.btn_doc_add_page).setOnClickListener(v -> showAddPageSheet());
+        findViewById(R.id.btn_doc_sign).setOnClickListener(v -> showSignAndStampSheet());
+        findViewById(R.id.btn_doc_ocr).setOnClickListener(v -> runOcrOnCurrentPage());
+        findViewById(R.id.btn_doc_export).setOnClickListener(v -> showExportShareSheet());
 
-        findViewById(R.id.btn_doc_save_pdf).setOnClickListener(v -> saveCurrentPdf());
-        findViewById(R.id.btn_doc_long_img).setOnClickListener(v -> saveLongImage());
-        findViewById(R.id.btn_doc_print).setOnClickListener(v -> printCurrentPage());
+        findViewById(R.id.btn_adjust_reset).setOnClickListener(v -> {
+            currentBrightness = 0f;
+            currentContrast = 1.0f;
+            seekBrightness.setProgress(100);
+            seekContrast.setProgress(50);
+            reapplyFilterAndAdjustToCurrent();
+        });
 
-        if (getIntent().getBooleanExtra("auto_camera", false)) {
-            checkCameraAndLaunch();
+        SeekBar.OnSeekBarChangeListener adjustListener = new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                currentBrightness = seekBrightness.getProgress() - 100f;
+                currentContrast = 0.5f + (seekContrast.getProgress() / 100f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                reapplyFilterAndAdjustToCurrent();
+            }
+        };
+        seekBrightness.setOnSeekBarChangeListener(adjustListener);
+        seekContrast.setOnSeekBarChangeListener(adjustListener);
+
+        // Handle launch intents
+        Intent launch = getIntent();
+        String modeExtra = launch.getStringExtra(EXTRA_SCAN_MODE);
+        if (modeExtra != null && !modeExtra.isEmpty()) {
+            preferredScanMode = modeExtra;
         }
+        String docIdExtra = launch.getStringExtra(EXTRA_DOC_ID);
+        ArrayList<String> initialUris = launch.getStringArrayListExtra(EXTRA_INITIAL_URIS);
+
+        if (docIdExtra != null && !docIdExtra.isEmpty()) {
+            loadExistingDocument(docIdExtra);
+        } else {
+            currentDocTitle = DocumentStore.defaultTitle();
+            tvTitle.setText(currentDocTitle + " ✏️");
+            if (initialUris != null && !initialUris.isEmpty()) {
+                loadBatchUriPages(initialUris, "book".equals(preferredScanMode));
+            } else if (launch.getBooleanExtra(EXTRA_AUTO_CAMERA, false)) {
+                checkCameraAndLaunch();
+            } else if (launch.getBooleanExtra(EXTRA_AUTO_GALLERY, false)) {
+                galleryLauncher.launch("image/*");
+            } else if (launch.getBooleanExtra(EXTRA_AUTO_PDF, false)) {
+                pdfImportLauncher.launch("application/pdf");
+            }
+        }
+    }
+
+    private void loadExistingDocument(String docId) {
+        DocumentStore.DocItem doc = DocumentStore.getById(this, docId);
+        if (doc == null) {
+            Toast.makeText(this, "ডকুমেন্ট পাওয়া যায়নি", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        currentDocId = doc.id;
+        currentDocTitle = doc.title;
+        currentDocFolder = doc.folder;
+        currentDocTags = new ArrayList<>(doc.tags);
+        tvTitle.setText(currentDocTitle + " ✏️");
+
+        executor.execute(() -> {
+            List<Bitmap> loaded = DocumentStore.loadAllPageBitmaps(this, doc, 1600);
+            runOnUiThread(() -> {
+                uncroppedPages.clear();
+                rawPages.clear();
+                filteredPages.clear();
+                for (Bitmap b : loaded) {
+                    uncroppedPages.add(b);
+                    rawPages.add(b);
+                    filteredPages.add(b);
+                }
+                currentPageIdx = 0;
+                if (filteredPages.size() > 1) {
+                    gridMode = true;
+                }
+                refreshPreview();
+            });
+        });
+    }
+
+    private void saveToStore(boolean showToast) {
+        if (filteredPages.isEmpty()) {
+            if (showToast) Toast.makeText(this, "সংরক্ষণের জন্য কোনো পেজ নেই", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
+        final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle() : currentDocTitle;
+        executor.execute(() -> {
+            if (currentDocId == null) {
+                DocumentStore.DocItem created = DocumentStore.createDoc(
+                        this, title, currentDocFolder, currentDocTags, snapshot
+                );
+                currentDocId = created.id;
+            } else {
+                DocumentStore.updateDocPages(this, currentDocId, title, snapshot);
+            }
+            dirty = false;
+            if (showToast) {
+                runOnUiThread(() -> Toast.makeText(this, "✅ ডকুমেন্ট সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void saveAndFinish() {
+        if (dirty && !filteredPages.isEmpty()) {
+            final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
+            final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle() : currentDocTitle;
+            if (currentDocId == null) {
+                DocumentStore.DocItem created = DocumentStore.createDoc(
+                        this, title, currentDocFolder, currentDocTags, snapshot
+                );
+                currentDocId = created.id;
+            } else {
+                DocumentStore.updateDocPages(this, currentDocId, title, snapshot);
+            }
+            dirty = false;
+        }
+        finish();
+    }
+
+    private void promptRenameDocument() {
+        EditText input = new EditText(this);
+        input.setText(currentDocTitle);
+        input.setSelection(currentDocTitle.length());
+        new AlertDialog.Builder(this)
+                .setTitle("✏️ ডকুমেন্টের নাম পরিবর্তন")
+                .setView(input)
+                .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.isEmpty()) {
+                        currentDocTitle = name;
+                        tvTitle.setText(currentDocTitle + " ✏️");
+                        dirty = true;
+                        if (currentDocId != null) {
+                            DocumentStore.renameDoc(this, currentDocId, name);
+                        }
+                    }
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void showAddPageSheet() {
+        String[] opts = new String[]{"📷 ক্যামেরা দিয়ে স্ক্যান", "🖼️ গ্যালারি থেকে ছবি", "📄 PDF ফাইল ইমপোর্ট"};
+        new AlertDialog.Builder(this)
+                .setTitle("➕ নতুন পেজ যোগ করুন")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) checkCameraAndLaunch();
+                    else if (which == 1) galleryLauncher.launch("image/*");
+                    else pdfImportLauncher.launch("application/pdf");
+                })
+                .show();
+    }
+
+    private void showSignAndStampSheet() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি পেজ যোগ করুন", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] opts = new String[]{
+                "✍️ সিগনেচার ও ওয়াটারমার্ক স্টুডিও খুলুন",
+                "✅ VERIFIED সিল দিন",
+                "🔴 APPROVED সিল দিন",
+                "🔵 PAID সিল দিন",
+                "🔒 CONFIDENTIAL সিল দিন"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("✍️ সিগনেচার ও স্ট্যাম্প")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        startActivity(new Intent(this, WatermarkActivity.class));
+                        return;
+                    }
+                    String label = which == 1 ? "VERIFIED" : (which == 2 ? "APPROVED" : (which == 3 ? "PAID" : "CONFIDENTIAL"));
+                    executor.execute(() -> {
+                        Bitmap stamped = NativeImageUtils.drawOfficialStamp(filteredPages.get(currentPageIdx), label);
+                        runOnUiThread(() -> {
+                            filteredPages.set(currentPageIdx, stamped);
+                            rawPages.set(currentPageIdx, stamped);
+                            dirty = true;
+                            refreshPreview();
+                            Toast.makeText(this, "✅ " + label + " স্ট্যাম্প যুক্ত হয়েছে!", Toast.LENGTH_SHORT).show();
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void showExportShareSheet() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "প্রথমে অন্তত একটি ডকুমেন্ট পেজ যোগ করুন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] opts = new String[]{
+                "📄 PDF হিসেবে শেয়ার / সেভ",
+                "🖼️ বর্তমান পেজ JPG হিসেবে সেভ",
+                "📜 লং ইমেজ (সব পেজ একসাথে)",
+                "📝 Word (.doc) এক্সপোর্ট (OCR)",
+                "🖨️ সরাসরি প্রিন্ট করুন"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("📤 শেয়ার ও এক্সপোর্ট")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) saveCurrentPdf();
+                    else if (which == 1) saveCurrentJpg();
+                    else if (which == 2) saveLongImage();
+                    else if (which == 3) runOcrOnCurrentPage();
+                    else printCurrentPage();
+                })
+                .show();
+    }
+
+    private void showMoreMenu(View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 1, 0, "✏️ রিনেম করুন");
+        pm.getMenu().add(0, 2, 1, "📁 ফোল্ডারে সরান");
+        pm.getMenu().add(0, 3, 2, "🏷️ ট্যাগ যুক্ত করুন");
+        pm.getMenu().add(0, 4, 3, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
+        pm.getMenu().add(0, 5, 4, "🖨️ প্রিন্ট করুন");
+        pm.getMenu().add(0, 6, 5, "🗑️ ট্র্যাশে পাঠান");
+        pm.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 1) promptRenameDocument();
+            else if (id == 2) promptMoveFolder();
+            else if (id == 3) promptTagsDialog();
+            else if (id == 4) startActivity(new Intent(this, PdfToolsActivity.class));
+            else if (id == 5) printCurrentPage();
+            else if (id == 6) {
+                if (currentDocId != null) {
+                    DocumentStore.moveToTrash(this, currentDocId);
+                    Toast.makeText(this, "🗑️ ট্র্যাশে পাঠানো হয়েছে", Toast.LENGTH_SHORT).show();
+                    dirty = false;
+                    finish();
+                } else {
+                    finish();
+                }
+            }
+            return true;
+        });
+        pm.show();
+    }
+
+    private void promptMoveFolder() {
+        List<String> folders = DocumentStore.getFolders(this);
+        List<String> options = new ArrayList<>();
+        options.add("সকল ডকুমেন্ট (মূল ফোল্ডার)");
+        options.addAll(folders);
+        new AlertDialog.Builder(this)
+                .setTitle("📁 ফোল্ডার নির্বাচন করুন")
+                .setItems(options.toArray(new String[0]), (d, which) -> {
+                    currentDocFolder = which == 0 ? "" : folders.get(which - 1);
+                    if (currentDocId != null) {
+                        DocumentStore.moveDocToFolder(this, currentDocId, currentDocFolder);
+                    }
+                    dirty = true;
+                    Toast.makeText(this, "✅ ফোল্ডার আপডেট হয়েছে", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void promptTagsDialog() {
+        boolean[] checked = new boolean[DocumentStore.DEFAULT_TAGS.length];
+        for (int i = 0; i < DocumentStore.DEFAULT_TAGS.length; i++) {
+            checked[i] = currentDocTags.contains(DocumentStore.DEFAULT_TAGS[i]);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("🏷️ ট্যাগ নির্বাচন করুন")
+                .setMultiChoiceItems(DocumentStore.DEFAULT_TAGS, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                    currentDocTags.clear();
+                    for (int i = 0; i < DocumentStore.DEFAULT_TAGS.length; i++) {
+                        if (checked[i]) currentDocTags.add(DocumentStore.DEFAULT_TAGS[i]);
+                    }
+                    if (currentDocId != null) {
+                        DocumentStore.setDocTags(this, currentDocId, currentDocTags);
+                    }
+                    dirty = true;
+                    Toast.makeText(this, "✅ ট্যাগ সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void toggleGridView() {
+        if (filteredPages.isEmpty()) return;
+        gridMode = !gridMode;
+        refreshPreview();
     }
 
     private void navigatePage(int delta) {
@@ -122,28 +495,34 @@ public class DocScannerActivity extends AppCompatActivity {
         if (currentPageIdx >= filteredPages.size() && currentPageIdx > 0) {
             currentPageIdx = filteredPages.size() - 1;
         }
+        dirty = true;
         refreshPreview();
-        Toast.makeText(this, "🗑️ পেজ মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "🗑️ পেজ মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
     }
 
     private void splitCurrentBookPage() {
         if (rawPages.isEmpty()) {
-            Toast.makeText(this, "আগে একটি বইয়ের পেজ স্ক্যান করুন!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "আগে একটি বইয়ের পেজ স্ক্যান করুন!", Toast.LENGTH_SHORT).show();
             return;
         }
         executor.execute(() -> {
             Bitmap src = rawPages.get(currentPageIdx);
             Bitmap[] halves = NativeImageUtils.splitBookPages(src);
             if (halves.length == 2) {
-                Bitmap leftProc = NativeImageUtils.applyDocFilter(halves[0], currentFilterMode);
-                Bitmap rightProc = NativeImageUtils.applyDocFilter(halves[1], currentFilterMode);
+                Bitmap leftProc = processBitmap(halves[0]);
+                Bitmap rightProc = processBitmap(halves[1]);
                 runOnUiThread(() -> {
+                    if (currentPageIdx < uncroppedPages.size()) {
+                        uncroppedPages.set(currentPageIdx, halves[0]);
+                        uncroppedPages.add(currentPageIdx + 1, halves[1]);
+                    }
                     rawPages.set(currentPageIdx, halves[0]);
                     filteredPages.set(currentPageIdx, leftProc);
                     rawPages.add(currentPageIdx + 1, halves[1]);
                     filteredPages.add(currentPageIdx + 1, rightProc);
+                    dirty = true;
                     refreshPreview();
-                    Toast.makeText(this, "📖 বইয়ের বাম ও ডান পেজ ২ ভাগে আলাদা হয়েছে!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "📖 বইয়ের বাম ও ডান পেজ আলাদা হয়েছে!", Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -158,74 +537,84 @@ public class DocScannerActivity extends AppCompatActivity {
             Bitmap cleaned = NativeImageUtils.smartEraseClean(filteredPages.get(currentPageIdx));
             runOnUiThread(() -> {
                 filteredPages.set(currentPageIdx, cleaned);
+                dirty = true;
                 refreshPreview();
-                Toast.makeText(this, "🧹 স্মার্ট ইরেজার: দাগ ও ছায়া পরিষ্কার হয়েছে!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "🧹 স্মার্ট ইরেজার: দাগ ও ছায়া পরিষ্কার হয়েছে!", Toast.LENGTH_SHORT).show();
             });
         });
     }
 
-    private void saveLongImage() {
-        if (filteredPages.isEmpty()) {
-            Toast.makeText(this, "প্রথমে অন্তত একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private void importPdfUri(Uri uri) {
+        Toast.makeText(this, "📄 PDF পেজ লোড হচ্ছে...", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
-            try {
-                String name = "camlab_LongImage_" + System.currentTimeMillis() + ".jpg";
-                File saved = NativePdfUtils.exportLongImage(this, new ArrayList<>(filteredPages), name);
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "✅ লং ইমেজ সেভ হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
-                    if (saved != null) NativePdfUtils.shareFile(this, saved, "image/jpeg");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            List<Bitmap> rendered = NativePdfUtils.renderPdfPagesFromUri(this, uri);
+            if (rendered.isEmpty()) {
+                runOnUiThread(() -> Toast.makeText(this, "PDF পড়া যায়নি", Toast.LENGTH_SHORT).show());
+                return;
             }
+            runOnUiThread(() -> {
+                for (Bitmap b : rendered) {
+                    uncroppedPages.add(b);
+                    rawPages.add(b);
+                    filteredPages.add(b);
+                }
+                currentPageIdx = filteredPages.size() - 1;
+                dirty = true;
+                refreshPreview();
+                Toast.makeText(this, "✅ " + rendered.size() + "টি PDF পেজ ইমপোর্ট হয়েছে!", Toast.LENGTH_SHORT).show();
+            });
         });
     }
 
     private void checkCameraAndLaunch() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchNativeCamera();
+            launchNativeCamera(preferredScanMode);
         } else {
             cameraPermLauncher.launch(Manifest.permission.CAMERA);
         }
     }
 
-    private void launchNativeCamera() {
+    private void launchNativeCamera(String mode) {
         Intent intent = new Intent(this, InAppCameraActivity.class);
-        intent.putExtra(InAppCameraActivity.EXTRA_SCAN_MODE, "doc");
+        intent.putExtra(InAppCameraActivity.EXTRA_SCAN_MODE, mode);
         cameraLauncher.launch(intent);
     }
 
     private void loadBatchUriPages(List<String> uriStrings, boolean bookSplit) {
         executor.execute(() -> {
+            int added = 0;
             for (String s : uriStrings) {
                 Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, Uri.parse(s), 1600);
                 if (bmp == null) continue;
-                Bitmap cropped = NativeImageUtils.autoPerspectiveCropDoc(bmp);
+                Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDoc(bmp) : bmp;
                 if (bookSplit) {
                     Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
                     for (Bitmap h : halves) {
-                        Bitmap proc = NativeImageUtils.applyDocFilter(h, currentFilterMode);
+                        Bitmap proc = processBitmap(h);
                         runOnUiThread(() -> {
                             uncroppedPages.add(h);
                             rawPages.add(h);
                             filteredPages.add(proc);
                         });
+                        added++;
                     }
                 } else {
-                    Bitmap proc = NativeImageUtils.applyDocFilter(cropped, currentFilterMode);
+                    Bitmap proc = processBitmap(cropped);
                     runOnUiThread(() -> {
                         uncroppedPages.add(bmp);
                         rawPages.add(cropped);
                         filteredPages.add(proc);
                     });
+                    added++;
                 }
             }
+            final int totalAdded = added;
             runOnUiThread(() -> {
                 if (!filteredPages.isEmpty()) currentPageIdx = filteredPages.size() - 1;
+                dirty = true;
                 refreshPreview();
-                Toast.makeText(this, "✅ " + uriStrings.size() + "টি পেজ ব্যাচ স্ক্যান সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                saveToStore(false);
+                Toast.makeText(this, "✅ " + totalAdded + "টি পেজ যুক্ত ও সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -234,27 +623,31 @@ public class DocScannerActivity extends AppCompatActivity {
         executor.execute(() -> {
             Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 1600);
             if (bmp == null) return;
-            Bitmap cropped = NativeImageUtils.autoPerspectiveCropDoc(bmp);
+            Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDoc(bmp) : bmp;
             if (bookSplit) {
                 Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
                 runOnUiThread(() -> {
                     for (Bitmap h : halves) {
                         uncroppedPages.add(h);
                         rawPages.add(h);
-                        filteredPages.add(NativeImageUtils.applyDocFilter(h, currentFilterMode));
+                        filteredPages.add(processBitmap(h));
                     }
                     currentPageIdx = filteredPages.size() - 1;
+                    dirty = true;
                     refreshPreview();
+                    saveToStore(false);
                 });
                 return;
             }
-            Bitmap proc = NativeImageUtils.applyDocFilter(cropped, currentFilterMode);
+            Bitmap proc = processBitmap(cropped);
             runOnUiThread(() -> {
                 uncroppedPages.add(bmp);
                 rawPages.add(cropped);
                 filteredPages.add(proc);
                 currentPageIdx = filteredPages.size() - 1;
+                dirty = true;
                 refreshPreview();
+                saveToStore(false);
             });
         });
     }
@@ -262,42 +655,72 @@ public class DocScannerActivity extends AppCompatActivity {
     private void openInteractiveCropDialog() {
         if (rawPages.isEmpty()) return;
         final int idx = currentPageIdx;
-        final Bitmap srcBmp = (idx < uncroppedPages.size()) ? uncroppedPages.get(idx) : rawPages.get(idx);
+        final Bitmap[] workingSrc = new Bitmap[]{
+                (idx < uncroppedPages.size()) ? uncroppedPages.get(idx) : rawPages.get(idx)
+        };
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(Color.parseColor("#0F172A"));
 
         CornerCropView cropView = new CornerCropView(this);
-        cropView.setBackgroundColor(android.graphics.Color.parseColor("#0F172A"));
-        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                Math.round(420 * getResources().getDisplayMetrics().density)
-        );
-        cropView.setLayoutParams(lp);
-        android.graphics.PointF[] detected = NativeImageUtils.detectDocumentQuadLive(srcBmp);
-        cropView.setImageAndCorners(srcBmp, detected);
+        cropView.setBackgroundColor(Color.parseColor("#0F172A"));
+        float density = getResources().getDisplayMetrics().density;
+        cropView.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Math.round(380 * density)
+        ));
+        PointF[] detected = NativeImageUtils.detectDocumentQuadLive(workingSrc[0]);
+        cropView.setImageAndCorners(workingSrc[0], detected);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(16, 10, 16, 10);
+
+        Button btnRot = new Button(this);
+        btnRot.setText("⟲ ঘোরান");
+        btnRot.setAllCaps(false);
+        btnRot.setOnClickListener(v -> {
+            workingSrc[0] = NativeImageUtils.rotateBitmap(workingSrc[0], 90f);
+            PointF[] det2 = NativeImageUtils.detectDocumentQuadLive(workingSrc[0]);
+            cropView.setImageAndCorners(workingSrc[0], det2);
+        });
+
+        Button btnFullToggle = new Button(this);
+        btnFullToggle.setText("⛶ সম্পূর্ণ");
+        btnFullToggle.setAllCaps(false);
+        btnFullToggle.setOnClickListener(v -> {
+            if (cropView.isFullImage()) {
+                cropView.restoreAutoQuad();
+                btnFullToggle.setText("⛶ সম্পূর্ণ");
+            } else {
+                cropView.setFullImage();
+                btnFullToggle.setText("✨ অটো");
+            }
+        });
+
+        bar.addView(btnRot);
+        bar.addView(btnFullToggle);
+        wrap.addView(cropView);
+        wrap.addView(bar);
 
         new AlertDialog.Builder(this)
-                .setTitle("✂️ ৪-কোনা ড্র্যাগ ক্রপ (টেনে ঠিক করুন)")
-                .setView(cropView)
+                .setTitle("✂️ ৮-হ্যান্ডেল ক্রপ (টেনে ঠিক করুন)")
+                .setView(wrap)
                 .setPositiveButton("✓ ক্রপ সম্পন্ন", (d, w) -> {
-                    android.graphics.PointF[] pts = cropView.getNormalizedCorners();
+                    PointF[] pts = cropView.getNormalizedCorners();
+                    final Bitmap finalSrc = workingSrc[0];
                     executor.execute(() -> {
-                        Bitmap warped = NativeImageUtils.perspectiveCropWithQuad(srcBmp, pts);
-                        Bitmap proc = NativeImageUtils.applyDocFilter(warped, currentFilterMode);
+                        Bitmap warped = NativeImageUtils.perspectiveCropWithQuad(finalSrc, pts);
+                        Bitmap proc = processBitmap(warped);
                         runOnUiThread(() -> {
+                            if (idx < uncroppedPages.size()) uncroppedPages.set(idx, finalSrc);
                             rawPages.set(idx, warped);
                             filteredPages.set(idx, proc);
+                            dirty = true;
                             refreshPreview();
                             Toast.makeText(this, "✂️ পার্সপেক্টিভ ক্রপ সম্পন্ন!", Toast.LENGTH_SHORT).show();
-                        });
-                    });
-                })
-                .setNeutralButton("✨ অটো ক্রপ", (d, w) -> {
-                    executor.execute(() -> {
-                        Bitmap cropped = NativeImageUtils.autoPerspectiveCropDoc(srcBmp);
-                        Bitmap proc = NativeImageUtils.applyDocFilter(cropped, currentFilterMode);
-                        runOnUiThread(() -> {
-                            rawPages.set(idx, cropped);
-                            filteredPages.set(idx, proc);
-                            refreshPreview();
                         });
                     });
                 })
@@ -305,34 +728,50 @@ public class DocScannerActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void runOcrOnLastPage() {
+    private void runOcrOnCurrentPage() {
         if (filteredPages.isEmpty()) {
             Toast.makeText(this, "প্রথমে একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
             return;
         }
-        Toast.makeText(this, "🔤 অফলাইন OCR টেক্সট পড়া হচ্ছে...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "🔤 অফলাইন OCR টেক্সট পড়া হচ্ছে...", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
             String txt = NativeImageUtils.extractTextOCR(filteredPages.get(currentPageIdx));
             runOnUiThread(() -> {
-                String msg = txt.trim().isEmpty() ? "কোনো স্পষ্ট লেখা পাওয়া যায়নি।" : txt.trim();
+                String msg = txt.trim().isEmpty() ? "কোনো স্পষ্ট লেখা পাওয়া যায়নি।" : txt.trim();
                 new AlertDialog.Builder(this)
                         .setTitle("🔤 OCR প্রাপ্ত লেখা")
                         .setMessage(msg)
-                        .setPositiveButton("📋 কপি করুন", (d, w) -> {
+                        .setPositiveButton("📋 কপি", (d, w) -> {
                             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                             if (cm != null) {
                                 cm.setPrimaryClip(ClipData.newPlainText("camlab OCR", msg));
-                                Toast.makeText(this, "টেক্সট কপি করা হয়েছে!", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, "টেক্সট কপি করা হয়েছে!", Toast.LENGTH_SHORT).show();
                             }
                         })
-                        .setNeutralButton("📝 Word (.doc)", (d, w) -> {
-                            executor.execute(() -> {
-                                try {
-                                    String docName = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                                    NativePdfUtils.exportToWordDoc(this, "camlab Scanned Document", msg, docName);
-                                    runOnUiThread(() -> Toast.makeText(this, "✅ Word সেভ হয়েছে: " + docName, Toast.LENGTH_LONG).show());
-                                } catch (Exception ignored) {}
-                            });
+                        .setNeutralButton("📝 Word / Excel", (d, w) -> {
+                            String[] fmts = new String[]{"📝 MS Word (.doc)", "📊 Excel CSV (.csv)"};
+                            new AlertDialog.Builder(this)
+                                    .setTitle("ফরম্যাট বেছে নিন")
+                                    .setItems(fmts, (d2, which) -> executor.execute(() -> {
+                                        try {
+                                            if (which == 0) {
+                                                String docName = "camlab_Word_" + System.currentTimeMillis() + ".doc";
+                                                File f = NativePdfUtils.exportToWordDoc(this, currentDocTitle, msg, docName);
+                                                runOnUiThread(() -> {
+                                                    Toast.makeText(this, "✅ Word সেভ হয়েছে: " + docName, Toast.LENGTH_LONG).show();
+                                                    NativePdfUtils.shareFile(this, f, "application/msword");
+                                                });
+                                            } else {
+                                                String csvName = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
+                                                File f = NativePdfUtils.exportToExcelCsv(this, msg, csvName);
+                                                runOnUiThread(() -> {
+                                                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + csvName, Toast.LENGTH_LONG).show();
+                                                    NativePdfUtils.shareFile(this, f, "text/csv");
+                                                });
+                                            }
+                                        } catch (Exception ignored) {}
+                                    }))
+                                    .show();
                         })
                         .setNegativeButton("বন্ধ", null)
                         .show();
@@ -340,25 +779,51 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
+    private Bitmap processBitmap(Bitmap raw) {
+        Bitmap filtered = NativeImageUtils.applyDocFilter(raw, currentFilterMode);
+        return NativeImageUtils.adjustBrightnessContrast(filtered, currentBrightness, currentContrast);
+    }
+
     private void setFilter(int mode) {
         currentFilterMode = mode;
+        updateFilterButtonsUi();
+        reapplyFilterAndAdjustToCurrent();
+    }
+
+    private void reapplyFilterAndAdjustToCurrent() {
         if (rawPages.isEmpty()) return;
+        final int idx = currentPageIdx;
         executor.execute(() -> {
-            int last = currentPageIdx;
-            Bitmap proc = NativeImageUtils.applyDocFilter(rawPages.get(last), mode);
+            Bitmap proc = processBitmap(rawPages.get(idx));
             runOnUiThread(() -> {
-                filteredPages.set(last, proc);
-                refreshPreview();
+                if (idx < filteredPages.size()) {
+                    filteredPages.set(idx, proc);
+                    dirty = true;
+                    refreshPreview();
+                }
             });
         });
     }
 
-    private void rotateLastPage() {
+    private void updateFilterButtonsUi() {
+        for (Map.Entry<Integer, Button> e : filterButtons.entrySet()) {
+            boolean active = e.getKey() == currentFilterMode;
+            Button b = e.getValue();
+            b.setBackgroundResource(active ? R.drawable.bg_chip : R.drawable.bg_btn_outline);
+            b.setTextColor(Color.parseColor(active ? "#00896C" : "#0F172A"));
+            b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void rotateCurrentPage() {
         if (rawPages.isEmpty()) return;
-        int last = currentPageIdx;
-        Bitmap rotated = NativeImageUtils.rotateBitmap(rawPages.get(last), 90);
-        rawPages.set(last, rotated);
-        setFilter(currentFilterMode);
+        int idx = currentPageIdx;
+        Bitmap rotated = NativeImageUtils.rotateBitmap(rawPages.get(idx), 90f);
+        rawPages.set(idx, rotated);
+        if (idx < uncroppedPages.size()) {
+            uncroppedPages.set(idx, NativeImageUtils.rotateBitmap(uncroppedPages.get(idx), 90f));
+        }
+        reapplyFilterAndAdjustToCurrent();
     }
 
     private void refreshPreview() {
@@ -366,26 +831,223 @@ public class DocScannerActivity extends AppCompatActivity {
             tvCount.setText("0 পেজ");
             tvEmpty.setVisibility(View.VISIBLE);
             ivPreview.setImageDrawable(null);
+            btnPrev.setVisibility(View.GONE);
+            btnNext.setVisibility(View.GONE);
+            gridMode = false;
+            viewerPanel.setVisibility(View.VISIBLE);
+            gridScroll.setVisibility(View.GONE);
+            btnGridToggle.setText("⊞");
+            return;
+        }
+
+        currentPageIdx = Math.max(0, Math.min(filteredPages.size() - 1, currentPageIdx));
+        tvCount.setText((currentPageIdx + 1) + " / " + filteredPages.size() + " পেজ");
+        tvEmpty.setVisibility(View.GONE);
+
+        if (gridMode) {
+            viewerPanel.setVisibility(View.GONE);
+            gridScroll.setVisibility(View.VISIBLE);
+            btnGridToggle.setText("📄");
+            renderPageGrid();
         } else {
-            currentPageIdx = Math.max(0, Math.min(filteredPages.size() - 1, currentPageIdx));
-            tvCount.setText((currentPageIdx + 1) + " / " + filteredPages.size() + " পেজ");
-            tvEmpty.setVisibility(View.GONE);
+            viewerPanel.setVisibility(View.VISIBLE);
+            gridScroll.setVisibility(View.GONE);
+            btnGridToggle.setText("⊞");
             ivPreview.setImageBitmap(filteredPages.get(currentPageIdx));
+            boolean multi = filteredPages.size() > 1;
+            btnPrev.setVisibility(multi && currentPageIdx > 0 ? View.VISIBLE : View.GONE);
+            btnNext.setVisibility(multi && currentPageIdx < filteredPages.size() - 1 ? View.VISIBLE : View.GONE);
         }
     }
 
-    private void saveCurrentPdf() {
-        if (filteredPages.isEmpty()) {
-            Toast.makeText(this, "প্রথমে অন্তত একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
-            return;
+    private void renderPageGrid() {
+        gridContainer.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        int gap = Math.round(10 * density);
+
+        LinearLayout row = null;
+        for (int i = 0; i < filteredPages.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                );
+                rlp.bottomMargin = gap;
+                row.setLayoutParams(rlp);
+                gridContainer.addView(row);
+            }
+            final int pageIndex = i;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundResource(R.drawable.bg_card);
+            card.setPadding(Math.round(8 * density), Math.round(8 * density), Math.round(8 * density), Math.round(8 * density));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i % 2 == 0) clp.rightMargin = gap / 2;
+            else clp.leftMargin = gap / 2;
+            card.setLayoutParams(clp);
+
+            FrameLayout imgWrap = new FrameLayout(this);
+            imgWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.round(170 * density)
+            ));
+
+            ImageView thumb = new ImageView(this);
+            thumb.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+            ));
+            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumb.setImageBitmap(filteredPages.get(pageIndex));
+            imgWrap.addView(thumb);
+
+            TextView badge = new TextView(this);
+            badge.setText(String.valueOf(pageIndex + 1));
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(11f);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setBackgroundResource(R.drawable.bg_pill_teal);
+            badge.setPadding(Math.round(8 * density), Math.round(2 * density), Math.round(8 * density), Math.round(2 * density));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+            );
+            blp.gravity = Gravity.TOP | Gravity.START;
+            badge.setLayoutParams(blp);
+            imgWrap.addView(badge);
+
+            card.addView(imgWrap);
+
+            // Reorder & Delete mini controls
+            LinearLayout ctrl = new LinearLayout(this);
+            ctrl.setOrientation(LinearLayout.HORIZONTAL);
+            ctrl.setGravity(Gravity.CENTER);
+            ctrl.setPadding(0, Math.round(6 * density), 0, 0);
+
+            TextView btnLeft = makeMiniChip("◀");
+            btnLeft.setEnabled(pageIndex > 0);
+            btnLeft.setAlpha(pageIndex > 0 ? 1f : 0.35f);
+            btnLeft.setOnClickListener(v -> movePage(pageIndex, pageIndex - 1));
+
+            TextView btnRight = makeMiniChip("▶");
+            btnRight.setEnabled(pageIndex < filteredPages.size() - 1);
+            btnRight.setAlpha(pageIndex < filteredPages.size() - 1 ? 1f : 0.35f);
+            btnRight.setOnClickListener(v -> movePage(pageIndex, pageIndex + 1));
+
+            TextView btnDel = makeMiniChip("🗑️");
+            btnDel.setOnClickListener(v -> {
+                currentPageIdx = pageIndex;
+                deleteCurrentPage();
+            });
+
+            ctrl.addView(btnLeft);
+            ctrl.addView(btnRight);
+            ctrl.addView(btnDel);
+            card.addView(ctrl);
+
+            card.setOnClickListener(v -> {
+                currentPageIdx = pageIndex;
+                gridMode = false;
+                refreshPreview();
+            });
+
+            if (row != null) row.addView(card);
         }
+
+        if (filteredPages.size() % 2 == 1 && row != null) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+            row.addView(spacer);
+        }
+    }
+
+    private TextView makeMiniChip(String text) {
+        float density = getResources().getDisplayMetrics().density;
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12f);
+        tv.setTextColor(Color.parseColor("#0F172A"));
+        tv.setBackgroundResource(R.drawable.bg_btn_outline);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(Math.round(10 * density), Math.round(4 * density), Math.round(10 * density), Math.round(4 * density));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.leftMargin = Math.round(4 * density);
+        lp.rightMargin = Math.round(4 * density);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void movePage(int from, int to) {
+        if (from < 0 || to < 0 || from >= filteredPages.size() || to >= filteredPages.size()) return;
+        swapList(filteredPages, from, to);
+        swapList(rawPages, from, to);
+        if (from < uncroppedPages.size() && to < uncroppedPages.size()) {
+            swapList(uncroppedPages, from, to);
+        }
+        currentPageIdx = to;
+        dirty = true;
+        refreshPreview();
+    }
+
+    private <T> void swapList(List<T> list, int a, int b) {
+        T tmp = list.get(a);
+        list.set(a, list.get(b));
+        list.set(b, tmp);
+    }
+
+    private void saveCurrentPdf() {
+        if (filteredPages.isEmpty()) return;
+        saveToStore(false);
+        SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
+        String pdfSize = prefs.getString("pdf_size", "A4");
+        float mmW = "Letter".equals(pdfSize) ? 215.9f : 210f;
+        float mmH = "Letter".equals(pdfSize) ? 279.4f : 297f;
+        final String safeTitle = currentDocTitle.replaceAll("[^a-zA-Z0-9_\\-]", "_");
+        final String name = (safeTitle.isEmpty() ? "camlab_Doc" : safeTitle) + "_" + System.currentTimeMillis() + ".pdf";
         executor.execute(() -> {
             try {
-                String name = "camlab_Doc_" + System.currentTimeMillis() + ".pdf";
-                File saved = NativePdfUtils.saveBitmapsToPdf(this, new ArrayList<>(filteredPages), name, true);
+                File saved = NativePdfUtils.saveBitmapsToPdf(this, new ArrayList<>(filteredPages), name, mmW, mmH);
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "✅ PDF সংরক্ষিত হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "✅ PDF সংরক্ষিত হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
                     if (saved != null) NativePdfUtils.shareFile(this, saved, "application/pdf");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void saveCurrentJpg() {
+        if (filteredPages.isEmpty()) return;
+        final Bitmap bmp = filteredPages.get(currentPageIdx);
+        final String name = "camlab_Page_" + System.currentTimeMillis() + ".jpg";
+        executor.execute(() -> {
+            try {
+                File saved = NativePdfUtils.saveBitmapImage(this, bmp, name, Bitmap.CompressFormat.JPEG);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ JPG সেভ হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
+                    if (saved != null) NativePdfUtils.shareFile(this, saved, "image/jpeg");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void saveLongImage() {
+        if (filteredPages.isEmpty()) return;
+        executor.execute(() -> {
+            try {
+                String name = "camlab_LongImage_" + System.currentTimeMillis() + ".jpg";
+                File saved = NativePdfUtils.exportLongImage(this, new ArrayList<>(filteredPages), name);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "✅ লং ইমেজ সেভ হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
+                    if (saved != null) NativePdfUtils.shareFile(this, saved, "image/jpeg");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
@@ -398,7 +1060,7 @@ public class DocScannerActivity extends AppCompatActivity {
             Toast.makeText(this, "প্রথমে একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
             return;
         }
-        NativePdfUtils.printBitmap(this, filteredPages.get(filteredPages.size() - 1), "camlab_Document", true);
+        NativePdfUtils.printBitmap(this, filteredPages.get(currentPageIdx), "camlab_Document", true);
     }
 
     @Override
@@ -407,4 +1069,3 @@ public class DocScannerActivity extends AppCompatActivity {
         executor.shutdown();
     }
 }
-

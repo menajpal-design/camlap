@@ -673,34 +673,366 @@ public static class NativeEngine
 
     public static Bitmap ApplyDocFilter(Bitmap src, int mode)
     {
-        if (mode == 0) return new Bitmap(src);
+        return ApplyDocFilterWithAdjust(src, mode, 0, 0);
+    }
+
+    /// <summary>
+    /// Applies one of 7 document filters plus user brightness (-50..+50) and contrast (-50..+50) adjustments.
+    /// Modes: 0=Original, 1=Auto, 2=Magic Color, 3=Gray, 4=B&W, 5=B&W2, 6=Lighten.
+    /// </summary>
+    public static Bitmap ApplyDocFilterWithAdjust(Bitmap src, int mode, int brightnessDelta, int contrastDelta)
+    {
+        if (mode == 0 && brightnessDelta == 0 && contrastDelta == 0)
+            return new Bitmap(src);
 
         var outBmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(outBmp);
         using var ia = new ImageAttributes();
 
-        float contrast = mode == 2 ? 1.65f : (mode == 4 ? 2.10f : (mode == 3 ? 1.15f : (mode == 5 ? 1.18f : 1.32f)));
-        float t = (-0.5f * contrast + 0.5f) + (mode == 3 ? 0.02f : (mode == 5 ? 0.16f : 0.08f));
+        float baseContrast = mode switch
+        {
+            1 => 1.24f, // Auto
+            2 => 1.38f, // Magic Color
+            3 => 1.15f, // Gray
+            4 => 1.72f, // B&W
+            5 => 2.15f, // B&W 2
+            6 => 1.16f, // Lighten
+            _ => 1.00f  // Original
+        };
+        float baseBright = mode switch
+        {
+            1 => 0.05f,
+            2 => 0.07f,
+            3 => 0.02f,
+            4 => 0.08f,
+            5 => 0.10f,
+            6 => 0.17f,
+            _ => 0.00f
+        };
 
-        ColorMatrix cm = (mode == 2 || mode == 3 || mode == 4)
-            ? new ColorMatrix(new[] {
+        float contrast = Math.Clamp(baseContrast * (1f + contrastDelta / 100f), 0.35f, 3.2f);
+        float brightOffset = baseBright + (brightnessDelta / 120f);
+        float t = (-0.5f * contrast + 0.5f) + brightOffset;
+
+        bool isMono = mode == 3 || mode == 4 || mode == 5;
+        ColorMatrix cm;
+        if (isMono)
+        {
+            cm = new ColorMatrix(new[]
+            {
                 new[] { 0.30f * contrast, 0.30f * contrast, 0.30f * contrast, 0f, 0f },
                 new[] { 0.59f * contrast, 0.59f * contrast, 0.59f * contrast, 0f, 0f },
                 new[] { 0.11f * contrast, 0.11f * contrast, 0.11f * contrast, 0f, 0f },
                 new[] { 0f, 0f, 0f, 1f, 0f },
                 new[] { t, t, t, 0f, 1f }
-            })
-            : new ColorMatrix(new[] {
+            });
+        }
+        else if (mode == 2)
+        {
+            // Magic Color: gentle saturation boost + crisp contrast
+            float s = 1.22f;
+            float sr = (1f - s) * 0.30f;
+            float sg = (1f - s) * 0.59f;
+            float sb = (1f - s) * 0.11f;
+            cm = new ColorMatrix(new[]
+            {
+                new[] { (sr + s) * contrast, sr * contrast, sr * contrast, 0f, 0f },
+                new[] { sg * contrast, (sg + s) * contrast, sg * contrast, 0f, 0f },
+                new[] { sb * contrast, sb * contrast, (sb + s) * contrast, 0f, 0f },
+                new[] { 0f, 0f, 0f, 1f, 0f },
+                new[] { t, t, t, 0f, 1f }
+            });
+        }
+        else
+        {
+            cm = new ColorMatrix(new[]
+            {
                 new[] { contrast, 0f, 0f, 0f, 0f },
                 new[] { 0f, contrast, 0f, 0f, 0f },
                 new[] { 0f, 0f, contrast, 0f, 0f },
                 new[] { 0f, 0f, 0f, 1f, 0f },
                 new[] { t, t, t, 0f, 1f }
             });
+        }
 
         ia.SetColorMatrix(cm);
         g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
         return outBmp;
+    }
+
+    /// <summary>
+    /// Detects a normalized 4-corner document quad [TL, TR, BR, BL] in [0..1] coordinates.
+    /// </summary>
+    public static PointF[] DetectDocumentQuad(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        if (w < 60 || h < 60)
+        {
+            return new[]
+            {
+                new PointF(0.04f, 0.04f),
+                new PointF(0.96f, 0.04f),
+                new PointF(0.96f, 0.96f),
+                new PointF(0.04f, 0.96f)
+            };
+        }
+
+        int sw = Math.Min(260, w);
+        int sh = Math.Max(40, (int)Math.Round(h * ((double)sw / w)));
+        using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+        using (var gs = Graphics.FromImage(small))
+        {
+            gs.InterpolationMode = InterpolationMode.Bilinear;
+            gs.DrawImage(src, 0, 0, sw, sh);
+        }
+
+        byte[] buf = ExtractBgraBytes(small, out int stride);
+        long sumB = 0, sumG = 0, sumR = 0, cnt = 0;
+        for (int x = 0; x < sw; x += 2)
+        {
+            int oTop = x * 4;
+            int oBot = (sh - 1) * stride + x * 4;
+            sumB += buf[oTop] + buf[oBot];
+            sumG += buf[oTop + 1] + buf[oBot + 1];
+            sumR += buf[oTop + 2] + buf[oBot + 2];
+            cnt += 2;
+        }
+        for (int y = 0; y < sh; y += 2)
+        {
+            int oL = y * stride;
+            int oR = y * stride + (sw - 1) * 4;
+            sumB += buf[oL] + buf[oR];
+            sumG += buf[oL + 1] + buf[oR + 1];
+            sumR += buf[oL + 2] + buf[oR + 2];
+            cnt += 2;
+        }
+        double bgB = (double)sumB / Math.Max(1, cnt);
+        double bgG = (double)sumG / Math.Max(1, cnt);
+        double bgR = (double)sumR / Math.Max(1, cnt);
+
+        // Find extreme corners via sum (x+y) and diff (x-y) on foreground pixels
+        int bestTl = int.MaxValue, bestBr = int.MinValue;
+        int bestTr = int.MinValue, bestBl = int.MaxValue;
+        Point tl = new(0, 0), tr = new(sw - 1, 0), br = new(sw - 1, sh - 1), bl = new(0, sh - 1);
+        int hits = 0;
+
+        for (int y = 2; y < sh - 2; y++)
+        {
+            for (int x = 2; x < sw - 2; x++)
+            {
+                int off = y * stride + x * 4;
+                double d = Math.Abs(buf[off] - bgB) + Math.Abs(buf[off + 1] - bgG) + Math.Abs(buf[off + 2] - bgR);
+                int lum = (299 * buf[off + 2] + 587 * buf[off + 1] + 114 * buf[off]) / 1000;
+                if (d > 48 || lum > 188)
+                {
+                    hits++;
+                    int sum = x + y;
+                    int diff = x - y;
+                    if (sum < bestTl) { bestTl = sum; tl = new Point(x, y); }
+                    if (sum > bestBr) { bestBr = sum; br = new Point(x, y); }
+                    if (diff > bestTr) { bestTr = diff; tr = new Point(x, y); }
+                    if (diff < bestBl) { bestBl = diff; bl = new Point(x, y); }
+                }
+            }
+        }
+
+        if (hits < (sw * sh) / 14)
+        {
+            return new[]
+            {
+                new PointF(0.05f, 0.05f),
+                new PointF(0.95f, 0.05f),
+                new PointF(0.95f, 0.95f),
+                new PointF(0.05f, 0.95f)
+            };
+        }
+
+        PointF Norm(Point p) => new(
+            Math.Clamp((float)p.X / (sw - 1), 0.01f, 0.99f),
+            Math.Clamp((float)p.Y / (sh - 1), 0.01f, 0.99f));
+
+        var quad = new[] { Norm(tl), Norm(tr), Norm(br), Norm(bl) };
+
+        // Validate minimum area (avoid degenerate collapsed quads)
+        float minX = Math.Min(quad[0].X, quad[3].X);
+        float maxX = Math.Max(quad[1].X, quad[2].X);
+        float minY = Math.Min(quad[0].Y, quad[1].Y);
+        float maxY = Math.Max(quad[2].Y, quad[3].Y);
+        if ((maxX - minX) < 0.25f || (maxY - minY) < 0.25f)
+        {
+            return new[]
+            {
+                new PointF(0.05f, 0.05f),
+                new PointF(0.95f, 0.05f),
+                new PointF(0.95f, 0.95f),
+                new PointF(0.05f, 0.95f)
+            };
+        }
+
+        return quad;
+    }
+
+    /// <summary>
+    /// Perspective-warps a quadrilateral region (4 normalized points: TL, TR, BR, BL) into a flat rectangle
+    /// using an exact 8x8 Gaussian-elimination homography and bilinear sampling.
+    /// </summary>
+    public static Bitmap PerspectiveWarp(Bitmap src, PointF[] normQuad)
+    {
+        if (normQuad == null || normQuad.Length != 4)
+            return new Bitmap(src);
+
+        int sw = src.Width;
+        int sh = src.Height;
+
+        double[] sx = new double[4];
+        double[] sy = new double[4];
+        for (int i = 0; i < 4; i++)
+        {
+            sx[i] = Math.Clamp(normQuad[i].X, 0f, 1f) * (sw - 1);
+            sy[i] = Math.Clamp(normQuad[i].Y, 0f, 1f) * (sh - 1);
+        }
+
+        static double Dist(double x1, double y1, double x2, double y2) =>
+            Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+
+        double topW = Dist(sx[0], sy[0], sx[1], sy[1]);
+        double botW = Dist(sx[3], sy[3], sx[2], sy[2]);
+        double leftH = Dist(sx[0], sy[0], sx[3], sy[3]);
+        double rightH = Dist(sx[1], sy[1], sx[2], sy[2]);
+
+        int dstW = Math.Clamp((int)Math.Round((topW + botW) * 0.5), 64, 2400);
+        int dstH = Math.Clamp((int)Math.Round((leftH + rightH) * 0.5), 64, 2400);
+
+        // Destination rectangle corners (TL, TR, BR, BL) -> Source quad corners (inverse mapping)
+        double[] dx = { 0, dstW - 1, dstW - 1, 0 };
+        double[] dy = { 0, 0, dstH - 1, dstH - 1 };
+
+        double[,] a = new double[8, 8];
+        double[] b = new double[8];
+        for (int i = 0; i < 4; i++)
+        {
+            double u = dx[i], v = dy[i];
+            double x = sx[i], y = sy[i];
+
+            int r1 = i * 2;
+            a[r1, 0] = u; a[r1, 1] = v; a[r1, 2] = 1;
+            a[r1, 3] = 0; a[r1, 4] = 0; a[r1, 5] = 0;
+            a[r1, 6] = -x * u; a[r1, 7] = -x * v;
+            b[r1] = x;
+
+            int r2 = r1 + 1;
+            a[r2, 0] = 0; a[r2, 1] = 0; a[r2, 2] = 0;
+            a[r2, 3] = u; a[r2, 4] = v; a[r2, 5] = 1;
+            a[r2, 6] = -y * u; a[r2, 7] = -y * v;
+            b[r2] = y;
+        }
+
+        double[]? h = SolveLinearSystem8x8(a, b);
+        if (h == null)
+            return new Bitmap(src);
+
+        using var src32 = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+        using (var gs = Graphics.FromImage(src32))
+            gs.DrawImage(src, 0, 0, sw, sh);
+
+        byte[] srcBuf = ExtractBgraBytes(src32, out int srcStride);
+        var dstBmp = new Bitmap(dstW, dstH, PixelFormat.Format32bppArgb);
+        byte[] dstBuf = ExtractBgraBytes(dstBmp, out int dstStride);
+
+        double h0 = h[0], h1 = h[1], h2 = h[2];
+        double h3 = h[3], h4 = h[4], h5 = h[5];
+        double h6 = h[6], h7 = h[7];
+
+        for (int v = 0; v < dstH; v++)
+        {
+            int dstRow = v * dstStride;
+            for (int u = 0; u < dstW; u++)
+            {
+                double denom = h6 * u + h7 * v + 1.0;
+                if (Math.Abs(denom) < 1e-9) continue;
+
+                double fx = (h0 * u + h1 * v + h2) / denom;
+                double fy = (h3 * u + h4 * v + h5) / denom;
+
+                int x0 = (int)Math.Floor(fx);
+                int y0 = (int)Math.Floor(fy);
+                double wx = fx - x0;
+                double wy = fy - y0;
+
+                int cx0 = Math.Clamp(x0, 0, sw - 1);
+                int cx1 = Math.Clamp(x0 + 1, 0, sw - 1);
+                int cy0 = Math.Clamp(y0, 0, sh - 1);
+                int cy1 = Math.Clamp(y0 + 1, 0, sh - 1);
+
+                int o00 = cy0 * srcStride + cx0 * 4;
+                int o10 = cy0 * srcStride + cx1 * 4;
+                int o01 = cy1 * srcStride + cx0 * 4;
+                int o11 = cy1 * srcStride + cx1 * 4;
+
+                double w00 = (1.0 - wx) * (1.0 - wy);
+                double w10 = wx * (1.0 - wy);
+                double w01 = (1.0 - wx) * wy;
+                double w11 = wx * wy;
+
+                int dOff = dstRow + u * 4;
+                dstBuf[dOff] = (byte)Math.Clamp(Math.Round(srcBuf[o00] * w00 + srcBuf[o10] * w10 + srcBuf[o01] * w01 + srcBuf[o11] * w11), 0, 255);
+                dstBuf[dOff + 1] = (byte)Math.Clamp(Math.Round(srcBuf[o00 + 1] * w00 + srcBuf[o10 + 1] * w10 + srcBuf[o01 + 1] * w01 + srcBuf[o11 + 1] * w11), 0, 255);
+                dstBuf[dOff + 2] = (byte)Math.Clamp(Math.Round(srcBuf[o00 + 2] * w00 + srcBuf[o10 + 2] * w10 + srcBuf[o01 + 2] * w01 + srcBuf[o11 + 2] * w11), 0, 255);
+                dstBuf[dOff + 3] = 255;
+            }
+        }
+
+        WriteBgraBytes(dstBmp, dstBuf);
+        return dstBmp;
+    }
+
+    private static double[]? SolveLinearSystem8x8(double[,] a, double[] b)
+    {
+        const int n = 8;
+        double[,] m = new double[n, n + 1];
+        for (int r = 0; r < n; r++)
+        {
+            for (int c = 0; c < n; c++) m[r, c] = a[r, c];
+            m[r, n] = b[r];
+        }
+
+        for (int col = 0; col < n; col++)
+        {
+            int pivot = col;
+            double maxVal = Math.Abs(m[col, col]);
+            for (int r = col + 1; r < n; r++)
+            {
+                double v = Math.Abs(m[r, col]);
+                if (v > maxVal) { maxVal = v; pivot = r; }
+            }
+            if (maxVal < 1e-12) return null;
+
+            if (pivot != col)
+            {
+                for (int c = col; c <= n; c++)
+                {
+                    (m[col, c], m[pivot, c]) = (m[pivot, c], m[col, c]);
+                }
+            }
+
+            double diag = m[col, col];
+            for (int c = col; c <= n; c++) m[col, c] /= diag;
+
+            for (int r = 0; r < n; r++)
+            {
+                if (r == col) continue;
+                double factor = m[r, col];
+                if (Math.Abs(factor) < 1e-15) continue;
+                for (int c = col; c <= n; c++)
+                {
+                    m[r, c] -= factor * m[col, c];
+                }
+            }
+        }
+
+        double[] x = new double[n];
+        for (int i = 0; i < n; i++) x[i] = m[i, n];
+        return x;
     }
 
     public static Bitmap[] SplitBookPages(Bitmap src)

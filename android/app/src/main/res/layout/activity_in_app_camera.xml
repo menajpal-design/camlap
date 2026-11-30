@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Real-time CamScanner-style 4-corner Quad & Grid Overlay -->
+    <!-- Real-time 4-corner Quad & Grid Overlay -->
     <com.camlab.studio.LiveQuadOverlayView
         android:id="@+id/live_quad_overlay"
         android:layout_width="match_parent"
@@ -21,9 +21,10 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingHorizontal="28dp"
+        android:paddingStart="28dp"
+        android:paddingEnd="28dp"
         android:paddingTop="86dp"
-        android:paddingBottom="136dp">
+        android:paddingBottom="188dp">
 
         <View
             android:id="@+id/view_scan_guide"
@@ -31,67 +32,89 @@
             android:layout_height="match_parent"
             android:layout_gravity="center"
             android:background="@drawable/bg_btn_outline"
-            android:alpha="0.45" />
+            android:alpha="0.32" />
     </FrameLayout>
 
-    <!-- Top Control Bar -->
+    <!-- Top Dark Control Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#B30F172A"
+        android:background="#CC0B1120"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp">
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_cam_close"
-            android:layout_width="wrap_content"
+            android:layout_width="38dp"
             android:layout_height="38dp"
-            android:background="@drawable/bg_btn_outline"
-            android:paddingHorizontal="12dp"
-            android:text="← বন্ধ"
+            android:background="@drawable/bg_pill_dark"
+            android:text="✕"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tv_cam_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="10dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="📷 camlab স্ক্যানার"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_cam_flash"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_dark"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="⚡ অটো"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_cam_grid"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_btn_outline"
-            android:paddingHorizontal="10dp"
+            android:background="@drawable/bg_pill_dark"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="⊞ গ্রিড"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
-            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_cam_flash"
+            android:id="@+id/btn_cam_autoselect"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:background="@drawable/bg_chip"
-            android:paddingHorizontal="12dp"
-            android:text="⚡ অটো"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_teal"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="✨ অটো"
             android:textAllCaps="false"
-            android:textColor="#00896C"
-            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
             android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_cam_switch"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_pill_dark"
+            android:text="🔄"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- Guide Hint Pill -->
@@ -100,177 +123,241 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="64dp"
-        android:background="#CC0F172A"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="6dp"
-        android:text="ডকুমেন্ট ফ্রেমের ভেতর রাখুন"
+        android:layout_marginTop="66dp"
+        android:background="@drawable/bg_pill_dark"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="ডকুমেন্ট ফ্রেমে রাখুন"
         android:textColor="#ECFDF5"
         android:textSize="12sp" />
 
-    <!-- Bottom Camera Mode Carousel + Capture Bar (CamScanner Style) -->
+    <!-- Bottom Mode Carousel + Single/Batch Toggle + Shutter Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#D90F172A"
+        android:background="#E60B1120"
         android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="14dp">
+        android:paddingTop="10dp"
+        android:paddingBottom="16dp">
 
+        <!-- 10-Mode Horizontal Carousel -->
         <HorizontalScrollView
+            android:id="@+id/hsv_cam_modes"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:scrollbars="none"
-            android:layout_marginBottom="8dp"
-            android:paddingHorizontal="10dp">
+            android:layout_marginBottom="10dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:clipToPadding="false">
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_mode_doc"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_chip"
-                    android:paddingHorizontal="12dp"
-                    android:text="ডকুমেন্ট"
-                    android:textAllCaps="false"
-                    android:textColor="#00896C"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_mode_book"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingHorizontal="12dp"
-                    android:text="বই ২-পেজ"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_mode_board"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingHorizontal="12dp"
-                    android:text="হোয়াইটবোর্ড"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_mode_id"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingHorizontal="12dp"
-                    android:text="আইডি কার্ড"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_mode_passport"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingHorizontal="12dp"
-                    android:text="পাসপোর্ট"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
+                <TextView
                     android:id="@+id/btn_mode_ocr"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingHorizontal="12dp"
-                    android:text="OCR"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="টেক্সট বের করুন"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_id"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="আইডি কার্ড"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_doc"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="স্মার্ট স্ক্যান"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_book"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="বই"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_passport"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="আইডি ফটো"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_board"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="হোয়াইটবোর্ড"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_qr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="QR কোড"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_excel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="Excel"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_word"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="Word"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_mode_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="কাউন্ট"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- Single / Batch Toggle Pill -->
+        <LinearLayout
+            android:id="@+id/layout_batch_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_pill_dark"
+            android:orientation="horizontal"
+            android:padding="3dp">
+
+            <TextView
+                android:id="@+id/btn_toggle_single"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_pill_teal"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="একক"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_toggle_batch"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="ব্যাচ"
+                android:textColor="#CBD5E1"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Bottom Action Row: Gallery (left) | Round Shutter (center) | Done (right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp">
 
             <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_cam_switch"
-                android:layout_width="44dp"
+                android:id="@+id/btn_cam_gallery"
+                android:layout_width="0dp"
                 android:layout_height="44dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="🔄"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_dark"
+                android:text="🖼️ গ্যালারি"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="15sp" />
-
-            <View
-                android:layout_width="6dp"
-                android:layout_height="1dp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_cam_autoselect"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:background="@drawable/bg_chip"
-                android:paddingHorizontal="10dp"
-                android:text="✨ অটো"
-                android:textAllCaps="false"
-                android:textColor="#00896C"
-                android:textSize="11sp"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <View
-                android:layout_width="6dp"
+                android:layout_width="18dp"
                 android:layout_height="1dp" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btn_cam_shutter"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_btn_primary"
-                android:text="📸 স্ক্যান"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/bg_shutter_circle"
+                android:text=""
+                android:textAllCaps="false" />
 
             <View
-                android:layout_width="6dp"
+                android:layout_width="18dp"
                 android:layout_height="1dp" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btn_cam_done"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="44dp"
-                android:background="@drawable/bg_btn_primary"
-                android:paddingHorizontal="10dp"
-                android:text="✓ (0)"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_teal"
+                android:text="✓ সম্পন্ন (0)"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="invisible" />
         </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>
-

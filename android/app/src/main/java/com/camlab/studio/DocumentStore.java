@@ -1,0 +1,593 @@
+package com.camlab.studio;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Local persistent document repository for camlab.
+ * Stores metadata in filesDir/camlab_docs.json and page JPEGs in filesDir/docs/<docId>/.
+ */
+public final class DocumentStore {
+
+    private static final String STORE_FILE = "camlab_docs.json";
+    private static final String DOCS_DIR = "docs";
+
+    public static final String[] DEFAULT_TAGS = new String[]{
+            "আইডি কার্ড", "আইডি ফটো", "বই", "রসিদ", "অফিশিয়াল"
+    };
+
+    public static final class DocItem {
+        public String id;
+        public String title;
+        public long created;
+        public long updated;
+        public String folder = "";
+        public List<String> tags = new ArrayList<>();
+        public List<String> pages = new ArrayList<>();
+        public boolean trashed = false;
+        public long trashedAt = 0L;
+
+        public JSONObject toJson() throws Exception {
+            JSONObject obj = new JSONObject();
+            obj.put("id", id);
+            obj.put("title", title);
+            obj.put("created", created);
+            obj.put("updated", updated);
+            obj.put("folder", folder == null ? "" : folder);
+            obj.put("trashed", trashed);
+            obj.put("trashedAt", trashedAt);
+
+            JSONArray tArr = new JSONArray();
+            if (tags != null) {
+                for (String t : tags) tArr.put(t);
+            }
+            obj.put("tags", tArr);
+
+            JSONArray pArr = new JSONArray();
+            if (pages != null) {
+                for (String p : pages) pArr.put(p);
+            }
+            obj.put("pages", pArr);
+            return obj;
+        }
+
+        public static DocItem fromJson(JSONObject obj) {
+            DocItem item = new DocItem();
+            item.id = obj.optString("id", UUID.randomUUID().toString());
+            item.title = obj.optString("title", "ডকুমেন্ট");
+            item.created = obj.optLong("created", System.currentTimeMillis());
+            item.updated = obj.optLong("updated", item.created);
+            item.folder = obj.optString("folder", "");
+            item.trashed = obj.optBoolean("trashed", false);
+            item.trashedAt = obj.optLong("trashedAt", 0L);
+
+            JSONArray tArr = obj.optJSONArray("tags");
+            if (tArr != null) {
+                for (int i = 0; i < tArr.length(); i++) {
+                    String s = tArr.optString(i, "");
+                    if (!s.isEmpty()) item.tags.add(s);
+                }
+            }
+            JSONArray pArr = obj.optJSONArray("pages");
+            if (pArr != null) {
+                for (int i = 0; i < pArr.length(); i++) {
+                    String s = pArr.optString(i, "");
+                    if (!s.isEmpty()) item.pages.add(s);
+                }
+            }
+            return item;
+        }
+    }
+
+    public static final class StorageStats {
+        public int activeDocCount;
+        public int trashedDocCount;
+        public int totalPages;
+        public long totalBytes;
+    }
+
+    private static final Object LOCK = new Object();
+    private static boolean loaded = false;
+    private static final List<DocItem> docs = new ArrayList<>();
+    private static final List<String> folders = new ArrayList<>();
+
+    private DocumentStore() {}
+
+    public static void ensureLoaded(Context ctx) {
+        synchronized (LOCK) {
+            if (loaded) return;
+            loadInternal(ctx);
+            loaded = true;
+        }
+    }
+
+    public static void reload(Context ctx) {
+        synchronized (LOCK) {
+            loadInternal(ctx);
+            loaded = true;
+        }
+    }
+
+    private static void loadInternal(Context ctx) {
+        docs.clear();
+        folders.clear();
+        File f = new File(ctx.getFilesDir(), STORE_FILE);
+        if (!f.exists()) return;
+        try (FileInputStream fis = new FileInputStream(f)) {
+            byte[] data = readAllBytes(fis);
+            String jsonStr = new String(data, StandardCharsets.UTF_8);
+            JSONObject root = new JSONObject(jsonStr);
+            JSONArray fArr = root.optJSONArray("folders");
+            if (fArr != null) {
+                for (int i = 0; i < fArr.length(); i++) {
+                    String name = fArr.optString(i, "").trim();
+                    if (!name.isEmpty() && !folders.contains(name)) folders.add(name);
+                }
+            }
+            JSONArray dArr = root.optJSONArray("docs");
+            if (dArr != null) {
+                for (int i = 0; i < dArr.length(); i++) {
+                    JSONObject o = dArr.optJSONObject(i);
+                    if (o != null) docs.add(DocItem.fromJson(o));
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void saveInternal(Context ctx) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("version", 1);
+            root.put("app", "camlab");
+            JSONArray fArr = new JSONArray();
+            for (String fn : folders) fArr.put(fn);
+            root.put("folders", fArr);
+
+            JSONArray dArr = new JSONArray();
+            for (DocItem item : docs) dArr.put(item.toJson());
+            root.put("docs", dArr);
+
+            File f = new File(ctx.getFilesDir(), STORE_FILE);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static File getDocDir(Context ctx, String docId) {
+        File dir = new File(new File(ctx.getFilesDir(), DOCS_DIR), docId);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    public static File getPageFile(Context ctx, String docId, String pageFileName) {
+        return new File(getDocDir(ctx, docId), pageFileName);
+    }
+
+    public static List<DocItem> getActiveDocs(Context ctx) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            List<DocItem> out = new ArrayList<>();
+            for (DocItem d : docs) {
+                if (!d.trashed) out.add(d);
+            }
+            return out;
+        }
+    }
+
+    public static List<DocItem> getTrashedDocs(Context ctx) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            List<DocItem> out = new ArrayList<>();
+            for (DocItem d : docs) {
+                if (d.trashed) out.add(d);
+            }
+            return out;
+        }
+    }
+
+    public static DocItem getById(Context ctx, String id) {
+        if (id == null || id.isEmpty()) return null;
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            for (DocItem d : docs) {
+                if (id.equals(d.id)) return d;
+            }
+            return null;
+        }
+    }
+
+    public static List<String> getFolders(Context ctx) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            return new ArrayList<>(folders);
+        }
+    }
+
+    public static boolean addFolder(Context ctx, String name) {
+        if (name == null) return false;
+        String clean = name.trim();
+        if (clean.isEmpty()) return false;
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            if (folders.contains(clean)) return false;
+            folders.add(clean);
+            saveInternal(ctx);
+            return true;
+        }
+    }
+
+    public static void deleteFolder(Context ctx, String name) {
+        if (name == null) return;
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            folders.remove(name);
+            for (DocItem d : docs) {
+                if (name.equals(d.folder)) d.folder = "";
+            }
+            saveInternal(ctx);
+        }
+    }
+
+    public static String defaultTitle() {
+        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM HH:mm", Locale.getDefault());
+        return "camlab " + sdf.format(new Date());
+    }
+
+    public static DocItem createDoc(Context ctx, String title, String folder, List<String> tags, List<Bitmap> pages) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem item = new DocItem();
+            item.id = "doc_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6);
+            item.title = (title == null || title.trim().isEmpty()) ? defaultTitle() : title.trim();
+            item.created = System.currentTimeMillis();
+            item.updated = item.created;
+            item.folder = folder == null ? "" : folder;
+            if (tags != null) item.tags.addAll(tags);
+            item.pages = writePagesToDir(ctx, item.id, pages);
+            docs.add(0, item);
+            saveInternal(ctx);
+            return item;
+        }
+    }
+
+    public static void updateDocPages(Context ctx, String docId, String newTitle, List<Bitmap> pages) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem item = getById(ctx, docId);
+            if (item == null) return;
+            if (newTitle != null && !newTitle.trim().isEmpty()) {
+                item.title = newTitle.trim();
+            }
+            List<String> newFiles = writePagesToDir(ctx, item.id, pages);
+            Set<String> keep = new HashSet<>(newFiles);
+            File dir = getDocDir(ctx, item.id);
+            File[] existing = dir.listFiles();
+            if (existing != null) {
+                for (File ef : existing) {
+                    if (!keep.contains(ef.getName())) ef.delete();
+                }
+            }
+            item.pages = newFiles;
+            item.updated = System.currentTimeMillis();
+            saveInternal(ctx);
+        }
+    }
+
+    private static List<String> writePagesToDir(Context ctx, String docId, List<Bitmap> pages) {
+        List<String> names = new ArrayList<>();
+        if (pages == null) return names;
+        File dir = getDocDir(ctx, docId);
+        long ts = System.currentTimeMillis();
+        for (int i = 0; i < pages.size(); i++) {
+            Bitmap b = pages.get(i);
+            if (b == null) continue;
+            String fname = "p_" + i + "_" + ts + ".jpg";
+            File out = new File(dir, fname);
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                b.compress(Bitmap.CompressFormat.JPEG, 90, fos);
+                names.add(fname);
+            } catch (Exception ignored) {}
+        }
+        return names;
+    }
+
+    public static void renameDoc(Context ctx, String id, String newTitle) {
+        if (newTitle == null || newTitle.trim().isEmpty()) return;
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.title = newTitle.trim();
+                d.updated = System.currentTimeMillis();
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void moveDocToFolder(Context ctx, String id, String folder) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.folder = folder == null ? "" : folder;
+                d.updated = System.currentTimeMillis();
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void setDocTags(Context ctx, String id, List<String> tags) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.tags = tags == null ? new ArrayList<>() : new ArrayList<>(tags);
+                d.updated = System.currentTimeMillis();
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void moveToTrash(Context ctx, String id) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.trashed = true;
+                d.trashedAt = System.currentTimeMillis();
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void restoreFromTrash(Context ctx, String id) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.trashed = false;
+                d.trashedAt = 0L;
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void deletePermanently(Context ctx, String id) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem target = getById(ctx, id);
+            if (target != null) {
+                docs.remove(target);
+                deleteRecursive(getDocDir(ctx, id));
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static void emptyTrash(Context ctx) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            List<DocItem> toRemove = new ArrayList<>();
+            for (DocItem d : docs) {
+                if (d.trashed) toRemove.add(d);
+            }
+            for (DocItem d : toRemove) {
+                docs.remove(d);
+                deleteRecursive(getDocDir(ctx, d.id));
+            }
+            saveInternal(ctx);
+        }
+    }
+
+    public static DocItem mergeDocs(Context ctx, List<String> docIds, String mergedTitle) {
+        List<Bitmap> allPages = new ArrayList<>();
+        for (String id : docIds) {
+            DocItem item = getById(ctx, id);
+            if (item == null) continue;
+            for (String p : item.pages) {
+                Bitmap b = loadPageBitmap(ctx, item.id, p, 1600);
+                if (b != null) allPages.add(b);
+            }
+        }
+        if (allPages.isEmpty()) return null;
+        return createDoc(ctx, mergedTitle, "", null, allPages);
+    }
+
+    public static List<Bitmap> loadAllPageBitmaps(Context ctx, DocItem doc, int maxDim) {
+        List<Bitmap> out = new ArrayList<>();
+        if (doc == null || doc.pages == null) return out;
+        for (String p : doc.pages) {
+            Bitmap b = loadPageBitmap(ctx, doc.id, p, maxDim);
+            if (b != null) out.add(b);
+        }
+        return out;
+    }
+
+    public static Bitmap loadPageBitmap(Context ctx, String docId, String pageFileName, int maxDim) {
+        File f = getPageFile(ctx, docId, pageFileName);
+        if (!f.exists()) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+            int sample = 1;
+            while ((bounds.outWidth / sample) > maxDim * 2 || (bounds.outHeight / sample) > maxDim * 2) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static Bitmap loadThumbnail(Context ctx, DocItem doc, int maxDim) {
+        if (doc == null || doc.pages == null || doc.pages.isEmpty()) return null;
+        return loadPageBitmap(ctx, doc.id, doc.pages.get(0), maxDim);
+    }
+
+    public static StorageStats getStorageStats(Context ctx) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            StorageStats s = new StorageStats();
+            for (DocItem d : docs) {
+                if (d.trashed) s.trashedDocCount++;
+                else s.activeDocCount++;
+                s.totalPages += d.pages != null ? d.pages.size() : 0;
+            }
+            s.totalBytes = folderSize(new File(ctx.getFilesDir(), DOCS_DIR))
+                    + folderSize(NativePdfUtils.getExportsDir(ctx));
+            return s;
+        }
+    }
+
+    /**
+     * Exports all camlab documents & folders into a portable .camlab.json backup file.
+     */
+    public static File exportBackupJson(Context ctx) throws Exception {
+        JSONObject root = new JSONObject();
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            root.put("version", 1);
+            root.put("app", "camlab");
+            root.put("exportedAt", System.currentTimeMillis());
+
+            JSONArray fArr = new JSONArray();
+            for (String fn : folders) fArr.put(fn);
+            root.put("folders", fArr);
+
+            JSONArray dArr = new JSONArray();
+            for (DocItem item : docs) {
+                JSONObject o = item.toJson();
+                JSONArray pageData = new JSONArray();
+                for (String p : item.pages) {
+                    File pf = getPageFile(ctx, item.id, p);
+                    if (pf.exists()) {
+                        try (FileInputStream fis = new FileInputStream(pf)) {
+                            byte[] bytes = readAllBytes(fis);
+                            pageData.put(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                        } catch (Exception ignored) {}
+                    }
+                }
+                o.put("pageDataB64", pageData);
+                dArr.put(o);
+            }
+            root.put("docs", dArr);
+        }
+
+        String fname = "camlab_backup_" + System.currentTimeMillis() + ".camlab.json";
+        File outFile = new File(NativePdfUtils.getExportsDir(ctx), fname);
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(root.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        return outFile;
+    }
+
+    /**
+     * Restores documents & folders from a .camlab.json backup Uri. Returns count of restored docs.
+     */
+    public static int importBackupJson(Context ctx, Uri uri) throws Exception {
+        byte[] raw;
+        try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
+            if (is == null) return 0;
+            raw = readAllBytes(is);
+        }
+        JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+        int restored = 0;
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            JSONArray fArr = root.optJSONArray("folders");
+            if (fArr != null) {
+                for (int i = 0; i < fArr.length(); i++) {
+                    String fn = fArr.optString(i, "").trim();
+                    if (!fn.isEmpty() && !folders.contains(fn)) folders.add(fn);
+                }
+            }
+            JSONArray dArr = root.optJSONArray("docs");
+            if (dArr != null) {
+                for (int i = 0; i < dArr.length(); i++) {
+                    JSONObject o = dArr.optJSONObject(i);
+                    if (o == null) continue;
+                    DocItem item = DocItem.fromJson(o);
+                    if (getById(ctx, item.id) != null) {
+                        item.id = "doc_" + System.currentTimeMillis() + "_" + i;
+                    }
+                    JSONArray pageData = o.optJSONArray("pageDataB64");
+                    if (pageData != null && pageData.length() > 0) {
+                        List<String> newNames = new ArrayList<>();
+                        File dir = getDocDir(ctx, item.id);
+                        for (int j = 0; j < pageData.length(); j++) {
+                            String b64 = pageData.optString(j, "");
+                            if (b64.isEmpty()) continue;
+                            byte[] imgBytes = Base64.decode(b64, Base64.DEFAULT);
+                            String pname = "p_" + j + "_" + System.currentTimeMillis() + ".jpg";
+                            try (FileOutputStream fos = new FileOutputStream(new File(dir, pname))) {
+                                fos.write(imgBytes);
+                                newNames.add(pname);
+                            } catch (Exception ignored) {}
+                        }
+                        item.pages = newNames;
+                    }
+                    docs.add(0, item);
+                    restored++;
+                }
+            }
+            saveInternal(ctx);
+        }
+        return restored;
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) deleteRecursive(c);
+            }
+        }
+        f.delete();
+    }
+
+    private static long folderSize(File f) {
+        if (f == null || !f.exists()) return 0L;
+        if (f.isFile()) return f.length();
+        long sum = 0L;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) sum += folderSize(c);
+        }
+        return sum;
+    }
+
+    private static byte[] readAllBytes(InputStream is) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+        return baos.toByteArray();
+    }
+}

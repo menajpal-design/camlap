@@ -786,7 +786,7 @@ public final class NativeImageUtils {
     }
 
     /**
-     * CamScanner-style robust OpenCV live document quad detector:
+     * Robust OpenCV live document quad detector:
      * Morphological Close (erases interior text) -> Auto-Canny + Multi-Epsilon Hull -> Otsu Paper Segmentation fallback.
      * Returns normalized [0..1] corners [TL, TR, BR, BL], or null if no document found.
      */
@@ -883,7 +883,7 @@ public final class NativeImageUtils {
 
     /**
      * Real OpenCV Document Filters:
-     * 0=Original, 1=Magic Color, 2=Adaptive B&W, 3=B&W 2 (High Contrast), 4=Grayscale, 5=Lighten
+     * 0=Original, 1=Magic Color, 2=Adaptive B&W, 3=B&W 2 (High Contrast), 4=Grayscale, 5=Lighten, 6=Auto Enhance
      */
     public static Bitmap applyDocFilter(Bitmap src, int mode) {
         if (src == null || mode == 0) return src;
@@ -917,6 +917,22 @@ public final class NativeImageUtils {
                 Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
                 rgb.convertTo(rgb, CvType.CV_8UC3, 1.22, 28);
                 Imgproc.cvtColor(rgb, dst, Imgproc.COLOR_RGB2RGBA);
+            } else if (mode == 6) {
+                // Auto Enhance: balanced LAB contrast + gentle white-paper lift + unsharp mask
+                Mat rgb = new Mat();
+                Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+                Mat lab = new Mat();
+                Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab);
+                List<Mat> channels = new ArrayList<>();
+                Core.split(lab, channels);
+                Imgproc.createCLAHE(1.7, new Size(8, 8)).apply(channels.get(0), channels.get(0));
+                Core.merge(channels, lab);
+                Imgproc.cvtColor(lab, rgb, Imgproc.COLOR_Lab2RGB);
+                Mat blurred = new Mat();
+                Imgproc.GaussianBlur(rgb, blurred, new Size(0, 0), 1.5);
+                Core.addWeighted(rgb, 1.35, blurred, -0.35, 8, rgb);
+                Imgproc.cvtColor(rgb, dst, Imgproc.COLOR_RGB2RGBA);
+                lab.release(); blurred.release(); rgb.release();
             } else {
                 // Magic Color: enhance local lighting & text contrast cleanly
                 Mat rgb = new Mat();
@@ -937,6 +953,66 @@ public final class NativeImageUtils {
             return out;
         } catch (Exception e) {
             return src;
+        }
+    }
+
+    /**
+     * Adjusts brightness (-100..+100) and contrast (0.5..2.0) cleanly using ColorMatrix.
+     */
+    public static Bitmap adjustBrightnessContrast(Bitmap src, float brightness, float contrast) {
+        if (src == null) return null;
+        if (Math.abs(brightness) < 0.5f && Math.abs(contrast - 1.0f) < 0.01f) return src;
+        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float t = (1f - contrast) * 128f + brightness;
+        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix(new float[]{
+                contrast, 0, 0, 0, t,
+                0, contrast, 0, 0, t,
+                0, 0, contrast, 0, t,
+                0, 0, 0, 1, 0
+        });
+        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        c.drawBitmap(src, 0, 0, p);
+        return out;
+    }
+
+    /**
+     * Offline Object Counter using OpenCV contour analysis (for Count camera mode).
+     */
+    public static int countObjectsInBitmap(Bitmap src) {
+        if (src == null || !ensureOpenCV()) return 0;
+        try {
+            Mat rgba = new Mat();
+            Utils.bitmapToMat(src, rgba);
+            int w = rgba.width(), h = rgba.height();
+            double sc = Math.min(1.0, 500.0 / Math.max(w, h));
+            int sw = Math.max(64, (int) Math.round(w * sc));
+            int sh = Math.max(64, (int) Math.round(h * sc));
+            Mat small = new Mat();
+            Imgproc.resize(rgba, small, new Size(sw, sh));
+            Mat gray = new Mat();
+            Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY);
+            Imgproc.GaussianBlur(gray, gray, new Size(7, 7), 0);
+            Mat thresh = new Mat();
+            Imgproc.adaptiveThreshold(gray, thresh, 255, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 25, 8);
+            Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5));
+            Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_OPEN, kernel);
+            Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, kernel);
+
+            List<MatOfPoint> contours = new ArrayList<>();
+            Imgproc.findContours(thresh, contours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            double minArea = (sw * (double) sh) * 0.0025;
+            double maxArea = (sw * (double) sh) * 0.45;
+            int count = 0;
+            for (MatOfPoint cnt : contours) {
+                double area = Imgproc.contourArea(cnt);
+                if (area >= minArea && area <= maxArea) count++;
+            }
+            rgba.release(); small.release(); gray.release(); thresh.release(); kernel.release();
+            return count;
+        } catch (Exception e) {
+            return 0;
         }
     }
 

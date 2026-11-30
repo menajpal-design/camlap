@@ -141,15 +141,38 @@ class CropView {
             // Constrain within image boundaries
             const nx = Math.max(0, Math.min(img.width, pos.x));
             const ny = Math.max(0, Math.min(img.height, pos.y));
+            const idx = this.activePointIndex;
 
-            pts[this.activePointIndex].x = nx;
-            pts[this.activePointIndex].y = ny;
+            if (idx % 2 === 0) {
+                // Corner handle (0=TL, 2=TR, 4=BR, 6=BL)
+                pts[idx].x = nx;
+                pts[idx].y = ny;
+            } else {
+                // Edge midpoint handle (1=T, 3=R, 5=B, 7=L) — moves both adjacent corners
+                const dx = nx - pts[idx].x;
+                const dy = ny - pts[idx].y;
+                const prevCorner = (idx - 1 + 8) % 8;
+                const nextCorner = (idx + 1) % 8;
 
-            // If corner dragged, re-calculate adjacent midpoints
+                const clampX = (v) => Math.max(0, Math.min(img.width, v));
+                const clampY = (v) => Math.max(0, Math.min(img.height, v));
+
+                if (idx === 1 || idx === 5) {
+                    // Top or Bottom edge: shift primarily vertically (and slight horizontal follow)
+                    pts[prevCorner].y = clampY(pts[prevCorner].y + dy);
+                    pts[nextCorner].y = clampY(pts[nextCorner].y + dy);
+                } else {
+                    // Left or Right edge: shift primarily horizontally
+                    pts[prevCorner].x = clampX(pts[prevCorner].x + dx);
+                    pts[nextCorner].x = clampX(pts[nextCorner].x + dx);
+                }
+            }
+
+            // Re-calculate all 4 edge midpoints from corners
             this.updateMidpoints();
 
             this.render();
-            this.updateLoupe(nx, ny);
+            this.updateLoupe(pts[idx].x, pts[idx].y);
         };
 
         const onEnd = () => {

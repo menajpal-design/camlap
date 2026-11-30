@@ -10,7 +10,7 @@ import android.util.AttributeSet;
 import android.view.View;
 
 /**
- * Real-time CamScanner-style 4-corner document detection overlay & 3x3 grid.
+ * Real-time camlab 4-corner document detection overlay & 3x3 grid.
  */
 public class LiveQuadOverlayView extends View {
 

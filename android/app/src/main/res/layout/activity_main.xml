@@ -1,502 +1,1083 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="#F8FAFC">
+    android:background="#F5F7FA">
 
-    <!-- Clean Minimal Header -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="12dp"
-        android:gravity="center_vertical"
-        android:elevation="2dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_camlab_logo"
-            android:contentDescription="camlab" />
+        <!-- 4 Tab Containers -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
+            <!-- ================= TAB 1: HOME ================= -->
+            <LinearLayout
+                android:id="@+id/tab_home"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <!-- Home Top Bar -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:elevation="2dp">
+
+                    <ImageView
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:src="@drawable/ic_camlab_logo"
+                        android:contentDescription="camlab" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="10dp"
+                        android:text="camlab"
+                        android:textColor="#0F172A"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_home_search"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="🔍"
+                        android:textAllCaps="false"
+                        android:textSize="14sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_home_profile"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="👤"
+                        android:textAllCaps="false"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- Expandable Search Bar -->
+                <LinearLayout
+                    android:id="@+id/search_bar_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <EditText
+                        android:id="@+id/et_home_search"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_box"
+                        android:hint="ডকুমেন্ট খুঁজুন..."
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:singleLine="true"
+                        android:textColor="#0F172A"
+                        android:textColorHint="#64748B"
+                        android:textSize="13sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_search_clear"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="✕"
+                        android:textAllCaps="false"
+                        android:textColor="#64748B"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:fillViewport="true">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="24dp">
+
+                        <!-- 8 Round Quick-Action Icon Tiles -->
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="#FFFFFF"
+                            android:scrollbars="none"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="14dp"
+                            android:clipToPadding="false">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <!-- 1. Smart Scan -->
+                                <LinearLayout
+                                    android:id="@+id/qa_smart_scan"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="📷"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="স্মার্ট স্ক্যান"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 2. Image Import -->
+                                <LinearLayout
+                                    android:id="@+id/qa_img_import"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="🖼️"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="ছবি ইমপোর্ট"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 3. File Import (PDF) -->
+                                <LinearLayout
+                                    android:id="@+id/qa_pdf_import"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="📄"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="ফাইল ইমপোর্ট"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 4. ID Card -->
+                                <LinearLayout
+                                    android:id="@+id/qa_id_card"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="💳"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="আইডি কার্ড"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 5. ID Photo -->
+                                <LinearLayout
+                                    android:id="@+id/qa_id_photo"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="🪪"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="আইডি ফটো"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 6. OCR -->
+                                <LinearLayout
+                                    android:id="@+id/qa_ocr"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="🔤"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="টেক্সট বের"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 7. PDF Tools -->
+                                <LinearLayout
+                                    android:id="@+id/qa_pdf_tools"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="📑"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="PDF টুলস"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- 8. All Tools -->
+                                <LinearLayout
+                                    android:id="@+id/qa_all_tools"
+                                    android:layout_width="72dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="48dp"
+                                        android:layout_height="48dp"
+                                        android:background="@drawable/bg_icon_circle"
+                                        android:gravity="center"
+                                        android:text="🧰"
+                                        android:textSize="20sp" />
+
+                                    <TextView
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="5dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:text="সব টুলস"
+                                        android:textColor="#0F172A"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </HorizontalScrollView>
+
+                        <!-- Section Header: Recent Documents -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="14dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="8dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="সাম্প্রতিক ডকুমেন্ট"
+                                android:textColor="#0F172A"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <androidx.appcompat.widget.AppCompatButton
+                                android:id="@+id/btn_home_sort"
+                                android:layout_width="wrap_content"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_btn_outline"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp"
+                                android:text="↕ নতুন"
+                                android:textAllCaps="false"
+                                android:textColor="#334155"
+                                android:textSize="11sp" />
+
+                            <androidx.appcompat.widget.AppCompatButton
+                                android:id="@+id/btn_home_view_toggle"
+                                android:layout_width="32dp"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_btn_outline"
+                                android:text="⊞"
+                                android:textAllCaps="false"
+                                android:textColor="#334155"
+                                android:textSize="13sp" />
+
+                            <androidx.appcompat.widget.AppCompatButton
+                                android:id="@+id/btn_home_select"
+                                android:layout_width="32dp"
+                                android:layout_height="30dp"
+                                android:background="@drawable/bg_btn_outline"
+                                android:text="☑"
+                                android:textAllCaps="false"
+                                android:textColor="#334155"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <!-- Empty State -->
+                        <LinearLayout
+                            android:id="@+id/home_empty_state"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginEnd="16dp"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_card"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:padding="32dp"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="📄✨"
+                                android:textSize="40sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:gravity="center"
+                                android:text="ক্যামেরা বাটনে চাপ দিয়ে প্রথম ডকুমেন্ট স্ক্যান করুন"
+                                android:textColor="#64748B"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <!-- Dynamic Document List / Grid -->
+                        <LinearLayout
+                            android:id="@+id/home_docs_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp" />
+                    </LinearLayout>
+                </ScrollView>
+
+                <!-- Select Mode Action Bar -->
+                <LinearLayout
+                    android:id="@+id/select_action_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:elevation="6dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:visibility="gone">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_sel_share"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="📤 শেয়ার"
+                        android:textAllCaps="false"
+                        android:textColor="#0F172A"
+                        android:textSize="11sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_sel_merge"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_chip"
+                        android:text="🔗 মার্জ"
+                        android:textAllCaps="false"
+                        android:textColor="#00896C"
+                        android:textSize="11sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_sel_move"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="📁 সরান"
+                        android:textAllCaps="false"
+                        android:textColor="#0F172A"
+                        android:textSize="11sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_sel_delete"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="🗑️ মুছুন"
+                        android:textAllCaps="false"
+                        android:textColor="#EF4444"
+                        android:textSize="11sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_sel_cancel"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="✕"
+                        android:textAllCaps="false"
+                        android:textColor="#64748B"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ================= TAB 2: FILES ================= -->
+            <LinearLayout
+                android:id="@+id/tab_files"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
+                    android:gravity="center_vertical"
+                    android:elevation="2dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="📁 ফাইল ও ফোল্ডার"
+                        android:textColor="#0F172A"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_new_folder"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_chip"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="➕ নতুন ফোল্ডার"
+                        android:textAllCaps="false"
+                        android:textColor="#00896C"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <!-- Folders, Tags & Trash selector -->
+                        <LinearLayout
+                            android:id="@+id/files_folders_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:layout_marginBottom="12dp" />
+
+                        <!-- Active Folder/Tag/Trash Header -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:layout_marginBottom="8dp">
+
+                            <TextView
+                                android:id="@+id/tv_files_active_title"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="সকল ডকুমেন্ট"
+                                android:textColor="#0F172A"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <androidx.appcompat.widget.AppCompatButton
+                                android:id="@+id/btn_empty_trash"
+                                android:layout_width="wrap_content"
+                                android:layout_height="30dp"
+                                android:background="@drawable/bg_btn_outline"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:text="🗑️ ট্র্যাশ খালি করুন"
+                                android:textAllCaps="false"
+                                android:textColor="#EF4444"
+                                android:textSize="11sp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/files_docs_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:paddingBottom="24dp" />
+                    </LinearLayout>
+                </ScrollView>
+            </LinearLayout>
+
+            <!-- ================= TAB 3: TOOLS ================= -->
+            <LinearLayout
+                android:id="@+id/tab_tools"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp"
+                    android:elevation="2dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🧰 সব টুলস"
+                        android:textColor="#0F172A"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <LinearLayout
+                        android:id="@+id/tools_groups_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp"
+                        android:paddingBottom="32dp" />
+                </ScrollView>
+            </LinearLayout>
+
+            <!-- ================= TAB 4: ME ================= -->
+            <LinearLayout
+                android:id="@+id/tab_me"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="#FFFFFF"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp"
+                    android:elevation="2dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="👤 আমি ও সেটিংস"
+                        android:textColor="#0F172A"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <!-- Profile & Storage Card -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:padding="16dp"
+                            android:layout_marginBottom="12dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="48dp"
+                                    android:layout_height="48dp"
+                                    android:background="@drawable/bg_icon_circle"
+                                    android:gravity="center"
+                                    android:text="👤"
+                                    android:textSize="22sp" />
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:layout_marginStart="12dp"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tv_me_name"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="camlab ব্যবহারকারী"
+                                        android:textColor="#0F172A"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="অফলাইন লোকাল প্রোফাইল"
+                                        android:textColor="#64748B"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <androidx.appcompat.widget.AppCompatButton
+                                    android:id="@+id/btn_me_edit_name"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="32dp"
+                                    android:background="@drawable/bg_btn_outline"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:text="✏️ এডিট"
+                                    android:textAllCaps="false"
+                                    android:textColor="#0F172A"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_me_storage"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="14dp"
+                                android:text="০টি ডকুমেন্ট • 0.0 MB ব্যবহৃত"
+                                android:textColor="#334155"
+                                android:textSize="12sp" />
+
+                            <ProgressBar
+                                android:id="@+id/pb_me_storage"
+                                style="?android:attr/progressBarStyleHorizontal"
+                                android:layout_width="match_parent"
+                                android:layout_height="8dp"
+                                android:layout_marginTop="6dp"
+                                android:max="100"
+                                android:progress="5"
+                                android:progressTint="#00A884" />
+                        </LinearLayout>
+
+                        <!-- Settings Card -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:padding="16dp"
+                            android:layout_marginBottom="12dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="⚙️ স্ক্যান ও PDF সেটিংস"
+                                android:textColor="#0F172A"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:layout_marginBottom="10dp" />
+
+                            <!-- Default Filter -->
+                            <LinearLayout
+                                android:id="@+id/row_pref_filter"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="ডিফল্ট ফিল্টার"
+                                    android:textColor="#0F172A"
+                                    android:textSize="13sp" />
+
+                                <TextView
+                                    android:id="@+id/tv_pref_filter_val"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="ম্যাজিক ›"
+                                    android:textColor="#00896C"
+                                    android:textStyle="bold"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+
+                            <!-- Auto Crop -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="অটো-ক্রপ চালু রাখুন"
+                                    android:textColor="#0F172A"
+                                    android:textSize="13sp" />
+
+                                <androidx.appcompat.widget.SwitchCompat
+                                    android:id="@+id/switch_pref_autocrop"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+                            </LinearLayout>
+
+                            <!-- Auto Capture -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="ক্যামেরা অটো-ক্যাপচার"
+                                    android:textColor="#0F172A"
+                                    android:textSize="13sp" />
+
+                                <androidx.appcompat.widget.SwitchCompat
+                                    android:id="@+id/switch_pref_autocapture"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" />
+                            </LinearLayout>
+
+                            <!-- PDF Page Size -->
+                            <LinearLayout
+                                android:id="@+id/row_pref_pdf_size"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="PDF পেজ সাইজ"
+                                    android:textColor="#0F172A"
+                                    android:textSize="13sp" />
+
+                                <TextView
+                                    android:id="@+id/tv_pref_pdf_size_val"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="A4 ›"
+                                    android:textColor="#00896C"
+                                    android:textStyle="bold"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+
+                            <!-- PDF Quality -->
+                            <LinearLayout
+                                android:id="@+id/row_pref_pdf_quality"
+                                android:layout_width="match_parent"
+                                android:layout_height="44dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="PDF কোয়ালিটি"
+                                    android:textColor="#0F172A"
+                                    android:textSize="13sp" />
+
+                                <TextView
+                                    android:id="@+id/tv_pref_pdf_quality_val"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="উচ্চ ›"
+                                    android:textColor="#00896C"
+                                    android:textStyle="bold"
+                                    android:textSize="13sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- Backup & Restore Card -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:padding="16dp"
+                            android:layout_marginBottom="12dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="💾 ব্যাকআপ ও রিস্টোর (.camlab.json)"
+                                android:textColor="#0F172A"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:layout_marginBottom="10dp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <androidx.appcompat.widget.AppCompatButton
+                                    android:id="@+id/btn_me_backup_export"
+                                    android:layout_width="0dp"
+                                    android:layout_height="40dp"
+                                    android:layout_weight="1"
+                                    android:layout_marginEnd="6dp"
+                                    android:background="@drawable/bg_btn_primary"
+                                    android:text="📤 ব্যাকআপ এক্সপোর্ট"
+                                    android:textAllCaps="false"
+                                    android:textColor="#FFFFFF"
+                                    android:textStyle="bold"
+                                    android:textSize="12sp" />
+
+                                <androidx.appcompat.widget.AppCompatButton
+                                    android:id="@+id/btn_me_backup_restore"
+                                    android:layout_width="0dp"
+                                    android:layout_height="40dp"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/bg_btn_outline"
+                                    android:text="📥 রিস্টোর করুন"
+                                    android:textAllCaps="false"
+                                    android:textColor="#0F172A"
+                                    android:textStyle="bold"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- About Card -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:padding="16dp"
+                            android:layout_marginBottom="28dp">
+
+                            <TextView
+                                android:id="@+id/tv_me_about"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="camlab v6.83.0\n১০০% অফলাইন ডকুমেন্ট স্ক্যানার, OCR, আইডি কার্ড ও পাসপোর্ট স্টুডিও।"
+                                android:textColor="#64748B"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </ScrollView>
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Bottom Navigation Bar (4 Tabs + Center Spacer for Raised FAB) -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="12dp"
-            android:orientation="vertical">
+            android:layout_width="match_parent"
+            android:layout_height="62dp"
+            android:background="#FFFFFF"
+            android:elevation="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="camlab"
-                android:textColor="#0F172A"
-                android:textSize="22sp"
+                android:id="@+id/btn_nav_home"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="🏠\nহোম"
+                android:textColor="#00A884"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="স্মার্ট স্ক্যান ও পাসপোর্ট স্টুডিও"
+                android:id="@+id/btn_nav_files"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="📁\nফাইল"
                 android:textColor="#64748B"
-                android:textSize="12sp" />
-        </LinearLayout>
+                android:textSize="11sp" />
 
-        <!-- Search button top-right -->
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_search"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:text="🔍"
-            android:textSize="16sp"
-            android:textAllCaps="false"
-            android:background="@drawable/bg_btn_outline"
-            android:padding="0dp" />
+            <View
+                android:layout_width="76dp"
+                android:layout_height="match_parent" />
+
+            <TextView
+                android:id="@+id/btn_nav_tools"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="🧰\nটুলস"
+                android:textColor="#64748B"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btn_nav_me"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="👤\nআমি"
+                android:textColor="#64748B"
+                android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true">
+    <!-- Raised Round Teal Camera FAB (Center Bottom) -->
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/btn_nav_camera_fab"
+        android:layout_width="62dp"
+        android:layout_height="62dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_fab_circle"
+        android:elevation="12dp"
+        android:text="📷"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <!-- === 6 Feature Cards === -->
-            <!-- Row 1: Doc Scan + Passport -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="12dp">
-
-                <!-- Doc Scan -->
-                <LinearLayout
-                    android:id="@+id/card_doc_scan"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_btn_primary"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="📷"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="ডকুমেন্ট স্ক্যান"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="PDF / OCR"
-                        android:textColor="#ECFDF5"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-
-                <!-- Passport Studio -->
-                <LinearLayout
-                    android:id="@+id/card_passport_studio"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🪪"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="পাসপোর্ট ফটো"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="A4 প্রিন্ট রেডি"
-                        android:textColor="#64748B"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 2: ID Card + Watermark -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="12dp">
-
-                <!-- ID Card -->
-                <LinearLayout
-                    android:id="@+id/card_id_card"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="💳"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="আইডি কার্ড"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="২-সাইড A4"
-                        android:textColor="#64748B"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-
-                <!-- Watermark -->
-                <LinearLayout
-                    android:id="@+id/card_watermark"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="✍️"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="ওয়াটারমার্ক"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="সিগনেচার স্টুডিও"
-                        android:textColor="#64748B"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 3: OCR + PDF Tools -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="20dp">
-
-                <!-- OCR -->
-                <LinearLayout
-                    android:id="@+id/card_ocr"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🔍"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="OCR টেক্সট"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="ছবি → টেক্সট"
-                        android:textColor="#64748B"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-
-                <!-- PDF Tools -->
-                <LinearLayout
-                    android:id="@+id/card_pdf_tools"
-                    android:layout_width="0dp"
-                    android:layout_height="110dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="📑"
-                        android:textSize="28sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="PDF টুলস"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="মার্জ / কম্প্রেস"
-                        android:textColor="#64748B"
-                        android:textSize="11sp"
-                        android:gravity="center" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Recent Files Section -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="10dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="📁 সংরক্ষিত ফাইল"
-                    android:textColor="#334155"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tv_file_count"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:text="0"
-                    android:textColor="#00896C"
-                    android:textStyle="bold"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- Category Filter Pills for Saved Vault -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="10dp">
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_vault_all"
-                    android:layout_width="0dp"
-                    android:layout_height="34dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/bg_chip"
-                    android:text="📁 সকল"
-                    android:textAllCaps="false"
-                    android:textColor="#00896C"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_vault_pdf"
-                    android:layout_width="0dp"
-                    android:layout_height="34dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="📄 PDF"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_vault_img"
-                    android:layout_width="0dp"
-                    android:layout_height="34dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="🖼️ ছবি"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_vault_doc"
-                    android:layout_width="0dp"
-                    android:layout_height="34dp"
-                    android:layout_weight="1.15"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="📝 Word/CSV"
-                    android:textAllCaps="false"
-                    android:textColor="#0F172A"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_vault_trash"
-                    android:layout_width="0dp"
-                    android:layout_height="34dp"
-                    android:layout_weight="0.95"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="🗑️ ট্র্যাশ"
-                    android:textAllCaps="false"
-                    android:textColor="#EF4444"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <!-- Files List (dynamic) -->
-            <LinearLayout
-                android:id="@+id/saved_files_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-
-        </LinearLayout>
-    </ScrollView>
-
-    <!-- CamScanner-Style Bottom Navigation Bar with Center Scan Button -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:background="#FFFFFF"
-        android:elevation="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_nav_home"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:text="🏠 হোম"
-            android:textAllCaps="false"
-            android:textColor="#00896C"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_nav_pdf"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:text="📑 PDF"
-            android:textAllCaps="false"
-            android:textColor="#64748B"
-            android:textSize="11sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_nav_camera_fab"
-            android:layout_width="64dp"
-            android:layout_height="48dp"
-            android:layout_marginHorizontal="6dp"
-            android:background="@drawable/bg_btn_primary"
-            android:text="📷"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_nav_ocr"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:text="🔍 OCR"
-            android:textAllCaps="false"
-            android:textColor="#64748B"
-            android:textSize="11sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_nav_passport"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:text="🪪 পাসপোর্ট"
-            android:textAllCaps="false"
-            android:textColor="#64748B"
-            android:textSize="11sp" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

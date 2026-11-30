@@ -8,145 +8,123 @@ using System.Drawing.Printing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CamLabDesktop;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
-    private readonly Color _teal = Color.FromArgb(0, 168, 132);
-    private readonly Color _bgLight = Color.FromArgb(248, 250, 252);
-    private readonly Color _textDark = Color.FromArgb(15, 23, 42);
+    // Brand tokens
+    private readonly Color _teal = Color.FromArgb(0, 168, 132);       // #00A884
+    private readonly Color _tealDark = Color.FromArgb(0, 137, 108);   // #00896C
+    private readonly Color _accentGreen = Color.FromArgb(16, 185, 129); // #10B981
+    private readonly Color _danger = Color.FromArgb(239, 68, 68);     // #EF4444
 
-    // === 1. Passport Studio State ===
-    private Bitmap? _rawPassportBmp;
-    private Bitmap? _cutoutPassportBmp;
-    private PortraitAnalysis? _analysis;
-    private Bitmap? _singlePassportBmp;
-    private Bitmap? _a4SheetBmp;
-    private float _userZoom = 1.0f;
-    private float _panX = 0f;
-    private float _panY = 0f;
-    private bool _dragging = false;
-    private Point _lastDragPt;
-    private bool _replaceBg = true;
-    private Color _bgColor = Color.White;
+    private Color _bgColorTheme = Color.FromArgb(245, 247, 250);      // #F5F7FA
+    private Color _surfaceColor = Color.White;
+    private Color _textDark = Color.FromArgb(15, 23, 42);             // #0F172A
+    private Color _textDim = Color.FromArgb(100, 116, 139);           // #64748B
+    private Color _borderSoft = Color.FromArgb(226, 232, 240);
 
-    private float _photoMmW = 35f;
-    private float _photoMmH = 45f;
-    private bool _photoLandscape = false;
+    private readonly DocumentStore _store = new();
+    private Image? _logoImage;
 
-    private float _sheetMmW = 210f;
-    private float _sheetMmH = 297f;
-    private bool _sheetLandscape = false;
-    private bool _suppressUiSync = false;
+    // Shell controls
+    private Panel _sidebarPanel = null!;
+    private Panel _topBarPanel = null!;
+    private Panel _contentHost = null!;
+    private Button _btnBack = null!;
+    private Label _lblScreenTitle = null!;
+    private TextBox _txtGlobalSearch = null!;
+    private Label _lblSidebarStorage = null!;
 
-    private PictureBox _pbSingle = null!;
-    private PictureBox _pbSheet = null!;
-    private Label _lblAiStatus = null!;
-    private Label _lblAttire = null!;
-    private Label _lblSheetMeta = null!;
-    private RadioButton _rbMale = null!;
-    private RadioButton _rbFemale = null!;
-    private RadioButton _rbPhotoPortrait = null!;
-    private RadioButton _rbPhotoLandscape = null!;
-    private NumericUpDown _numPhotoW = null!;
-    private NumericUpDown _numPhotoH = null!;
-    private ComboBox _cbPreset = null!;
-    private ComboBox _cbSuit = null!;
-    private CheckBox _chkReplaceBg = null!;
-    private ComboBox _cbPaper = null!;
-    private RadioButton _rbSheetPortrait = null!;
-    private RadioButton _rbSheetLandscape = null!;
-    private NumericUpDown _numSheetW = null!;
-    private NumericUpDown _numSheetH = null!;
-    private ComboBox _cbPerRow = null!;
-    private ComboBox _cbRows = null!;
-    private CheckBox _chkCutLines = null!;
-    private CheckBox _chkBorder = null!;
-    private CheckBox _chkTileLandscape = null!;
-    private TrackBar _tbZoom = null!;
+    private Button _navHome = null!;
+    private Button _navFiles = null!;
+    private Button _navScan = null!;
+    private Button _navTools = null!;
+    private Button _navMe = null!;
 
-    // === 2. Document Scanner State ===
+    private readonly Dictionary<string, Panel> _views = new();
+    private string _currentViewKey = "home";
+    private string _previousNavKey = "home";
+
+    // === Home View State ===
+    private ListView _lvHomeDocs = null!;
+    private ImageList _imgListHome = null!;
+    private Panel _homeEmptyPanel = null!;
+    private ComboBox _cbHomeSort = null!;
+    private Button _btnHomeViewToggle = null!;
+    private CheckBox _chkHomeSelectMode = null!;
+    private FlowLayoutPanel _homeBatchBar = null!;
+    private bool _homeGridMode = true;
+
+    // === Files View State ===
+    private ListBox _lstFileNav = null!;
+    private ListView _lvFilesDocs = null!;
+    private ImageList _imgListFiles = null!;
+    private Label _lblFilesHeader = null!;
+    private FlowLayoutPanel _trashBar = null!;
+    private readonly List<(string Kind, string Key, string Label)> _fileNavEntries = new();
+    private string _activeFileFilterKind = "all"; // all, folder, tag, trash
+    private string _activeFileFilterKey = "";
+
+    // === Document Detail & Enhance View State ===
+    private string? _editingDocId;
     private readonly List<Bitmap> _docRawPages = new();
     private readonly List<Bitmap> _docFilteredPages = new();
+    private readonly List<int> _docPageFilters = new();
+    private readonly List<int> _docPageBrightness = new();
+    private readonly List<int> _docPageContrast = new();
     private int _docCurrentIndex = 0;
-    private int _docFilterMode = 1; // 1 = Magic Color
-    private PictureBox _pbDocPreview = null!;
+    private bool _suppressEnhanceEvents = false;
+
+    private TextBox _txtDocTitle = null!;
+    private ComboBox _cbDocFolder = null!;
+    private ComboBox _cbDocTag = null!;
     private Label _lblDocCount = null!;
+    private FlowLayoutPanel _flpPageThumbs = null!;
+    private PictureBox _pbDocPreview = null!;
+    private readonly Button[] _filterButtons = new Button[7];
+    private TrackBar _tbBrightness = null!;
+    private TrackBar _tbContrast = null!;
+    private Label _lblBrightnessVal = null!;
+    private Label _lblContrastVal = null!;
 
-    // === 3. ID Card (2-Side) State ===
-    private Bitmap? _idFrontBmp;
-    private Bitmap? _idBackBmp;
-    private Bitmap? _idSheetBmp;
-    private PictureBox _pbIdFront = null!;
-    private PictureBox _pbIdBack = null!;
-    private PictureBox _pbIdSheet = null!;
-    private Label _lblIdStatus = null!;
-
-    // === 4. Watermark & Signature State ===
-    private Bitmap? _wmRawBmp;
-    private Bitmap? _wmProcessedBmp;
-    private PictureBox _pbWmPreview = null!;
-    private TextBox _txtWmText = null!;
-    private int _wmPlacement = 0; // 0=Diagonal, 1=Center, 2=Corner
-    private Color _wmColor = Color.FromArgb(29, 78, 216);
-    private TrackBar _tbWmOpacity = null!;
-    private TrackBar _tbWmFontSize = null!;
-    private Label _lblWmOpacity = null!;
-    private Label _lblWmFontSize = null!;
-    private PictureBox _pbSignaturePad = null!;
-    private readonly List<List<PointF>> _sigStrokes = new();
-    private List<PointF>? _currentStroke;
-    private bool _drawingSig = false;
-
-    // === 5. OCR Text Reader State ===
-    private Bitmap? _ocrSourceBmp;
-    private PictureBox _pbOcrPreview = null!;
-    private TextBox _txtOcrResult = null!;
-    private TextBox _txtOcrSearch = null!;
-    private Label _lblOcrStatus = null!;
-
-    // === 6. PDF Tools & Vault State ===
-    private readonly List<Bitmap> _pdfToolPages = new();
-    private Label _lblPdfToolCount = null!;
-    private Label _lblPdfToolStatus = null!;
-    private TrackBar _tbPdfQuality = null!;
-    private Label _lblPdfQuality = null!;
-    private ListBox _lstVaultFiles = null!;
-    private readonly List<FileInfo> _vaultFileInfos = new();
-
-    private sealed record PresetItem(string Label, float WidthMm, float HeightMm);
-    private readonly PresetItem[] _presets =
+    private static readonly string[] FilterNames =
     {
-        new("বাংলাদেশ পাসপোর্ট (৩৫ × ৪৫ মিমি)", 35f, 45f),
-        new("বাংলাদেশ পাসপোর্ট লার্জ (৪০ × ৫০ মিমি)", 40f, 50f),
-        new("স্ট্যাম্প / NID (২৫ × ৩০ মিমি)", 25f, 30f),
-        new("আমেরিকা ভিসা (৫১ × ৫১ মিমি)", 50.8f, 50.8f),
-        new("ইউরোপ / শেঞ্জেন (৩৫ × ৪৫ মিমি)", 35f, 45f),
-        new("সৌদি ভিসা (৪০ × ৬০ মিমি)", 40f, 60f),
-        new("Custom (নিজস্ব mm)", 35f, 45f)
+        "আসল", "অটো", "ম্যাজিক", "গ্রে", "B&W", "B&W2", "উজ্জ্বল"
     };
 
-    private Image? _logoImage;
+    // === Me View State ===
+    private TextBox _txtProfileName = null!;
+    private Label _lblStorageInfo = null!;
+    private ProgressBar _pbStorage = null!;
+    private ComboBox _cbSetFilter = null!;
+    private CheckBox _chkSetAutoCrop = null!;
+    private ComboBox _cbSetPdfSize = null!;
+    private TrackBar _tbSetPdfQuality = null!;
+    private Label _lblSetPdfQuality = null!;
+    private CheckBox _chkSetDarkMode = null!;
 
     public MainForm()
     {
-        Text = "camlab — কমপ্লিট ডকুমেন্ট স্ক্যানার ও পাসপোর্ট প্রিন্ট স্টুডিও (Desktop v6.83)";
-        Size = new Size(1280, 840);
-        MinimumSize = new Size(1024, 700);
+        Text = "camlab — ডকুমেন্ট স্ক্যানার, PDF ও পাসপোর্ট স্টুডিও";
+        Size = new Size(1340, 860);
+        MinimumSize = new Size(1060, 700);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = _bgLight;
         Font = new Font("Segoe UI", 9.5f);
 
         LoadEmbeddedIcons();
-        BuildUi();
+        ApplyThemePalette(_store.Settings.DarkMode);
+        BuildShell();
+        BuildAllViews();
+        ApplyThemeToControls();
+        RefreshAllDocumentViews();
         RefreshVaultList();
+        NavigateTo("home", "হোম", showBack: false);
     }
 
-    private static string GetVaultDir()
+    private static string GetExportsDir()
     {
         string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "camlab");
         if (!Directory.Exists(downloads)) Directory.CreateDirectory(downloads);
@@ -157,7 +135,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            string dest = Path.Combine(GetVaultDir(), Path.GetFileName(srcFilePath));
+            string dest = Path.Combine(GetExportsDir(), Path.GetFileName(srcFilePath));
             if (!string.Equals(Path.GetFullPath(srcFilePath), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
             {
                 File.Copy(srcFilePath, dest, true);
@@ -180,436 +158,1204 @@ public sealed class MainForm : Form
         catch { }
     }
 
-    private void BuildUi()
+    private void ApplyThemePalette(bool dark)
     {
-        var header = new Panel
+        if (dark)
         {
-            Dock = DockStyle.Top,
-            Height = 56,
-            BackColor = Color.White,
-            Padding = new Padding(16, 8, 16, 8)
+            _bgColorTheme = Color.FromArgb(15, 23, 42);
+            _surfaceColor = Color.FromArgb(30, 41, 59);
+            _textDark = Color.FromArgb(241, 245, 249);
+            _textDim = Color.FromArgb(148, 163, 184);
+            _borderSoft = Color.FromArgb(51, 65, 85);
+        }
+        else
+        {
+            _bgColorTheme = Color.FromArgb(245, 247, 250);
+            _surfaceColor = Color.White;
+            _textDark = Color.FromArgb(15, 23, 42);
+            _textDim = Color.FromArgb(100, 116, 139);
+            _borderSoft = Color.FromArgb(226, 232, 240);
+        }
+        BackColor = _bgColorTheme;
+        ForeColor = _textDark;
+    }
+
+    private void ApplyThemeToControls()
+    {
+        BackColor = _bgColorTheme;
+        if (_sidebarPanel != null) _sidebarPanel.BackColor = _surfaceColor;
+        if (_topBarPanel != null) _topBarPanel.BackColor = _surfaceColor;
+        if (_contentHost != null) _contentHost.BackColor = _bgColorTheme;
+        if (_lblScreenTitle != null) _lblScreenTitle.ForeColor = _textDark;
+        if (_lblSidebarStorage != null) _lblSidebarStorage.ForeColor = _textDim;
+
+        foreach (var v in _views.Values)
+        {
+            v.BackColor = _bgColorTheme;
+        }
+        HighlightNavButton(_currentViewKey);
+    }
+
+    // =========================================================================
+    // NAVIGATION SHELL (LEFT SIDEBAR + TOP BAR + CONTENT HOST)
+    // =========================================================================
+    private void BuildShell()
+    {
+        _sidebarPanel = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 220,
+            BackColor = _surfaceColor,
+            Padding = new Padding(12, 14, 12, 14)
         };
-        var logoBox = new PictureBox
+
+        var brandPanel = new Panel { Dock = DockStyle.Top, Height = 58 };
+        var pbLogo = new PictureBox
         {
             Size = new Size(38, 38),
-            Location = new Point(16, 9),
+            Location = new Point(4, 6),
             SizeMode = PictureBoxSizeMode.Zoom,
             Image = _logoImage
         };
-        var titleLbl = new Label
+        var lblBrand = new Label
         {
             Text = "camlab",
             Font = new Font("Segoe UI", 16f, FontStyle.Bold),
             ForeColor = _teal,
             AutoSize = true,
-            Location = new Point(62, 10)
+            Location = new Point(48, 3)
         };
-        var subLbl = new Label
+        var lblBrandSub = new Label
         {
-            Text = "অফলাইন ডকুমেন্ট স্ক্যানার, পাসপোর্ট A4 স্টুডিও, আইডি কার্ড, ওয়াটারমার্ক, OCR ও PDF টুলস",
-            Font = new Font("Segoe UI", 9.5f),
-            ForeColor = Color.FromArgb(100, 116, 139),
+            Text = "ডকুমেন্ট স্টুডিও",
+            Font = new Font("Segoe UI", 8.5f),
+            ForeColor = _textDim,
             AutoSize = true,
-            Location = new Point(165, 17)
+            Location = new Point(50, 31)
         };
-        var btnOpenVault = CreateOutlineButton("📂 সংরক্ষিত ফোল্ডার খুলুন", 180);
-        btnOpenVault.Location = new Point(1060, 11);
-        btnOpenVault.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        btnOpenVault.Click += (s, e) =>
+        brandPanel.Controls.AddRange(new Control[] { pbLogo, lblBrand, lblBrandSub });
+
+        var navStack = new FlowLayoutPanel
         {
-            try { Process.Start("explorer.exe", GetVaultDir()); } catch { }
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Padding = new Padding(0, 12, 0, 0)
         };
 
-        header.Controls.Add(logoBox);
-        header.Controls.Add(titleLbl);
-        header.Controls.Add(subLbl);
-        header.Controls.Add(btnOpenVault);
+        _navHome = CreateSidebarNavButton("🏠  হোম");
+        _navHome.Click += (s, e) => NavigateTo("home", "হোম", showBack: false);
 
-        var tabs = new TabControl
+        _navFiles = CreateSidebarNavButton("📁  ফাইল");
+        _navFiles.Click += (s, e) => { RefreshFilesNav(); RefreshFilesList(); NavigateTo("files", "ফাইল ও ফোল্ডার", showBack: false); };
+
+        _navScan = new Button
+        {
+            Text = "📷  স্মার্ট স্ক্যান",
+            Width = 194,
+            Height = 46,
+            BackColor = _teal,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 8, 0, 8),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        _navScan.FlatAppearance.BorderSize = 0;
+        _navScan.Click += (s, e) => StartSmartScanFlow();
+
+        _navTools = CreateSidebarNavButton("🧰  টুলস");
+        _navTools.Click += (s, e) => NavigateTo("tools", "সব টুলস", showBack: false);
+
+        _navMe = CreateSidebarNavButton("👤  আমি");
+        _navMe.Click += (s, e) => { RefreshMeView(); NavigateTo("me", "আমি ও সেটিংস", showBack: false); };
+
+        navStack.Controls.AddRange(new Control[] { _navHome, _navFiles, _navScan, _navTools, _navMe });
+
+        _lblSidebarStorage = new Label
+        {
+            Dock = DockStyle.Bottom,
+            Height = 48,
+            Text = "ভল্ট: 0 ডকুমেন্ট",
+            ForeColor = _textDim,
+            Font = new Font("Segoe UI", 8.5f),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        _sidebarPanel.Controls.Add(navStack);
+        _sidebarPanel.Controls.Add(brandPanel);
+        _sidebarPanel.Controls.Add(_lblSidebarStorage);
+
+        // Top Bar
+        _topBarPanel = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 58,
+            BackColor = _surfaceColor,
+            Padding = new Padding(16, 10, 16, 10)
+        };
+
+        _btnBack = CreateOutlineButton("← পেছনে", 88);
+        _btnBack.Location = new Point(14, 12);
+        _btnBack.Visible = false;
+        _btnBack.Click += (s, e) => NavigateBack();
+
+        _lblScreenTitle = new Label
+        {
+            Text = "হোম",
+            Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
+            ForeColor = _textDark,
+            AutoSize = true,
+            Location = new Point(16, 15)
+        };
+
+        var rightTopFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            Width = 420,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Padding = new Padding(0, 2, 0, 0)
+        };
+
+        var btnOpenVaultDir = CreateOutlineButton("📂 ভল্ট ফোল্ডার", 122);
+        btnOpenVaultDir.Click += (s, e) =>
+        {
+            try { Process.Start("explorer.exe", _store.RootDir); } catch { }
+        };
+
+        _txtGlobalSearch = new TextBox
+        {
+            Width = 260,
+            PlaceholderText = "🔍 ডকুমেন্ট খুঁজুন...",
+            Font = new Font("Segoe UI", 10f),
+            Margin = new Padding(0, 4, 10, 0)
+        };
+        _txtGlobalSearch.TextChanged += (s, e) =>
+        {
+            if (_currentViewKey == "home") RefreshHomeDocs();
+            else if (_currentViewKey == "files") RefreshFilesList();
+        };
+
+        rightTopFlow.Controls.Add(btnOpenVaultDir);
+        rightTopFlow.Controls.Add(_txtGlobalSearch);
+
+        _topBarPanel.Controls.Add(_btnBack);
+        _topBarPanel.Controls.Add(_lblScreenTitle);
+        _topBarPanel.Controls.Add(rightTopFlow);
+
+        _contentHost = new Panel
         {
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-            Padding = new Point(12, 6)
+            BackColor = _bgColorTheme
         };
 
-        var tabPassport = new TabPage("🪪 পাসপোর্ট ফটো ও A4") { BackColor = _bgLight, Padding = new Padding(10) };
-        var tabDocs = new TabPage("📷 ডকুমেন্ট স্ক্যান (PDF)") { BackColor = _bgLight, Padding = new Padding(10) };
-        var tabIdCard = new TabPage("💳 আইডি কার্ড (২-সাইড)") { BackColor = _bgLight, Padding = new Padding(10) };
-        var tabWatermark = new TabPage("✍️ ওয়াটারমার্ক ও সিগনেচার") { BackColor = _bgLight, Padding = new Padding(10) };
-        var tabOcr = new TabPage("🔍 OCR টেক্সট রিডার") { BackColor = _bgLight, Padding = new Padding(10) };
-        var tabPdfTools = new TabPage("📑 PDF টুলস ও ফাইলসমূহ") { BackColor = _bgLight, Padding = new Padding(10) };
+        var mainRight = new Panel { Dock = DockStyle.Fill };
+        mainRight.Controls.Add(_contentHost);
+        mainRight.Controls.Add(_topBarPanel);
 
-        BuildPassportTab(tabPassport);
-        BuildDocumentTab(tabDocs);
-        BuildIdCardTab(tabIdCard);
-        BuildWatermarkTab(tabWatermark);
-        BuildOcrTab(tabOcr);
-        BuildPdfToolsTab(tabPdfTools);
+        Controls.Add(mainRight);
+        Controls.Add(_sidebarPanel);
+    }
 
-        tabs.TabPages.AddRange(new[] { tabPassport, tabDocs, tabIdCard, tabWatermark, tabOcr, tabPdfTools });
+    private Button CreateSidebarNavButton(string text)
+    {
+        var btn = new Button
+        {
+            Text = text,
+            Width = 194,
+            Height = 42,
+            BackColor = Color.Transparent,
+            ForeColor = _textDark,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(12, 0, 0, 0),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 2, 0, 2)
+        };
+        btn.FlatAppearance.BorderSize = 0;
+        return btn;
+    }
 
-        Controls.Add(tabs);
-        Controls.Add(header);
+    private void BuildAllViews()
+    {
+        Panel MakeView(string key)
+        {
+            var p = new Panel { Dock = DockStyle.Fill, BackColor = _bgColorTheme, Visible = false };
+            _views[key] = p;
+            _contentHost.Controls.Add(p);
+            return p;
+        }
+
+        BuildHomeView(MakeView("home"));
+        BuildFilesView(MakeView("files"));
+        BuildDocDetailView(MakeView("doc_detail"));
+        BuildToolsView(MakeView("tools"));
+        BuildMeView(MakeView("me"));
+
+        // Existing 5 rich studio sub-views
+        BuildPassportStudio(MakeView("studio_passport"));
+        BuildIdCardStudio(MakeView("studio_idcard"));
+        BuildWatermarkStudio(MakeView("studio_watermark"));
+        BuildOcrStudio(MakeView("studio_ocr"));
+        BuildPdfToolsStudio(MakeView("studio_pdftools"));
+    }
+
+    private void NavigateTo(string key, string title, bool showBack)
+    {
+        if (!_views.ContainsKey(key)) return;
+
+        if (!showBack) _previousNavKey = key;
+        _currentViewKey = key;
+
+        foreach (var kv in _views)
+        {
+            kv.Value.Visible = kv.Key == key;
+            if (kv.Key == key) kv.Value.BringToFront();
+        }
+
+        _btnBack.Visible = showBack;
+        _lblScreenTitle.Text = title;
+        _lblScreenTitle.Location = new Point(showBack ? 112 : 16, 15);
+        HighlightNavButton(key);
+    }
+
+    private void NavigateBack()
+    {
+        string target = string.IsNullOrEmpty(_previousNavKey) ? "home" : _previousNavKey;
+        string title = target switch
+        {
+            "files" => "ফাইল ও ফোল্ডার",
+            "tools" => "সব টুলস",
+            "me" => "আমি ও সেটিংস",
+            _ => "হোম"
+        };
+        RefreshAllDocumentViews();
+        NavigateTo(target, title, showBack: false);
+    }
+
+    private void HighlightNavButton(string key)
+    {
+        Color inactiveBg = _surfaceColor;
+        Color activeBg = _store.Settings.DarkMode ? Color.FromArgb(15, 76, 65) : Color.FromArgb(224, 247, 241);
+
+        void StyleBtn(Button b, bool active)
+        {
+            if (b == null) return;
+            b.BackColor = active ? activeBg : inactiveBg;
+            b.ForeColor = active ? _teal : _textDark;
+        }
+
+        StyleBtn(_navHome, key == "home");
+        StyleBtn(_navFiles, key == "files");
+        StyleBtn(_navTools, key == "tools" || key.StartsWith("studio_"));
+        StyleBtn(_navMe, key == "me");
     }
 
     // =========================================================================
-    // TAB 1: PASSPORT STUDIO & A4 PRINT
+    // VIEW 1: HOME (§2)
     // =========================================================================
-    private void BuildPassportTab(TabPage page)
+    private void BuildHomeView(Panel host)
     {
-        var split = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1
-        };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 345));
+        host.Padding = new Padding(16, 12, 16, 12);
 
-        var singleCard = CreateCard("সিঙ্গেল পাসপোর্ট প্রিভিউ (মাউস দিয়ে ড্র্যাগ করুন)");
-        _lblAiStatus = new Label
+        // Quick Actions Row (8 items)
+        var qaContainer = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 32,
-            Text = "ছবি ইমপোর্ট করুন — মুখ, গলা ও ব্যাকগ্রাউন্ড অটো প্রসেস হবে",
-            ForeColor = _teal,
-            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-            TextAlign = ContentAlignment.MiddleCenter
+            Height = 114,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 0, 0, 8)
         };
-        _pbSingle = new PictureBox
+        var qaFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(241, 245, 249),
-            Cursor = Cursors.SizeAll
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoScroll = true
         };
-        _pbSingle.MouseDown += (s, e) => { _dragging = true; _lastDragPt = e.Location; };
-        _pbSingle.MouseMove += (s, e) =>
-        {
-            if (!_dragging || _rawPassportBmp == null) return;
-            _panX += (e.X - _lastDragPt.X) * 1.5f;
-            _panY += (e.Y - _lastDragPt.Y) * 1.5f;
-            _lastDragPt = e.Location;
-            RenderPassportAll();
-        };
-        _pbSingle.MouseUp += (s, e) => _dragging = false;
 
-        _lblAttire = new Label
+        void AddQuickAction(string emoji, string label, Color badgeColor, Action onClick)
+        {
+            var btn = new Button
+            {
+                Text = $"{emoji}\n{label}",
+                Width = 118,
+                Height = 88,
+                BackColor = _surfaceColor,
+                ForeColor = _textDark,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, 4, 10, 4),
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            btn.FlatAppearance.BorderColor = badgeColor;
+            btn.FlatAppearance.BorderSize = 1;
+            btn.Click += (s, e) => onClick();
+            qaFlow.Controls.Add(btn);
+        }
+
+        AddQuickAction("📷", "স্মার্ট স্ক্যান", _teal, () => StartSmartScanFlow());
+        AddQuickAction("🖼️", "ছবি ইমপোর্ট", Color.FromArgb(59, 130, 246), () => ImportImagesToNewDoc(openCropFirst: false));
+        AddQuickAction("📄", "PDF ইমপোর্ট", Color.FromArgb(239, 68, 68), () => ImportExternalPdfToVault());
+        AddQuickAction("💳", "আইডি কার্ড", Color.FromArgb(16, 185, 129), () => NavigateTo("studio_idcard", "💳 আইডি কার্ড (২-সাইড A4)", showBack: true));
+        AddQuickAction("🪪", "আইডি ফটো", Color.FromArgb(139, 92, 246), () => NavigateTo("studio_passport", "🪪 পাসপোর্ট / আইডি ফটো স্টুডিও", showBack: true));
+        AddQuickAction("🔤", "টেক্সট বের (OCR)", Color.FromArgb(245, 158, 11), () => NavigateTo("studio_ocr", "🔤 টেক্সট বের করুন (OCR)", showBack: true));
+        AddQuickAction("📑", "PDF টুলস", Color.FromArgb(236, 72, 153), () => NavigateTo("studio_pdftools", "📑 PDF টুলস ও ফাইল", showBack: true));
+        AddQuickAction("🧰", "সব টুলস", _textDim, () => NavigateTo("tools", "সব টুলস", showBack: false));
+
+        qaContainer.Controls.Add(qaFlow);
+
+        // Recent Documents Header Bar
+        var secHeader = new Panel { Dock = DockStyle.Top, Height = 44 };
+        var lblRecent = new Label
+        {
+            Text = "সাম্প্রতিক ডকুমেন্ট",
+            Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+            ForeColor = _textDark,
+            AutoSize = true,
+            Location = new Point(2, 10)
+        };
+
+        var secRight = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            Width = 430,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Padding = new Padding(0, 4, 0, 0)
+        };
+
+        _chkHomeSelectMode = new CheckBox
+        {
+            Text = "☑ নির্বাচন",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            Padding = new Padding(6, 4, 0, 0)
+        };
+        _chkHomeSelectMode.CheckedChanged += (s, e) =>
+        {
+            _lvHomeDocs.CheckBoxes = _chkHomeSelectMode.Checked;
+            _homeBatchBar.Visible = _chkHomeSelectMode.Checked;
+        };
+
+        _btnHomeViewToggle = CreateOutlineButton("📋 লিস্ট", 86);
+        _btnHomeViewToggle.Height = 30;
+        _btnHomeViewToggle.Click += (s, e) =>
+        {
+            _homeGridMode = !_homeGridMode;
+            _lvHomeDocs.View = _homeGridMode ? View.LargeIcon : View.Details;
+            _btnHomeViewToggle.Text = _homeGridMode ? "📋 লিস্ট" : "🔲 গ্রিড";
+        };
+
+        _cbHomeSort = new ComboBox
+        {
+            Width = 135,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Margin = new Padding(0, 3, 8, 0)
+        };
+        _cbHomeSort.Items.AddRange(new object[] { "নতুন আগে", "পুরনো আগে", "নাম (A-Z)", "নাম (Z-A)" });
+        _cbHomeSort.SelectedIndex = 0;
+        _cbHomeSort.SelectedIndexChanged += (s, e) => RefreshHomeDocs();
+
+        secRight.Controls.Add(_chkHomeSelectMode);
+        secRight.Controls.Add(_btnHomeViewToggle);
+        secRight.Controls.Add(_cbHomeSort);
+
+        secHeader.Controls.Add(lblRecent);
+        secHeader.Controls.Add(secRight);
+
+        // Batch Selection Bottom Bar
+        _homeBatchBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
-            Height = 28,
-            Text = "অবস্থা: ছবির জন্য অপেক্ষমান",
-            ForeColor = Color.FromArgb(71, 85, 105),
+            Height = 48,
+            BackColor = Color.FromArgb(224, 247, 241),
+            Padding = new Padding(10, 7, 10, 7),
+            Visible = false
+        };
+        var btnBatchMerge = CreateAccentButton("📑 মার্জ PDF এক্সপোর্ট", 160);
+        btnBatchMerge.Click += (s, e) => BatchMergeSelectedHomeDocs();
+        var btnBatchMove = CreateOutlineButton("📁 ফোল্ডারে সরান", 130);
+        btnBatchMove.Click += (s, e) => BatchMoveSelectedHomeDocs();
+        var btnBatchTrash = CreateDangerButton("🗑️ ট্র্যাশে পাঠান", 130);
+        btnBatchTrash.Click += (s, e) => BatchTrashSelectedHomeDocs();
+        _homeBatchBar.Controls.AddRange(new Control[] { btnBatchMerge, btnBatchMove, btnBatchTrash });
+
+        // Document ListView
+        _imgListHome = new ImageList { ImageSize = new Size(124, 158), ColorDepth = ColorDepth.Depth32Bit };
+        _lvHomeDocs = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = View.LargeIcon,
+            LargeImageList = _imgListHome,
+            FullRowSelect = true,
+            BorderStyle = BorderStyle.None,
+            BackColor = Color.White,
+            Font = new Font("Segoe UI", 9.5f),
+            ContextMenuStrip = CreateDocContextMenu(() => GetSelectedDocFromListView(_lvHomeDocs), isTrash: false)
+        };
+        _lvHomeDocs.Columns.Add("ডকুমেন্টের নাম", 320);
+        _lvHomeDocs.Columns.Add("পেজ", 80);
+        _lvHomeDocs.Columns.Add("ট্যাগ", 140);
+        _lvHomeDocs.Columns.Add("তারিখ", 160);
+        _lvHomeDocs.ItemActivate += (s, e) =>
+        {
+            var doc = GetSelectedDocFromListView(_lvHomeDocs);
+            if (doc != null) OpenDocumentInDetail(doc);
+        };
+
+        // Empty State Panel
+        _homeEmptyPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Visible = false };
+        var lblEmpty = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "📷\n\nকোনো ডকুমেন্ট এখনো সংরক্ষিত নেই\nবাম পাশের \"স্মার্ট স্ক্যান\" বা \"ছবি ইমপোর্ট\" বাটনে ক্লিক করে প্রথম ডকুমেন্ট তৈরি করুন",
+            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+            ForeColor = _textDim,
             TextAlign = ContentAlignment.MiddleCenter
         };
-        singleCard.Controls.Add(_pbSingle);
-        singleCard.Controls.Add(_lblAiStatus);
-        singleCard.Controls.Add(_lblAttire);
+        _homeEmptyPanel.Controls.Add(lblEmpty);
 
-        var sheetCard = CreateCard("মূল পেপার সাজানো ও লাইভ প্রিভিউ (Print Ready)");
-        _lblSheetMeta = new Label
+        var listContainer = new Panel { Dock = DockStyle.Fill };
+        listContainer.Controls.Add(_lvHomeDocs);
+        listContainer.Controls.Add(_homeEmptyPanel);
+
+        host.Controls.Add(listContainer);
+        host.Controls.Add(_homeBatchBar);
+        host.Controls.Add(secHeader);
+        host.Controls.Add(qaContainer);
+    }
+
+    private ContextMenuStrip CreateDocContextMenu(Func<DocRecord?> getDoc, bool isTrash)
+    {
+        var menu = new ContextMenuStrip();
+        if (!isTrash)
+        {
+            menu.Items.Add("📂 খুলুন ও এডিট করুন", null, (s, e) => { var d = getDoc(); if (d != null) OpenDocumentInDetail(d); });
+            menu.Items.Add("✏️ রিনেম করুন", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d == null) return;
+                string? name = PromptInputDialog("ডকুমেন্ট রিনেম", "নতুন নাম লিখুন:", d.Title);
+                if (!string.IsNullOrWhiteSpace(name)) { _store.RenameDocument(d.Id, name); RefreshAllDocumentViews(); }
+            });
+            menu.Items.Add("📁 ফোল্ডারে সরান", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d != null) PromptMoveDocToFolder(d);
+            });
+            menu.Items.Add("📄 PDF এক্সপোর্ট করুন", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d != null) ExportDocRecordAsPdf(d);
+            });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("🗑️ ট্র্যাশে পাঠান", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d == null) return;
+                _store.MoveToTrash(d.Id);
+                RefreshAllDocumentViews();
+            });
+        }
+        else
+        {
+            menu.Items.Add("♻️ রিস্টোর করুন", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d == null) return;
+                _store.RestoreFromTrash(d.Id);
+                RefreshAllDocumentViews();
+            });
+            menu.Items.Add("❌ স্থায়ীভাবে মুছুন", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d == null) return;
+                if (MessageBox.Show($"\"{d.Title}\" স্থায়ীভাবে মুছে ফেলতে চান?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                {
+                    _store.DeletePermanently(d.Id);
+                    RefreshAllDocumentViews();
+                }
+            });
+        }
+        return menu;
+    }
+
+    private static DocRecord? GetSelectedDocFromListView(ListView lv)
+    {
+        if (lv.SelectedItems.Count == 0) return null;
+        return lv.SelectedItems[0].Tag as DocRecord;
+    }
+
+    private void RefreshAllDocumentViews()
+    {
+        RefreshHomeDocs();
+        RefreshFilesNav();
+        RefreshFilesList();
+        RefreshStorageBadges();
+    }
+
+    private void RefreshStorageBadges()
+    {
+        var stats = _store.GetStorageStats();
+        if (_lblSidebarStorage != null)
+            _lblSidebarStorage.Text = $"ভল্ট: {stats.ActiveDocs} ডকুমেন্ট • {stats.TotalMb:0.0} MB";
+    }
+
+    private void RefreshHomeDocs()
+    {
+        if (_lvHomeDocs == null) return;
+        string q = _txtGlobalSearch?.Text?.Trim() ?? "";
+        IEnumerable<DocRecord> query = _store.Index.Documents.Where(d => !d.IsTrashed);
+        if (!string.IsNullOrEmpty(q))
+            query = query.Where(d => d.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || d.Tags.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)));
+
+        query = (_cbHomeSort?.SelectedIndex ?? 0) switch
+        {
+            1 => query.OrderBy(d => d.UpdatedAt),
+            2 => query.OrderBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase),
+            3 => query.OrderByDescending(d => d.Title, StringComparer.CurrentCultureIgnoreCase),
+            _ => query.OrderByDescending(d => d.UpdatedAt)
+        };
+
+        var docs = query.ToList();
+        PopulateDocListView(_lvHomeDocs, _imgListHome, docs);
+        _homeEmptyPanel.Visible = docs.Count == 0;
+        _lvHomeDocs.Visible = docs.Count > 0;
+    }
+
+    private void PopulateDocListView(ListView lv, ImageList imgList, List<DocRecord> docs)
+    {
+        lv.BeginUpdate();
+        lv.Items.Clear();
+        imgList.Images.Clear();
+
+        for (int i = 0; i < docs.Count; i++)
+        {
+            var doc = docs[i];
+            Bitmap? thumb = _store.LoadDocumentThumbnail(doc, imgList.ImageSize.Width, imgList.ImageSize.Height);
+            if (thumb == null)
+            {
+                thumb = CreatePlaceholderThumb(imgList.ImageSize.Width, imgList.ImageSize.Height);
+            }
+            imgList.Images.Add(doc.Id, thumb);
+            thumb.Dispose();
+
+            string tagStr = doc.Tags.Count > 0 ? string.Join(", ", doc.Tags) : "সাধারণ";
+            string label = $"{doc.Title}\n({doc.Pages.Count} পেজ)";
+            var item = new ListViewItem(lv.View == View.Details ? doc.Title : label, doc.Id)
+            {
+                Tag = doc
+            };
+            item.SubItems.Add($"{doc.Pages.Count} পেজ");
+            item.SubItems.Add(tagStr);
+            item.SubItems.Add(doc.UpdatedAt.ToString("dd MMM yyyy, hh:mm tt"));
+            lv.Items.Add(item);
+        }
+        lv.EndUpdate();
+    }
+
+    private Bitmap CreatePlaceholderThumb(int w, int h)
+    {
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(Color.FromArgb(241, 245, 249));
+        using var f = new Font("Segoe UI", 24f);
+        using var b = new SolidBrush(_teal);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("📄", f, b, new RectangleF(0, 0, w, h), sf);
+        return bmp;
+    }
+
+    private void BatchMergeSelectedHomeDocs()
+    {
+        var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
+        if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+
+        var allPages = new List<Bitmap>();
+        try
+        {
+            foreach (var doc in checkedDocs)
+            {
+                var raws = _store.LoadDocumentRawPages(doc);
+                for (int i = 0; i < raws.Count; i++)
+                {
+                    var p = i < doc.Pages.Count ? doc.Pages[i] : new DocPageRecord();
+                    allPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raws[i], p.FilterMode, p.Brightness, p.Contrast));
+                    raws[i].Dispose();
+                }
+            }
+            if (allPages.Count == 0) return;
+            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Merged_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
+            if (sfd.ShowDialog() != DialogResult.OK) return;
+            var (pw, ph) = GetConfiguredPdfPageMm();
+            SimplePdfWriter.SaveBitmapsAsPdf(allPages, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
+            SaveCopyToVault(sfd.FileName);
+            MessageBox.Show($"✅ {checkedDocs.Count}টি ডকুমেন্ট ({allPages.Count} পেজ) একত্রিত PDF সেভ হয়েছে!", "camlab");
+        }
+        finally
+        {
+            foreach (var b in allPages) b.Dispose();
+        }
+    }
+
+    private void BatchMoveSelectedHomeDocs()
+    {
+        var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
+        if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+        string? folderId = PromptPickFolderId();
+        if (folderId == "__CANCEL__") return;
+        foreach (var d in checkedDocs) _store.MoveDocumentToFolder(d.Id, folderId);
+        RefreshAllDocumentViews();
+    }
+
+    private void BatchTrashSelectedHomeDocs()
+    {
+        var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
+        if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+        foreach (var d in checkedDocs) _store.MoveToTrash(d.Id);
+        RefreshAllDocumentViews();
+    }
+
+    // =========================================================================
+    // VIEW 2: FILES, FOLDERS, TAGS & TRASH (§3)
+    // =========================================================================
+    private void BuildFilesView(Panel host)
+    {
+        host.Padding = new Padding(14);
+        var split = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            SplitterDistance = 240,
+            FixedPanel = FixedPanel.Panel1
+        };
+
+        var leftPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(10) };
+        var btnNewFolder = CreateAccentButton("➕ নতুন ফোল্ডার", 210);
+        btnNewFolder.Dock = DockStyle.Top;
+        btnNewFolder.Click += (s, e) =>
+        {
+            string? name = PromptInputDialog("নতুন ফোল্ডার", "ফোল্ডারের নাম লিখুন:", "");
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                _store.CreateFolder(name);
+                RefreshFilesNav();
+            }
+        };
+
+        _lstFileNav = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            ItemHeight = 32,
+            DrawMode = DrawMode.Normal
+        };
+        _lstFileNav.SelectedIndexChanged += (s, e) =>
+        {
+            int idx = _lstFileNav.SelectedIndex;
+            if (idx < 0 || idx >= _fileNavEntries.Count) return;
+            var entry = _fileNavEntries[idx];
+            if (entry.Kind == "sep") return;
+            _activeFileFilterKind = entry.Kind;
+            _activeFileFilterKey = entry.Key;
+            RefreshFilesList();
+        };
+
+        leftPanel.Controls.Add(_lstFileNav);
+        leftPanel.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
+        leftPanel.Controls.Add(btnNewFolder);
+
+        var rightPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 0, 0) };
+        _lblFilesHeader = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 36,
+            Text = "📄 সকল ডকুমেন্ট",
+            Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+            ForeColor = _textDark,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        _trashBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 46,
+            Visible = false,
+            Padding = new Padding(0, 4, 0, 4)
+        };
+        var btnRestore = CreateAccentButton("♻️ রিস্টোর করুন", 135);
+        btnRestore.Click += (s, e) =>
+        {
+            var d = GetSelectedDocFromListView(_lvFilesDocs);
+            if (d == null) { MessageBox.Show("ট্র্যাশ থেকে একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+            _store.RestoreFromTrash(d.Id);
+            RefreshAllDocumentViews();
+        };
+        var btnPermDel = CreateDangerButton("❌ স্থায়ীভাবে মুছুন", 145);
+        btnPermDel.Click += (s, e) =>
+        {
+            var d = GetSelectedDocFromListView(_lvFilesDocs);
+            if (d == null) { MessageBox.Show("ট্র্যাশ থেকে একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+            if (MessageBox.Show($"\"{d.Title}\" স্থায়ীভাবে মুছে ফেলবেন?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                _store.DeletePermanently(d.Id);
+                RefreshAllDocumentViews();
+            }
+        };
+        var btnEmptyTrash = CreateOutlineButton("🧹 ট্র্যাশ খালি করুন", 145);
+        btnEmptyTrash.Click += (s, e) =>
+        {
+            if (MessageBox.Show("ট্র্যাশের সব ডকুমেন্ট স্থায়ীভাবে মুছে ফেলবেন?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                _store.EmptyTrash();
+                RefreshAllDocumentViews();
+            }
+        };
+        _trashBar.Controls.AddRange(new Control[] { btnRestore, btnPermDel, btnEmptyTrash });
+
+        _imgListFiles = new ImageList { ImageSize = new Size(124, 158), ColorDepth = ColorDepth.Depth32Bit };
+        _lvFilesDocs = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = View.LargeIcon,
+            LargeImageList = _imgListFiles,
+            FullRowSelect = true,
+            BorderStyle = BorderStyle.None,
+            BackColor = Color.White,
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        _lvFilesDocs.Columns.Add("নাম", 300);
+        _lvFilesDocs.Columns.Add("পেজ", 80);
+        _lvFilesDocs.Columns.Add("ট্যাগ", 140);
+        _lvFilesDocs.Columns.Add("তারিখ", 160);
+        _lvFilesDocs.ItemActivate += (s, e) =>
+        {
+            var d = GetSelectedDocFromListView(_lvFilesDocs);
+            if (d != null && !d.IsTrashed) OpenDocumentInDetail(d);
+        };
+
+        rightPanel.Controls.Add(_lvFilesDocs);
+        rightPanel.Controls.Add(_trashBar);
+        rightPanel.Controls.Add(_lblFilesHeader);
+
+        split.Panel1.Controls.Add(leftPanel);
+        split.Panel2.Controls.Add(rightPanel);
+        host.Controls.Add(split);
+    }
+
+    private void RefreshFilesNav()
+    {
+        if (_lstFileNav == null) return;
+        _fileNavEntries.Clear();
+        _lstFileNav.Items.Clear();
+
+        int activeCount = _store.Index.Documents.Count(d => !d.IsTrashed);
+        int trashCount = _store.Index.Documents.Count(d => d.IsTrashed);
+
+        _fileNavEntries.Add(("all", "", $"📄 সকল ডকুমেন্ট ({activeCount})"));
+        foreach (var f in _store.Index.Folders)
+        {
+            int c = _store.Index.Documents.Count(d => !d.IsTrashed && d.FolderId == f.Id);
+            _fileNavEntries.Add(("folder", f.Id, $"📁 {f.Name} ({c})"));
+        }
+
+        _fileNavEntries.Add(("sep", "", "── ট্যাগসমূহ ──"));
+        foreach (var t in DocumentStore.BuiltInTags)
+        {
+            int c = _store.Index.Documents.Count(d => !d.IsTrashed && d.Tags.Contains(t));
+            _fileNavEntries.Add(("tag", t, $"🏷️ {t} ({c})"));
+        }
+
+        _fileNavEntries.Add(("sep", "", "────────────"));
+        _fileNavEntries.Add(("trash", "", $"🗑️ ট্র্যাশ ({trashCount})"));
+
+        foreach (var e in _fileNavEntries) _lstFileNav.Items.Add(e.Label);
+    }
+
+    private void RefreshFilesList()
+    {
+        if (_lvFilesDocs == null) return;
+        string q = _txtGlobalSearch?.Text?.Trim() ?? "";
+        bool isTrash = _activeFileFilterKind == "trash";
+
+        IEnumerable<DocRecord> docs = _store.Index.Documents;
+        if (isTrash)
+        {
+            docs = docs.Where(d => d.IsTrashed);
+            _lblFilesHeader.Text = "🗑️ ট্র্যাশ (রিস্টোর বা স্থায়ীভাবে মুছুন)";
+        }
+        else if (_activeFileFilterKind == "folder")
+        {
+            docs = docs.Where(d => !d.IsTrashed && d.FolderId == _activeFileFilterKey);
+            string fName = _store.Index.Folders.FirstOrDefault(f => f.Id == _activeFileFilterKey)?.Name ?? "ফোল্ডার";
+            _lblFilesHeader.Text = $"📁 {fName}";
+        }
+        else if (_activeFileFilterKind == "tag")
+        {
+            docs = docs.Where(d => !d.IsTrashed && d.Tags.Contains(_activeFileFilterKey));
+            _lblFilesHeader.Text = $"🏷️ ট্যাগ: {_activeFileFilterKey}";
+        }
+        else
+        {
+            docs = docs.Where(d => !d.IsTrashed);
+            _lblFilesHeader.Text = "📄 সকল ডকুমেন্ট";
+        }
+
+        if (!string.IsNullOrEmpty(q))
+            docs = docs.Where(d => d.Title.Contains(q, StringComparison.OrdinalIgnoreCase));
+
+        _trashBar.Visible = isTrash;
+        _lvFilesDocs.ContextMenuStrip = CreateDocContextMenu(() => GetSelectedDocFromListView(_lvFilesDocs), isTrash);
+        PopulateDocListView(_lvFilesDocs, _imgListFiles, docs.OrderByDescending(d => d.UpdatedAt).ToList());
+    }
+
+    // =========================================================================
+    // VIEW 3: DOCUMENT SCAN / DETAIL & ENHANCE (§5, §6, §7)
+    // =========================================================================
+    private void BuildDocDetailView(Panel host)
+    {
+        host.Padding = new Padding(10);
+
+        // Top metadata bar
+        var metaBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 48,
+            BackColor = Color.White,
+            Padding = new Padding(10, 8, 10, 6)
+        };
+
+        metaBar.Controls.Add(new Label { Text = "শিরোনাম:", AutoSize = true, Padding = new Padding(0, 6, 4, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) });
+        _txtDocTitle = new TextBox { Width = 230, Font = new Font("Segoe UI", 10f), Text = "নতুন ডকুমেন্ট" };
+        metaBar.Controls.Add(_txtDocTitle);
+
+        metaBar.Controls.Add(new Label { Text = "ফোল্ডার:", AutoSize = true, Padding = new Padding(10, 6, 4, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) });
+        _cbDocFolder = new ComboBox { Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+        metaBar.Controls.Add(_cbDocFolder);
+
+        metaBar.Controls.Add(new Label { Text = "ট্যাগ:", AutoSize = true, Padding = new Padding(10, 6, 4, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) });
+        _cbDocTag = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cbDocTag.Items.Add("কোনো ট্যাগ নয়");
+        foreach (var t in DocumentStore.BuiltInTags) _cbDocTag.Items.Add(t);
+        _cbDocTag.SelectedIndex = 0;
+        metaBar.Controls.Add(_cbDocTag);
+
+        var btnMovePrev = CreateOutlineButton("◀", 38);
+        btnMovePrev.Height = 30;
+        btnMovePrev.Click += (s, e) => ReorderCurrentDocPage(-1);
+        var btnMoveNext = CreateOutlineButton("▶", 38);
+        btnMoveNext.Height = 30;
+        btnMoveNext.Click += (s, e) => ReorderCurrentDocPage(+1);
+        var btnDelPage = CreateOutlineButton("🗑️ পেজ মুছুন", 102);
+        btnDelPage.Height = 30;
+        btnDelPage.Click += (s, e) => DeleteCurrentDocPage();
+
+        _lblDocCount = new Label { Text = "0 পেজ", AutoSize = true, Padding = new Padding(10, 6, 0, 0), ForeColor = _teal, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+
+        metaBar.Controls.AddRange(new Control[] { btnMovePrev, btnMoveNext, btnDelPage, _lblDocCount });
+
+        // Bottom Action Toolbar (§7)
+        var bottomBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
-            Height = 26,
-            Text = "পেজ: 210×297 mm (সোজা) • ছবি: 35×45 mm (সোজা)",
-            ForeColor = Color.FromArgb(71, 85, 105),
-            TextAlign = ContentAlignment.MiddleCenter
+            Height = 56,
+            BackColor = Color.White,
+            Padding = new Padding(10, 9, 10, 8)
         };
-        _pbSheet = new PictureBox
+
+        var btnExportPdf = CreateAccentButton("📤 PDF এক্সপোর্ট", 136);
+        btnExportPdf.Click += (s, e) => SaveCurrentDocAsPdf();
+
+        var btnAddPage = CreateOutlineButton("➕ পেজ যোগ", 104);
+        btnAddPage.Click += (s, e) => AddPagesToCurrentDoc();
+
+        var btnSignSeal = CreateOutlineButton("✍️ সিগনেচার/সিল", 132);
+        btnSignSeal.Click += (s, e) =>
+        {
+            if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে একটি পেজ যোগ করুন!"); return; }
+            LoadBitmapIntoWatermarkStudio(_docFilteredPages[_docCurrentIndex]);
+        };
+
+        var btnOcrWord = CreateOutlineButton("🔤 OCR/Word/Excel", 142);
+        btnOcrWord.Click += (s, e) =>
+        {
+            if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে একটি পেজ যোগ করুন!"); return; }
+            LoadBitmapIntoOcrStudio(_docFilteredPages[_docCurrentIndex], autoRun: true);
+        };
+
+        var btnLongImg = CreateOutlineButton("🖼️ লং ইমেজ", 104);
+        btnLongImg.Click += (s, e) =>
+        {
+            if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে একটি পেজ যোগ করুন!"); return; }
+            using var stitched = NativeEngine.StitchLongImage(_docFilteredPages);
+            SaveImageFile(stitched, $"camlab_LongImage_{DateTime.Now:yyyyMMdd_HHmm}.jpg", ImageFormat.Jpeg);
+        };
+
+        var btnPrint = CreateOutlineButton("🖨️ প্রিন্ট", 88);
+        btnPrint.Click += (s, e) => PrintBitmap(_docFilteredPages.Count > 0 ? _docFilteredPages[_docCurrentIndex] : null);
+
+        var btnSaveDoc = CreateAccentButton("💾 ডকুমেন্ট সেভ", 134);
+        btnSaveDoc.BackColor = _tealDark;
+        btnSaveDoc.Click += (s, e) => SaveCurrentDocToStore(showConfirmation: true);
+
+        bottomBar.Controls.AddRange(new Control[] { btnExportPdf, btnAddPage, btnSignSeal, btnOcrWord, btnLongImg, btnPrint, btnSaveDoc });
+
+        // Center 3-column workspace: Thumbnails | Preview | Enhance Controls
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 138));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 290));
+
+        // Left: Page Thumbnails Strip
+        var thumbPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(6) };
+        var lblPagesHdr = new Label { Dock = DockStyle.Top, Height = 24, Text = "পেজ তালিকা", Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = _textDim, TextAlign = ContentAlignment.MiddleCenter };
+        _flpPageThumbs = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true
+        };
+        thumbPanel.Controls.Add(_flpPageThumbs);
+        thumbPanel.Controls.Add(lblPagesHdr);
+
+        // Center: Large Preview
+        _pbDocPreview = new PictureBox
         {
             Dock = DockStyle.Fill,
             SizeMode = PictureBoxSizeMode.Zoom,
             BackColor = Color.FromArgb(226, 232, 240)
         };
-        sheetCard.Controls.Add(_pbSheet);
-        sheetCard.Controls.Add(_lblSheetMeta);
 
-        var ctrlPanel = new Panel
+        // Right: Crop + 7 Filters + Brightness/Contrast + Tools
+        var enhancePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, AutoScroll = true, Padding = new Padding(12) };
+        var enhFlow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+
+        var btnCrop8 = CreateAccentButton("✂️ ৮-হ্যান্ডেল ক্রপ (Perspective)", 252);
+        btnCrop8.Height = 40;
+        btnCrop8.Click += (s, e) => OpenCropDialogForCurrentPage();
+        enhFlow.Controls.Add(btnCrop8);
+
+        var quickEditRow = new FlowLayoutPanel { Width = 256, AutoSize = true, Margin = new Padding(0, 6, 0, 4) };
+        var btnAutoCrop = CreateOutlineButton("✨ অটো ক্রপ", 122);
+        btnAutoCrop.Click += (s, e) => AutoCropCurrentDoc();
+        var btnRot = CreateOutlineButton("↻ ঘোরান ৯০°", 122);
+        btnRot.Click += (s, e) => RotateCurrentDoc();
+        var btnBookSplit = CreateOutlineButton("📖 বুক স্প্লিট", 122);
+        btnBookSplit.Click += (s, e) => SplitBookCurrentDoc();
+        var btnEraser = CreateOutlineButton("🧹 ইরেজার", 122);
+        btnEraser.Click += (s, e) => SmartEraseCurrentDoc();
+        quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser });
+        enhFlow.Controls.Add(quickEditRow);
+
+        enhFlow.Controls.Add(CreateFieldLabel("🎨 ফিল্টার নির্বাচন (৭টি মোড):"));
+        var filterFlow = new FlowLayoutPanel { Width = 256, AutoSize = true };
+        for (int i = 0; i < 7; i++)
         {
-            Dock = DockStyle.Fill,
-            BackColor = Color.White,
-            AutoScroll = true,
-            Padding = new Padding(14)
-        };
-        var flow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false
-        };
-
-        var btnImport = CreateAccentButton("📁 ছবি ইমপোর্ট করুন", 304);
-        btnImport.Click += (s, e) => ImportPassportImage();
-        flow.Controls.Add(btnImport);
-
-        var genderBox = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 8, 0, 4) };
-        _rbMale = new RadioButton { Text = "👨 ছেলে", Checked = true, AutoSize = true };
-        _rbFemale = new RadioButton { Text = "👩 মেয়ে", AutoSize = true };
-        _rbMale.CheckedChanged += (s, e) => { if (_rbMale.Checked && _analysis != null) { _analysis.IsFemale = false; RenderPassportAll(); } };
-        _rbFemale.CheckedChanged += (s, e) => { if (_rbFemale.Checked && _analysis != null) { _analysis.IsFemale = true; RenderPassportAll(); } };
-        var btnRotatePhoto = CreateOutlineButton("↻ ৯০°", 68);
-        btnRotatePhoto.Click += (s, e) => RotatePassportPhoto();
-        var btnAutoFrame = CreateOutlineButton("✨ রিসেট", 84);
-        btnAutoFrame.Click += (s, e) => { _panX = 0; _panY = 0; _userZoom = 1f; _tbZoom.Value = 100; RenderPassportAll(); };
-        genderBox.Controls.AddRange(new Control[] { _rbMale, _rbFemale, btnRotatePhoto, btnAutoFrame });
-        flow.Controls.Add(genderBox);
-
-        flow.Controls.Add(CreateFieldLabel("🪪 পাসপোর্ট ছবির সাইজ (Preset & mm):"));
-        _cbPreset = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
-        foreach (var p in _presets) _cbPreset.Items.Add(p.Label);
-        _cbPreset.SelectedIndex = 0;
-        _cbPreset.SelectedIndexChanged += (s, e) =>
-        {
-            int idx = _cbPreset.SelectedIndex;
-            if (idx >= 0 && idx < _presets.Length - 1)
-            {
-                var pr = _presets[idx];
-                _photoMmW = _photoLandscape ? Math.Max(pr.WidthMm, pr.HeightMm) : Math.Min(pr.WidthMm, pr.HeightMm);
-                _photoMmH = _photoLandscape ? Math.Min(pr.WidthMm, pr.HeightMm) : Math.Max(pr.WidthMm, pr.HeightMm);
-                SyncDimensionControls();
-                RenderPassportAll();
-            }
-        };
-        flow.Controls.Add(_cbPreset);
-
-        var photoOrRow = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 4, 0, 2) };
-        _rbPhotoPortrait = new RadioButton { Text = "🧍 ছবি সোজা (Portrait)", Checked = true, AutoSize = true };
-        _rbPhotoLandscape = new RadioButton { Text = "🖼️ ল্যান্ডস্কিপ", AutoSize = true };
-        _rbPhotoPortrait.CheckedChanged += (s, e) => { if (!_suppressUiSync && _rbPhotoPortrait.Checked) SetPhotoOrientation(false); };
-        _rbPhotoLandscape.CheckedChanged += (s, e) => { if (!_suppressUiSync && _rbPhotoLandscape.Checked) SetPhotoOrientation(true); };
-        photoOrRow.Controls.AddRange(new Control[] { _rbPhotoPortrait, _rbPhotoLandscape });
-        flow.Controls.Add(photoOrRow);
-
-        var photoMmRow = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 2, 0, 4) };
-        _numPhotoW = new NumericUpDown { Width = 80, Minimum = 12, Maximum = 250, DecimalPlaces = 1, Value = 35 };
-        _numPhotoH = new NumericUpDown { Width = 80, Minimum = 12, Maximum = 250, DecimalPlaces = 1, Value = 45 };
-        var btnApplyPhotoMm = CreateOutlineButton("ছবি mm সেট", 104);
-        btnApplyPhotoMm.Click += (s, e) =>
-        {
-            _photoMmW = (float)_numPhotoW.Value;
-            _photoMmH = (float)_numPhotoH.Value;
-            _photoLandscape = _photoMmW > _photoMmH;
-            SyncDimensionControls();
-            RenderPassportAll();
-        };
-        photoMmRow.Controls.AddRange(new Control[] { _numPhotoW, new Label { Text = "×", AutoSize = true, Padding = new Padding(2, 6, 2, 0) }, _numPhotoH, btnApplyPhotoMm });
-        flow.Controls.Add(photoMmRow);
-
-        flow.Controls.Add(CreateFieldLabel("👔 ফরমাল স্যুট ও পোশাক (Auto Suit):"));
-        _cbSuit = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cbSuit.Items.AddRange(new object[] { "কোনো স্যুট নয়", "মেনস ব্ল্যাক স্যুট ও টাই", "মেনস নেভি ব্লু স্যুট", "ওমেনস ডার্ক ব্লেজার" });
-        _cbSuit.SelectedIndex = 0;
-        _cbSuit.SelectedIndexChanged += (s, e) => RenderPassportAll();
-        flow.Controls.Add(_cbSuit);
-
-        flow.Controls.Add(CreateFieldLabel("🔍 জুম অ্যাডজাস্ট:"));
-        _tbZoom = new TrackBar { Width = 304, Minimum = 50, Maximum = 240, Value = 100, TickFrequency = 15 };
-        _tbZoom.Scroll += (s, e) => { _userZoom = _tbZoom.Value / 100f; RenderPassportAll(); };
-        flow.Controls.Add(_tbZoom);
-
-        flow.Controls.Add(CreateFieldLabel("🎨 AI ব্যাকগ্রাউন্ড রিমুভার ও কালার:"));
-        _chkReplaceBg = new CheckBox
-        {
-            Text = "✨ অটো ব্যাকগ্রাউন্ড রিমুভ সক্রিয়",
-            Checked = true,
-            AutoSize = true,
-            ForeColor = _teal,
-            Margin = new Padding(0, 2, 0, 4)
-        };
-        _chkReplaceBg.CheckedChanged += (s, e) => { _replaceBg = _chkReplaceBg.Checked; RenderPassportAll(); };
-        flow.Controls.Add(_chkReplaceBg);
-
-        var bgFlow = new FlowLayoutPanel { Width = 304, AutoSize = true };
-        void AddBgBtn(string txt, Color col)
-        {
-            var b = CreateOutlineButton(txt, 70);
-            b.Click += (s, e) => { _bgColor = col; _replaceBg = true; _chkReplaceBg.Checked = true; RenderPassportAll(); };
-            bgFlow.Controls.Add(b);
+            int mode = i;
+            var fb = CreateOutlineButton(FilterNames[i], 80);
+            fb.Height = 32;
+            fb.Margin = new Padding(0, 0, 4, 4);
+            fb.Click += (s, e) => ApplyFilterToCurrentPage(mode);
+            _filterButtons[i] = fb;
+            filterFlow.Controls.Add(fb);
         }
-        AddBgBtn("⬜ সাদা", Color.White);
-        AddBgBtn("🟦 আকাশি", Color.FromArgb(56, 189, 248));
-        AddBgBtn("🔵 নেভি", Color.FromArgb(29, 78, 216));
-        var btnOrigBg = CreateOutlineButton("আসল", 68);
-        btnOrigBg.Click += (s, e) => { _replaceBg = false; _chkReplaceBg.Checked = false; RenderPassportAll(); };
-        bgFlow.Controls.Add(btnOrigBg);
-        flow.Controls.Add(bgFlow);
+        enhFlow.Controls.Add(filterFlow);
 
-        flow.Controls.Add(CreateFieldLabel("📄 মূল পেপার সাইজ ও দিক (Custom Sheet):"));
-        _cbPaper = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cbPaper.Items.AddRange(new object[] { "A4 (210×297 mm)", "4x6 (102×152 mm)", "5x7 (127×178 mm)", "Legal (216×356 mm)", "Custom (কাস্টম পেজ mm)" });
-        _cbPaper.SelectedIndex = 0;
-        _cbPaper.SelectedIndexChanged += (s, e) =>
+        _lblBrightnessVal = CreateFieldLabel("☀️ উজ্জ্বলতা (Brightness): 0");
+        enhFlow.Controls.Add(_lblBrightnessVal);
+        _tbBrightness = new TrackBar { Width = 252, Minimum = -50, Maximum = 50, Value = 0, TickFrequency = 10 };
+        _tbBrightness.Scroll += (s, e) => OnBrightnessContrastChanged();
+        enhFlow.Controls.Add(_tbBrightness);
+
+        _lblContrastVal = CreateFieldLabel("◐ কন্ট্রাস্ট (Contrast): 0");
+        enhFlow.Controls.Add(_lblContrastVal);
+        _tbContrast = new TrackBar { Width = 252, Minimum = -50, Maximum = 50, Value = 0, TickFrequency = 10 };
+        _tbContrast.Scroll += (s, e) => OnBrightnessContrastChanged();
+        enhFlow.Controls.Add(_tbContrast);
+
+        var btnResetAdj = CreateOutlineButton("↺ উজ্জ্বলতা/কন্ট্রাস্ট রিসেট", 252);
+        btnResetAdj.Click += (s, e) =>
         {
-            if (_suppressUiSync) return;
-            float[][] papers = { new[] { 210f, 297f }, new[] { 101.6f, 152.4f }, new[] { 127f, 177.8f }, new[] { 215.9f, 355.6f } };
-            int idx = _cbPaper.SelectedIndex;
-            if (idx >= 0 && idx < papers.Length)
-            {
-                _sheetMmW = _sheetLandscape ? Math.Max(papers[idx][0], papers[idx][1]) : Math.Min(papers[idx][0], papers[idx][1]);
-                _sheetMmH = _sheetLandscape ? Math.Min(papers[idx][0], papers[idx][1]) : Math.Max(papers[idx][0], papers[idx][1]);
-                SyncDimensionControls();
-                RenderSheetOnly();
-            }
+            if (_docRawPages.Count == 0) return;
+            _docPageBrightness[_docCurrentIndex] = 0;
+            _docPageContrast[_docCurrentIndex] = 0;
+            SyncEnhanceControlsForCurrentPage();
+            ReprocessCurrentDocPage();
         };
-        flow.Controls.Add(_cbPaper);
+        enhFlow.Controls.Add(btnResetAdj);
 
-        var sheetOrRow = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 4, 0, 2) };
-        _rbSheetPortrait = new RadioButton { Text = "📄 পেজ সোজা (Portrait)", Checked = true, AutoSize = true };
-        _rbSheetLandscape = new RadioButton { Text = "📐 ল্যান্ডস্কিপ", AutoSize = true };
-        _rbSheetPortrait.CheckedChanged += (s, e) => { if (!_suppressUiSync && _rbSheetPortrait.Checked) SetSheetOrientation(false); };
-        _rbSheetLandscape.CheckedChanged += (s, e) => { if (!_suppressUiSync && _rbSheetLandscape.Checked) SetSheetOrientation(true); };
-        sheetOrRow.Controls.AddRange(new Control[] { _rbSheetPortrait, _rbSheetLandscape });
-        flow.Controls.Add(sheetOrRow);
+        enhancePanel.Controls.Add(enhFlow);
 
-        var sheetMmRow = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 2, 0, 4) };
-        _numSheetW = new NumericUpDown { Width = 80, Minimum = 40, Maximum = 600, DecimalPlaces = 1, Value = 210 };
-        _numSheetH = new NumericUpDown { Width = 80, Minimum = 40, Maximum = 600, DecimalPlaces = 1, Value = 297 };
-        var btnApplySheetMm = CreateOutlineButton("পেজ mm সেট", 104);
-        btnApplySheetMm.Click += (s, e) =>
-        {
-            _sheetMmW = (float)_numSheetW.Value;
-            _sheetMmH = (float)_numSheetH.Value;
-            _sheetLandscape = _sheetMmW > _sheetMmH;
-            SyncDimensionControls();
-            RenderSheetOnly();
-        };
-        sheetMmRow.Controls.AddRange(new Control[] { _numSheetW, new Label { Text = "×", AutoSize = true, Padding = new Padding(2, 6, 2, 0) }, _numSheetH, btnApplySheetMm });
-        flow.Controls.Add(sheetMmRow);
+        body.Controls.Add(thumbPanel, 0, 0);
+        body.Controls.Add(_pbDocPreview, 1, 0);
+        body.Controls.Add(enhancePanel, 2, 0);
 
-        flow.Controls.Add(CreateFieldLabel("এক লাইনে কয়টা ছবি (Photos/Row):"));
-        _cbPerRow = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cbPerRow.Items.AddRange(new object[] { "2", "3", "4", "5", "6", "7", "8" });
-        _cbPerRow.SelectedIndex = 3;
-        _cbPerRow.SelectedIndexChanged += (s, e) => RenderSheetOnly();
-        flow.Controls.Add(_cbPerRow);
-
-        flow.Controls.Add(CreateFieldLabel("সারির সংখ্যা (Rows):"));
-        _cbRows = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cbRows.Items.AddRange(new object[] { "1 সারি", "2 সারি", "3 সারি", "4 সারি", "5 সারি", "পুরো পেপার পূর্ণ" });
-        _cbRows.SelectedIndex = 1;
-        _cbRows.SelectedIndexChanged += (s, e) => RenderSheetOnly();
-        flow.Controls.Add(_cbRows);
-
-        var chkRow = new FlowLayoutPanel { Width = 304, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
-        _chkCutLines = new CheckBox { Text = "কাটার দাগ", Checked = true, AutoSize = true };
-        _chkBorder = new CheckBox { Text = "বর্ডার", Checked = true, AutoSize = true };
-        _chkCutLines.CheckedChanged += (s, e) => RenderSheetOnly();
-        _chkBorder.CheckedChanged += (s, e) => RenderSheetOnly();
-        chkRow.Controls.AddRange(new Control[] { _chkCutLines, _chkBorder });
-        flow.Controls.Add(chkRow);
-
-        _chkTileLandscape = new CheckBox
-        {
-            Text = "📐 শিটে ছবি ল্যান্ডস্কিপ (৯০° শায়িত — Portrait A4-এ ৪টি/লাইন)",
-            Checked = false,
-            AutoSize = false,
-            Width = 304,
-            Height = 36
-        };
-        _chkTileLandscape.CheckedChanged += (s, e) =>
-        {
-            if (_chkTileLandscape.Checked && _cbPerRow.SelectedIndex == 3) _cbPerRow.SelectedIndex = 2;
-            else if (!_chkTileLandscape.Checked && _cbPerRow.SelectedIndex == 2) _cbPerRow.SelectedIndex = 3;
-            RenderSheetOnly();
-        };
-        flow.Controls.Add(_chkTileLandscape);
-
-        var btnPrintNow = CreateAccentButton("🖨️ সরাসরি প্রিন্ট আউট (Print A4)", 304);
-        btnPrintNow.Margin = new Padding(0, 8, 0, 4);
-        btnPrintNow.Click += (s, e) => PrintBitmap(_a4SheetBmp);
-        flow.Controls.Add(btnPrintNow);
-
-        var exportRow = new FlowLayoutPanel { Width = 304, AutoSize = true };
-        var btnPdf = CreateOutlineButton("📄 A4 PDF", 96);
-        btnPdf.Click += (s, e) => SavePassportPdf();
-        var btnJpg = CreateOutlineButton("🖼️ JPG", 96);
-        btnJpg.Click += (s, e) => SaveImageFile(_a4SheetBmp, "camlab_Passport_Sheet.jpg", ImageFormat.Jpeg);
-        var btnPng = CreateOutlineButton("💾 PNG", 96);
-        btnPng.Click += (s, e) => SaveImageFile(_singlePassportBmp, "camlab_Passport_Single.png", ImageFormat.Png);
-        exportRow.Controls.AddRange(new Control[] { btnPdf, btnJpg, btnPng });
-        flow.Controls.Add(exportRow);
-
-        ctrlPanel.Controls.Add(flow);
-
-        split.Controls.Add(singleCard, 0, 0);
-        split.Controls.Add(sheetCard, 1, 0);
-        split.Controls.Add(ctrlPanel, 2, 0);
-        page.Controls.Add(split);
+        host.Controls.Add(body);
+        host.Controls.Add(metaBar);
+        host.Controls.Add(bottomBar);
     }
 
-    // =========================================================================
-    // TAB 2: DOCUMENT SCANNER & PDF
-    // =========================================================================
-    private void BuildDocumentTab(TabPage page)
+    private void ClearDocEditorState()
     {
-        var topBar = new FlowLayoutPanel
+        foreach (var b in _docRawPages) b.Dispose();
+        foreach (var b in _docFilteredPages) b.Dispose();
+        _docRawPages.Clear();
+        _docFilteredPages.Clear();
+        _docPageFilters.Clear();
+        _docPageBrightness.Clear();
+        _docPageContrast.Clear();
+        _docCurrentIndex = 0;
+        _editingDocId = null;
+    }
+
+    private void PopulateDocFolderCombo(string? selectedFolderId)
+    {
+        _cbDocFolder.Items.Clear();
+        _cbDocFolder.Items.Add("(মূল ফোল্ডার)");
+        int selIdx = 0;
+        for (int i = 0; i < _store.Index.Folders.Count; i++)
         {
-            Dock = DockStyle.Top,
-            Height = 94,
-            BackColor = Color.White,
-            Padding = new Padding(10, 6, 10, 6)
+            _cbDocFolder.Items.Add(_store.Index.Folders[i].Name);
+            if (_store.Index.Folders[i].Id == selectedFolderId) selIdx = i + 1;
+        }
+        _cbDocFolder.SelectedIndex = selIdx;
+    }
+
+    private void StartSmartScanFlow()
+    {
+        ImportImagesToNewDoc(openCropFirst: true);
+    }
+
+    private void ImportImagesToNewDoc(bool openCropFirst)
+    {
+        using var ofd = new OpenFileDialog
+        {
+            Title = "camlab — স্ক্যান / ইমপোর্ট করার জন্য ছবি নির্বাচন করুন",
+            Multiselect = true,
+            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp"
         };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
 
-        var btnAddDocs = CreateAccentButton("📁 ছবি যোগ করুন", 130);
-        btnAddDocs.Click += (s, e) => ImportDocPages();
+        ClearDocEditorState();
+        _txtDocTitle.Text = $"camlab_{DateTime.Now:yyyyMMdd_HHmm}";
+        PopulateDocFolderCombo(null);
+        _cbDocTag.SelectedIndex = 0;
 
-        var btnAutoCrop = CreateOutlineButton("✂️ অটো ক্রপ", 92);
-        btnAutoCrop.Click += (s, e) => AutoCropCurrentDoc();
-
-        var btnBookSplit = CreateOutlineButton("📖 বুক স্প্লিট", 104);
-        btnBookSplit.Click += (s, e) => SplitBookCurrentDoc();
-
-        var btnEraser = CreateOutlineButton("🧹 ইরেজার", 86);
-        btnEraser.Click += (s, e) => SmartEraseCurrentDoc();
-
-        var btnOrig = CreateOutlineButton("আসল", 60);
-        btnOrig.Click += (s, e) => SetDocFilter(0);
-        var btnMagic = CreateOutlineButton("✨ ম্যাজিক", 88);
-        btnMagic.Click += (s, e) => SetDocFilter(1);
-        var btnBw = CreateOutlineButton("B&W", 58);
-        btnBw.Click += (s, e) => SetDocFilter(2);
-        var btnBw2 = CreateOutlineButton("B&W2", 62);
-        btnBw2.Click += (s, e) => SetDocFilter(4);
-        var btnGray = CreateOutlineButton("গ্রে", 56);
-        btnGray.Click += (s, e) => SetDocFilter(3);
-        var btnLight = CreateOutlineButton("উজ্জ্বল", 64);
-        btnLight.Click += (s, e) => SetDocFilter(5);
-        var btnRot = CreateOutlineButton("↻ ৯০°", 64);
-        btnRot.Click += (s, e) => RotateCurrentDoc();
-
-        var btnPrev = CreateOutlineButton("◀", 38);
-        btnPrev.Click += (s, e) => { if (_docCurrentIndex > 0) { _docCurrentIndex--; RefreshDocPreview(); } };
-        var btnNext = CreateOutlineButton("▶", 38);
-        btnNext.Click += (s, e) => { if (_docCurrentIndex < _docFilteredPages.Count - 1) { _docCurrentIndex++; RefreshDocPreview(); } };
-        var btnDel = CreateOutlineButton("🗑️", 42);
-        btnDel.Click += (s, e) => DeleteCurrentDocPage();
-
-        var btnSavePdf = CreateAccentButton("📄 PDF সেভ করুন", 132);
-        btnSavePdf.Click += (s, e) => SaveDocsPdf();
-        var btnLongImg = CreateOutlineButton("🖼️ লং ইমেজ", 98);
-        btnLongImg.Click += (s, e) => SaveDocsLongImage();
-        var btnPrintDoc = CreateOutlineButton("🖨️ প্রিন্ট", 80);
-        btnPrintDoc.Click += (s, e) => PrintBitmap(_docFilteredPages.Count > 0 ? _docFilteredPages[_docCurrentIndex] : null);
-
-        _lblDocCount = new Label { Text = "0 পেজ", AutoSize = true, Padding = new Padding(8, 8, 0, 0), ForeColor = _teal, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
-
-        topBar.Controls.AddRange(new Control[]
+        int defFilter = _store.Settings.DefaultFilter;
+        foreach (string f in ofd.FileNames)
         {
-            btnAddDocs, btnAutoCrop, btnBookSplit, btnEraser, btnOrig, btnMagic, btnBw, btnBw2, btnGray, btnLight, btnRot,
-            btnPrev, btnNext, btnDel, btnSavePdf, btnLongImg, btnPrintDoc, _lblDocCount
-        });
+            var raw = NativeEngine.LoadBitmapOriented(f, 1800);
+            if (_store.Settings.AutoCrop && !openCropFirst)
+            {
+                var cropped = NativeEngine.AutoCropDocument(raw);
+                raw.Dispose();
+                raw = cropped;
+            }
+            _docRawPages.Add(raw);
+            _docPageFilters.Add(defFilter);
+            _docPageBrightness.Add(0);
+            _docPageContrast.Add(0);
+            _docFilteredPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raw, defFilter, 0, 0));
+        }
 
-        _pbDocPreview = new PictureBox
+        _docCurrentIndex = 0;
+        NavigateTo("doc_detail", "📷 ডকুমেন্ট স্ক্যান ও এডিটর", showBack: true);
+        RefreshDocEditorUi();
+
+        if (openCropFirst && _docRawPages.Count > 0)
         {
-            Dock = DockStyle.Fill,
-            SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(241, 245, 249)
-        };
+            OpenCropDialogForCurrentPage();
+        }
+    }
 
-        page.Controls.Add(_pbDocPreview);
-        page.Controls.Add(topBar);
+    private void OpenDocumentInDetail(DocRecord doc)
+    {
+        ClearDocEditorState();
+        _editingDocId = doc.Id;
+        _txtDocTitle.Text = doc.Title;
+        PopulateDocFolderCombo(doc.FolderId);
+
+        int tagIdx = 0;
+        if (doc.Tags.Count > 0)
+        {
+            int found = Array.IndexOf(DocumentStore.BuiltInTags, doc.Tags[0]);
+            if (found >= 0) tagIdx = found + 1;
+        }
+        _cbDocTag.SelectedIndex = tagIdx;
+
+        var raws = _store.LoadDocumentRawPages(doc);
+        for (int i = 0; i < raws.Count; i++)
+        {
+            var meta = i < doc.Pages.Count ? doc.Pages[i] : new DocPageRecord { FilterMode = _store.Settings.DefaultFilter };
+            _docRawPages.Add(raws[i]);
+            _docPageFilters.Add(meta.FilterMode);
+            _docPageBrightness.Add(meta.Brightness);
+            _docPageContrast.Add(meta.Contrast);
+            _docFilteredPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raws[i], meta.FilterMode, meta.Brightness, meta.Contrast));
+        }
+
+        _docCurrentIndex = 0;
+        NavigateTo("doc_detail", $"📄 {doc.Title}", showBack: true);
+        RefreshDocEditorUi();
+    }
+
+    private void AddPagesToCurrentDoc()
+    {
+        using var ofd = new OpenFileDialog { Multiselect = true, Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
+
+        int defFilter = _store.Settings.DefaultFilter;
+        foreach (string f in ofd.FileNames)
+        {
+            var raw = NativeEngine.LoadBitmapOriented(f, 1800);
+            if (_store.Settings.AutoCrop)
+            {
+                var cropped = NativeEngine.AutoCropDocument(raw);
+                raw.Dispose();
+                raw = cropped;
+            }
+            _docRawPages.Add(raw);
+            _docPageFilters.Add(defFilter);
+            _docPageBrightness.Add(0);
+            _docPageContrast.Add(0);
+            _docFilteredPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raw, defFilter, 0, 0));
+            _docCurrentIndex = _docRawPages.Count - 1;
+        }
+        RefreshDocEditorUi();
+    }
+
+    private void OpenCropDialogForCurrentPage()
+    {
+        if (_docRawPages.Count == 0) return;
+        using var dlg = new CropDialog(_docRawPages[_docCurrentIndex], autoDetect: true);
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.CroppedResult == null) return;
+
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = dlg.CroppedResult;
+        ReprocessCurrentDocPage();
+    }
+
+    private void AutoCropCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var cropped = NativeEngine.AutoCropDocument(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = cropped;
+        ReprocessCurrentDocPage();
+    }
+
+    private void RotateCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        _docRawPages[_docCurrentIndex].RotateFlip(RotateFlipType.Rotate90FlipNone);
+        ReprocessCurrentDocPage();
     }
 
     private void SplitBookCurrentDoc()
@@ -618,831 +1364,609 @@ public sealed class MainForm : Form
         var halves = NativeEngine.SplitBookPages(_docRawPages[_docCurrentIndex]);
         if (halves.Length == 2)
         {
+            int fm = _docPageFilters[_docCurrentIndex];
+            int br = _docPageBrightness[_docCurrentIndex];
+            int ct = _docPageContrast[_docCurrentIndex];
+
             _docRawPages[_docCurrentIndex].Dispose();
             _docFilteredPages[_docCurrentIndex].Dispose();
             _docRawPages[_docCurrentIndex] = halves[0];
-            _docFilteredPages[_docCurrentIndex] = NativeEngine.ApplyDocFilter(halves[0], _docFilterMode);
+            _docFilteredPages[_docCurrentIndex] = NativeEngine.ApplyDocFilterWithAdjust(halves[0], fm, br, ct);
+
             _docRawPages.Insert(_docCurrentIndex + 1, halves[1]);
-            _docFilteredPages.Insert(_docCurrentIndex + 1, NativeEngine.ApplyDocFilter(halves[1], _docFilterMode));
-            RefreshDocPreview();
+            _docPageFilters.Insert(_docCurrentIndex + 1, fm);
+            _docPageBrightness.Insert(_docCurrentIndex + 1, br);
+            _docPageContrast.Insert(_docCurrentIndex + 1, ct);
+            _docFilteredPages.Insert(_docCurrentIndex + 1, NativeEngine.ApplyDocFilterWithAdjust(halves[1], fm, br, ct));
+
+            RefreshDocEditorUi();
             MessageBox.Show("📖 বইয়ের বাম ও ডান পেজ ২ ভাগে আলাদা করা হয়েছে!", "camlab");
         }
     }
 
     private void SmartEraseCurrentDoc()
     {
-        if (_docFilteredPages.Count == 0) { MessageBox.Show("আগে একটি ডকুমেন্ট যোগ করুন!"); return; }
-        var cleaned = NativeEngine.SmartEraseClean(_docFilteredPages[_docCurrentIndex]);
-        _docFilteredPages[_docCurrentIndex].Dispose();
-        _docFilteredPages[_docCurrentIndex] = cleaned;
-        RefreshDocPreview();
+        if (_docRawPages.Count == 0) return;
+        var cleaned = NativeEngine.SmartEraseClean(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = cleaned;
+        ReprocessCurrentDocPage();
     }
 
-    private void SaveDocsLongImage()
+    private void ApplyFilterToCurrentPage(int mode)
+    {
+        if (_docRawPages.Count == 0) return;
+        _docPageFilters[_docCurrentIndex] = mode;
+        HighlightActiveFilterButton(mode);
+        ReprocessCurrentDocPage();
+    }
+
+    private void OnBrightnessContrastChanged()
+    {
+        if (_suppressEnhanceEvents || _docRawPages.Count == 0) return;
+        _docPageBrightness[_docCurrentIndex] = _tbBrightness.Value;
+        _docPageContrast[_docCurrentIndex] = _tbContrast.Value;
+        _lblBrightnessVal.Text = $"☀️ উজ্জ্বলতা (Brightness): {_tbBrightness.Value}";
+        _lblContrastVal.Text = $"◐ কন্ট্রাস্ট (Contrast): {_tbContrast.Value}";
+        ReprocessCurrentDocPage();
+    }
+
+    private void ReprocessCurrentDocPage()
+    {
+        if (_docRawPages.Count == 0) return;
+        int idx = _docCurrentIndex;
+        var next = NativeEngine.ApplyDocFilterWithAdjust(_docRawPages[idx], _docPageFilters[idx], _docPageBrightness[idx], _docPageContrast[idx]);
+        _docFilteredPages[idx].Dispose();
+        _docFilteredPages[idx] = next;
+        RefreshDocEditorUi();
+    }
+
+    private void ReorderCurrentDocPage(int delta)
+    {
+        int newIdx = _docCurrentIndex + delta;
+        if (_docRawPages.Count < 2 || newIdx < 0 || newIdx >= _docRawPages.Count) return;
+
+        (_docRawPages[_docCurrentIndex], _docRawPages[newIdx]) = (_docRawPages[newIdx], _docRawPages[_docCurrentIndex]);
+        (_docFilteredPages[_docCurrentIndex], _docFilteredPages[newIdx]) = (_docFilteredPages[newIdx], _docFilteredPages[_docCurrentIndex]);
+        (_docPageFilters[_docCurrentIndex], _docPageFilters[newIdx]) = (_docPageFilters[newIdx], _docPageFilters[_docCurrentIndex]);
+        (_docPageBrightness[_docCurrentIndex], _docPageBrightness[newIdx]) = (_docPageBrightness[newIdx], _docPageBrightness[_docCurrentIndex]);
+        (_docPageContrast[_docCurrentIndex], _docPageContrast[newIdx]) = (_docPageContrast[newIdx], _docPageContrast[_docCurrentIndex]);
+
+        _docCurrentIndex = newIdx;
+        RefreshDocEditorUi();
+    }
+
+    private void DeleteCurrentDocPage()
+    {
+        if (_docRawPages.Count == 0) return;
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docFilteredPages[_docCurrentIndex].Dispose();
+        _docRawPages.RemoveAt(_docCurrentIndex);
+        _docFilteredPages.RemoveAt(_docCurrentIndex);
+        _docPageFilters.RemoveAt(_docCurrentIndex);
+        _docPageBrightness.RemoveAt(_docCurrentIndex);
+        _docPageContrast.RemoveAt(_docCurrentIndex);
+        if (_docCurrentIndex >= _docRawPages.Count) _docCurrentIndex = Math.Max(0, _docRawPages.Count - 1);
+        RefreshDocEditorUi();
+    }
+
+    private void SyncEnhanceControlsForCurrentPage()
+    {
+        if (_docRawPages.Count == 0) return;
+        _suppressEnhanceEvents = true;
+        int mode = _docPageFilters[_docCurrentIndex];
+        int br = _docPageBrightness[_docCurrentIndex];
+        int ct = _docPageContrast[_docCurrentIndex];
+        _tbBrightness.Value = Math.Clamp(br, -50, 50);
+        _tbContrast.Value = Math.Clamp(ct, -50, 50);
+        _lblBrightnessVal.Text = $"☀️ উজ্জ্বলতা (Brightness): {br}";
+        _lblContrastVal.Text = $"◐ কন্ট্রাস্ট (Contrast): {ct}";
+        HighlightActiveFilterButton(mode);
+        _suppressEnhanceEvents = false;
+    }
+
+    private void HighlightActiveFilterButton(int activeMode)
+    {
+        for (int i = 0; i < _filterButtons.Length; i++)
+        {
+            if (_filterButtons[i] == null) continue;
+            bool act = i == activeMode;
+            _filterButtons[i].BackColor = act ? _teal : Color.FromArgb(241, 245, 249);
+            _filterButtons[i].ForeColor = act ? Color.White : Color.FromArgb(15, 23, 42);
+        }
+    }
+
+    private void RefreshDocEditorUi()
+    {
+        if (_docFilteredPages.Count == 0)
+        {
+            _lblDocCount.Text = "0 পেজ";
+            _pbDocPreview.Image = null;
+            _flpPageThumbs.Controls.Clear();
+            return;
+        }
+
+        _docCurrentIndex = Math.Clamp(_docCurrentIndex, 0, _docFilteredPages.Count - 1);
+        _lblDocCount.Text = $"পেজ {_docCurrentIndex + 1} / {_docFilteredPages.Count}";
+        _pbDocPreview.Image = _docFilteredPages[_docCurrentIndex];
+        SyncEnhanceControlsForCurrentPage();
+
+        // Rebuild thumbnail strip
+        _flpPageThumbs.SuspendLayout();
+        foreach (Control c in _flpPageThumbs.Controls)
+        {
+            foreach (Control child in c.Controls)
+            {
+                if (child is PictureBox oldPb && oldPb.Image != null)
+                {
+                    oldPb.Image.Dispose();
+                    oldPb.Image = null;
+                }
+            }
+            c.Dispose();
+        }
+        _flpPageThumbs.Controls.Clear();
+
+        for (int i = 0; i < _docFilteredPages.Count; i++)
+        {
+            int idx = i;
+            var card = new Panel
+            {
+                Width = 104,
+                Height = 132,
+                BackColor = idx == _docCurrentIndex ? _teal : Color.FromArgb(241, 245, 249),
+                Padding = new Padding(3),
+                Margin = new Padding(4, 4, 4, 6),
+                Cursor = Cursors.Hand
+            };
+            var pb = new PictureBox
+            {
+                Dock = DockStyle.Fill,
+                SizeMode = PictureBoxSizeMode.Zoom,
+                Image = new Bitmap(_docFilteredPages[i], new Size(92, 104)),
+                BackColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            var lbl = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = 20,
+                Text = $"পেজ {i + 1}",
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                ForeColor = idx == _docCurrentIndex ? Color.White : Color.FromArgb(15, 23, 42)
+            };
+            EventHandler selectHandler = (s, e) => { _docCurrentIndex = idx; RefreshDocEditorUi(); };
+            card.Click += selectHandler;
+            pb.Click += selectHandler;
+            lbl.Click += selectHandler;
+            card.Controls.Add(pb);
+            card.Controls.Add(lbl);
+            _flpPageThumbs.Controls.Add(card);
+        }
+        _flpPageThumbs.ResumeLayout();
+    }
+
+    private void SaveCurrentDocToStore(bool showConfirmation)
+    {
+        if (_docRawPages.Count == 0) { MessageBox.Show("সেভ করার মতো কোনো পেজ নেই!"); return; }
+
+        string? folderId = null;
+        if (_cbDocFolder.SelectedIndex > 0 && (_cbDocFolder.SelectedIndex - 1) < _store.Index.Folders.Count)
+            folderId = _store.Index.Folders[_cbDocFolder.SelectedIndex - 1].Id;
+
+        var tags = new List<string>();
+        if (_cbDocTag.SelectedIndex > 0 && (_cbDocTag.SelectedIndex - 1) < DocumentStore.BuiltInTags.Length)
+            tags.Add(DocumentStore.BuiltInTags[_cbDocTag.SelectedIndex - 1]);
+
+        var saved = _store.SaveDocument(
+            _editingDocId,
+            _txtDocTitle.Text,
+            folderId,
+            tags,
+            _docRawPages,
+            _docPageFilters,
+            _docPageBrightness,
+            _docPageContrast);
+
+        _editingDocId = saved.Id;
+        _lblScreenTitle.Text = $"📄 {saved.Title}";
+        RefreshAllDocumentViews();
+
+        if (showConfirmation)
+            MessageBox.Show($"✅ \"{saved.Title}\" ({saved.Pages.Count} পেজ) ভল্টে সংরক্ষিত হয়েছে!", "camlab");
+    }
+
+    private void SaveCurrentDocAsPdf()
     {
         if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে ডকুমেন্ট ছবি যোগ করুন!"); return; }
-        using var stitched = NativeEngine.StitchLongImage(_docFilteredPages);
-        SaveImageFile(stitched, $"camlab_LongImage_{DateTime.Now:yyyyMMdd_HHmm}.jpg", ImageFormat.Jpeg);
-    }
-
-    // =========================================================================
-    // TAB 3: ID CARD (2-SIDE A4)
-    // =========================================================================
-    private void BuildIdCardTab(TabPage page)
-    {
-        var split = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1
-        };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
-
-        var leftCol = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2
-        };
-        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        leftCol.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-
-        // Front Card Box
-        var frontCard = CreateCard("📷 সামনের দিক (Front Side)");
-        var frontBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4) };
-        var btnFrontImp = CreateAccentButton("📁 সামনের ছবি নিন", 160);
-        btnFrontImp.Click += (s, e) => ImportIdCardSide(true);
-        var btnFrontCrop = CreateOutlineButton("✂️ অটো ক্রপ", 105);
-        btnFrontCrop.Click += (s, e) => { if (_idFrontBmp != null) { _idFrontBmp = NativeEngine.AutoCropDocument(_idFrontBmp); _pbIdFront.Image = _idFrontBmp; RefreshIdCardSheet(); } };
-        var btnFrontRot = CreateOutlineButton("↻ ৯০°", 75);
-        btnFrontRot.Click += (s, e) => { if (_idFrontBmp != null) { _idFrontBmp.RotateFlip(RotateFlipType.Rotate90FlipNone); _pbIdFront.Image = _idFrontBmp; RefreshIdCardSheet(); } };
-        frontBar.Controls.AddRange(new Control[] { btnFrontImp, btnFrontCrop, btnFrontRot });
-        _pbIdFront = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(241, 245, 249) };
-        frontCard.Controls.Add(_pbIdFront);
-        frontCard.Controls.Add(frontBar);
-
-        // Back Card Box
-        var backCard = CreateCard("📷 পেছনের দিক (Back Side)");
-        var backBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4) };
-        var btnBackImp = CreateAccentButton("📁 পেছনের ছবি নিন", 160);
-        btnBackImp.Click += (s, e) => ImportIdCardSide(false);
-        var btnBackCrop = CreateOutlineButton("✂️ অটো ক্রপ", 105);
-        btnBackCrop.Click += (s, e) => { if (_idBackBmp != null) { _idBackBmp = NativeEngine.AutoCropDocument(_idBackBmp); _pbIdBack.Image = _idBackBmp; RefreshIdCardSheet(); } };
-        var btnBackRot = CreateOutlineButton("↻ ৯০°", 75);
-        btnBackRot.Click += (s, e) => { if (_idBackBmp != null) { _idBackBmp.RotateFlip(RotateFlipType.Rotate90FlipNone); _pbIdBack.Image = _idBackBmp; RefreshIdCardSheet(); } };
-        backBar.Controls.AddRange(new Control[] { btnBackImp, btnBackCrop, btnBackRot });
-        _pbIdBack = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(241, 245, 249) };
-        backCard.Controls.Add(_pbIdBack);
-        backCard.Controls.Add(backBar);
-
-        leftCol.Controls.Add(frontCard, 0, 0);
-        leftCol.Controls.Add(backCard, 0, 1);
-
-        // Right Column: A4 Sheet Preview + Export
-        var rightCard = CreateCard("📄 A4 শিট প্রিভিউ (২-সাইড প্রিন্ট রেডি)");
-        var rightBottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(8) };
-        var btnIdPdf = CreateAccentButton("📄 A4 PDF সংরক্ষণ করুন", 190);
-        btnIdPdf.Click += (s, e) =>
-        {
-            if (_idSheetBmp == null) RefreshIdCardSheet();
-            if (_idSheetBmp == null) return;
-            using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"camlab_IDCard_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            SimplePdfWriter.SaveBitmapsAsPdf(new[] { _idSheetBmp }, sfd.FileName, 210.0, 297.0);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ আইডি কার্ড A4 PDF সংরক্ষিত হয়েছে!", "camlab");
-        };
-        var btnIdJpg = CreateOutlineButton("🖼️ JPG সংরক্ষণ", 130);
-        btnIdJpg.Click += (s, e) =>
-        {
-            if (_idSheetBmp == null) RefreshIdCardSheet();
-            SaveImageFile(_idSheetBmp, "camlab_IDCard_A4.jpg", ImageFormat.Jpeg);
-        };
-        var btnIdPrint = CreateOutlineButton("🖨️ সরাসরি প্রিন্ট", 130);
-        btnIdPrint.Click += (s, e) =>
-        {
-            if (_idSheetBmp == null) RefreshIdCardSheet();
-            PrintBitmap(_idSheetBmp);
-        };
-        _lblIdStatus = new Label { Text = "সামনের ও পেছনের ছবি যোগ করুন", AutoSize = true, Padding = new Padding(8, 10, 0, 0), ForeColor = _teal };
-        rightBottom.Controls.AddRange(new Control[] { btnIdPdf, btnIdJpg, btnIdPrint, _lblIdStatus });
-
-        _pbIdSheet = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(226, 232, 240) };
-        rightCard.Controls.Add(_pbIdSheet);
-        rightCard.Controls.Add(rightBottom);
-
-        split.Controls.Add(leftCol, 0, 0);
-        split.Controls.Add(rightCard, 1, 0);
-        page.Controls.Add(split);
-
-        RefreshIdCardSheet();
-    }
-
-    private void ImportIdCardSide(bool isFront)
-    {
-        using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-        var loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, 1800);
-        var cropped = NativeEngine.AutoCropDocument(loaded);
-        loaded.Dispose();
-        var filtered = NativeEngine.ApplyDocFilter(cropped, 1);
-        cropped.Dispose();
-
-        if (isFront)
-        {
-            _idFrontBmp?.Dispose();
-            _idFrontBmp = filtered;
-            _pbIdFront.Image = _idFrontBmp;
-        }
-        else
-        {
-            _idBackBmp?.Dispose();
-            _idBackBmp = filtered;
-            _pbIdBack.Image = _idBackBmp;
-        }
-        RefreshIdCardSheet();
-    }
-
-    private void RefreshIdCardSheet()
-    {
-        var next = NativeEngine.ComposeIdCardSheet(_idFrontBmp, _idBackBmp);
-        _idSheetBmp?.Dispose();
-        _idSheetBmp = next;
-        if (_pbIdSheet != null) _pbIdSheet.Image = _idSheetBmp;
-        int cnt = (_idFrontBmp != null ? 1 : 0) + (_idBackBmp != null ? 1 : 0);
-        if (_lblIdStatus != null) _lblIdStatus.Text = $"সেট করা হয়েছে: {cnt}/২ দিক";
-    }
-
-    // =========================================================================
-    // TAB 4: WATERMARK & SIGNATURE STUDIO
-    // =========================================================================
-    private void BuildWatermarkTab(TabPage page)
-    {
-        var split = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1
-        };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
-
-        var previewCard = CreateCard("🖼️ ওয়াটারমার্ক ও সিগনেচার লাইভ প্রিভিউ");
-        _pbWmPreview = new PictureBox
-        {
-            Dock = DockStyle.Fill,
-            SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(241, 245, 249)
-        };
-        previewCard.Controls.Add(_pbWmPreview);
-
-        var ctrlPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, AutoScroll = true, Padding = new Padding(14) };
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-
-        var btnImp = CreateAccentButton("📁 ছবি / ডকুমেন্ট ইমপোর্ট করুন", 315);
-        btnImp.Click += (s, e) =>
-        {
-            using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-            if (ofd.ShowDialog() != DialogResult.OK) return;
-            _wmRawBmp?.Dispose();
-            _wmRawBmp = NativeEngine.LoadBitmapOriented(ofd.FileName, 2000);
-            UpdateWatermarkPreview();
-        };
-        flow.Controls.Add(btnImp);
-
-        flow.Controls.Add(CreateFieldLabel("✍️ ওয়াটারমার্কের টেক্সট:"));
-        _txtWmText = new TextBox { Width = 315, Text = "CONFIDENTIAL • camlab", Font = new Font("Segoe UI", 10f) };
-        _txtWmText.TextChanged += (s, e) => UpdateWatermarkPreview();
-        flow.Controls.Add(_txtWmText);
-
-        flow.Controls.Add(CreateFieldLabel("📍 অবস্থান (Placement):"));
-        var placeRow = new FlowLayoutPanel { Width = 315, AutoSize = true };
-        var btnDiag = CreateOutlineButton("↗ তির্যক", 98);
-        btnDiag.Click += (s, e) => { _wmPlacement = 0; UpdateWatermarkPreview(); };
-        var btnCenter = CreateOutlineButton("⊕ মাঝখানে", 102);
-        btnCenter.Click += (s, e) => { _wmPlacement = 1; UpdateWatermarkPreview(); };
-        var btnCorner = CreateOutlineButton("↘ কোণে", 98);
-        btnCorner.Click += (s, e) => { _wmPlacement = 2; UpdateWatermarkPreview(); };
-        placeRow.Controls.AddRange(new Control[] { btnDiag, btnCenter, btnCorner });
-        flow.Controls.Add(placeRow);
-
-        flow.Controls.Add(CreateFieldLabel("🎨 ওয়াটারমার্কের রং:"));
-        var colRow = new FlowLayoutPanel { Width = 315, AutoSize = true };
-        void AddWmCol(string label, Color c)
-        {
-            var b = CreateOutlineButton(label, 74);
-            b.Click += (s, e) => { _wmColor = c; UpdateWatermarkPreview(); };
-            colRow.Controls.Add(b);
-        }
-        AddWmCol("🔵 নীল", Color.FromArgb(29, 78, 216));
-        AddWmCol("🔴 লাল", Color.FromArgb(220, 38, 38));
-        AddWmCol("⬛ কালো", Color.Black);
-        AddWmCol("⬜ সাদা", Color.White);
-        flow.Controls.Add(colRow);
-
-        _lblWmOpacity = CreateFieldLabel("অস্বচ্ছতা (Opacity): 45%");
-        flow.Controls.Add(_lblWmOpacity);
-        _tbWmOpacity = new TrackBar { Width = 315, Minimum = 10, Maximum = 100, Value = 45, TickFrequency = 10 };
-        _tbWmOpacity.Scroll += (s, e) => { _lblWmOpacity.Text = $"অস্বচ্ছতা (Opacity): {_tbWmOpacity.Value}%"; UpdateWatermarkPreview(); };
-        flow.Controls.Add(_tbWmOpacity);
-
-        _lblWmFontSize = CreateFieldLabel("ফন্ট সাইজ: 32 pt");
-        flow.Controls.Add(_lblWmFontSize);
-        _tbWmFontSize = new TrackBar { Width = 315, Minimum = 14, Maximum = 90, Value = 32, TickFrequency = 10 };
-        _tbWmFontSize.Scroll += (s, e) => { _lblWmFontSize.Text = $"ফন্ট সাইজ: {_tbWmFontSize.Value} pt"; UpdateWatermarkPreview(); };
-        flow.Controls.Add(_tbWmFontSize);
-
-        flow.Controls.Add(CreateFieldLabel("✒️ মাউস দিয়ে ডিজিটাল সিগনেচার আঁকুন:"));
-        _pbSignaturePad = new PictureBox
-        {
-            Width = 315,
-            Height = 110,
-            BackColor = Color.FromArgb(248, 250, 252),
-            BorderStyle = BorderStyle.FixedSingle,
-            Cursor = Cursors.Cross
-        };
-        _pbSignaturePad.Paint += (s, e) =>
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var pen = new Pen(Color.FromArgb(15, 23, 42), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            foreach (var stroke in _sigStrokes)
-            {
-                if (stroke.Count < 2) continue;
-                var pts = stroke.Select(p => new PointF(p.X * _pbSignaturePad.Width, p.Y * _pbSignaturePad.Height)).ToArray();
-                e.Graphics.DrawLines(pen, pts);
-            }
-        };
-        _pbSignaturePad.MouseDown += (s, e) =>
-        {
-            _drawingSig = true;
-            _currentStroke = new List<PointF> { new((float)e.X / _pbSignaturePad.Width, (float)e.Y / _pbSignaturePad.Height) };
-            _sigStrokes.Add(_currentStroke);
-        };
-        _pbSignaturePad.MouseMove += (s, e) =>
-        {
-            if (!_drawingSig || _currentStroke == null) return;
-            float nx = Math.Clamp((float)e.X / _pbSignaturePad.Width, 0f, 1f);
-            float ny = Math.Clamp((float)e.Y / _pbSignaturePad.Height, 0f, 1f);
-            _currentStroke.Add(new PointF(nx, ny));
-            _pbSignaturePad.Invalidate();
-        };
-        _pbSignaturePad.MouseUp += (s, e) =>
-        {
-            _drawingSig = false;
-            UpdateWatermarkPreview();
-        };
-        flow.Controls.Add(_pbSignaturePad);
-
-        var btnClearSig = CreateOutlineButton("🗑️ সিগনেচার মুছুন", 315);
-        btnClearSig.Click += (s, e) => { _sigStrokes.Clear(); _pbSignaturePad.Invalidate(); UpdateWatermarkPreview(); };
-        flow.Controls.Add(btnClearSig);
-
-        flow.Controls.Add(CreateFieldLabel("💮 অফিশিয়াল সিল ও স্মার্ট ইরেজার:"));
-        var stampRow = new FlowLayoutPanel { Width = 315, AutoSize = true };
-        void AddStampBtn(string txt, string stampKey)
-        {
-            var b = CreateOutlineButton(txt, 98);
-            b.Click += (s, e) =>
-            {
-                if (_wmRawBmp == null) { MessageBox.Show("প্রথমে ছবি ইমপোর্ট করুন!"); return; }
-                var next = NativeEngine.DrawOfficialStamp(_wmRawBmp, stampKey);
-                _wmRawBmp.Dispose();
-                _wmRawBmp = next;
-                UpdateWatermarkPreview();
-            };
-            stampRow.Controls.Add(b);
-        }
-        AddStampBtn("✅ APPROVED", "APPROVED");
-        AddStampBtn("🛡️ VERIFIED", "VERIFIED");
-        AddStampBtn("💳 PAID", "PAID");
-        flow.Controls.Add(stampRow);
-
-        var btnWmEraser = CreateOutlineButton("🧹 স্মার্ট ইরেজার (দাগ ও ছায়া পরিষ্কার)", 315);
-        btnWmEraser.Click += (s, e) =>
-        {
-            if (_wmRawBmp == null) { MessageBox.Show("প্রথমে ছবি ইমপোর্ট করুন!"); return; }
-            var cleaned = NativeEngine.SmartEraseClean(_wmRawBmp);
-            _wmRawBmp.Dispose();
-            _wmRawBmp = cleaned;
-            UpdateWatermarkPreview();
-        };
-        flow.Controls.Add(btnWmEraser);
-
-        var expRow = new FlowLayoutPanel { Width = 315, AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
-        var btnWmPdf = CreateAccentButton("📄 PDF সেভ", 102);
-        btnWmPdf.Click += (s, e) =>
-        {
-            if (_wmProcessedBmp == null) { MessageBox.Show("প্রথমে ছবি ইমপোর্ট করুন!"); return; }
-            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Watermarked_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            SimplePdfWriter.SaveBitmapsAsPdf(new[] { _wmProcessedBmp }, sfd.FileName, 210.0, 297.0);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ ওয়াটারমার্ক PDF সংরক্ষিত হয়েছে!", "camlab");
-        };
-        var btnWmJpg = CreateOutlineButton("🖼️ JPG সেভ", 102);
-        btnWmJpg.Click += (s, e) => SaveImageFile(_wmProcessedBmp, "camlab_Watermarked.jpg", ImageFormat.Jpeg);
-        var btnWmPrint = CreateOutlineButton("🖨️ প্রিন্ট", 96);
-        btnWmPrint.Click += (s, e) => PrintBitmap(_wmProcessedBmp);
-        expRow.Controls.AddRange(new Control[] { btnWmPdf, btnWmJpg, btnWmPrint });
-        flow.Controls.Add(expRow);
-
-        ctrlPanel.Controls.Add(flow);
-        split.Controls.Add(previewCard, 0, 0);
-        split.Controls.Add(ctrlPanel, 1, 0);
-        page.Controls.Add(split);
-    }
-
-    private void UpdateWatermarkPreview()
-    {
-        if (_wmRawBmp == null) return;
-        var next = NativeEngine.ApplyWatermarkAndSignature(
-            _wmRawBmp,
-            _txtWmText.Text,
-            _wmPlacement,
-            _wmColor,
-            _tbWmOpacity.Value,
-            _tbWmFontSize.Value,
-            _sigStrokes,
-            Color.FromArgb(15, 23, 42));
-        _wmProcessedBmp?.Dispose();
-        _wmProcessedBmp = next;
-        _pbWmPreview.Image = _wmProcessedBmp;
-    }
-
-    // =========================================================================
-    // TAB 5: OCR TEXT READER
-    // =========================================================================
-    private void BuildOcrTab(TabPage page)
-    {
-        var topBar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = 54,
-            BackColor = Color.White,
-            Padding = new Padding(10, 8, 10, 8)
-        };
-
-        var btnOcrImp = CreateAccentButton("📁 ছবি ইমপোর্ট করুন", 175);
-        btnOcrImp.Click += (s, e) => ImportAndRunOcr();
-
-        var btnOcrRun = CreateOutlineButton("🔍 পুনরায় OCR চালান", 155);
-        btnOcrRun.Click += (s, e) => RunOcrNow();
-
-        var btnOcrCopy = CreateAccentButton("📋 টেক্সট কপি করুন", 150);
-        btnOcrCopy.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            Clipboard.SetText(_txtOcrResult.Text);
-            MessageBox.Show("✅ টেক্সট ক্লিপবোর্ডে কপি করা হয়েছে!", "camlab");
-        };
-
-        var btnOcrTxt = CreateOutlineButton("💾 TXT সেভ", 92);
-        btnOcrTxt.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            using var sfd = new SaveFileDialog { Filter = "Text File|*.txt", FileName = $"camlab_OCR_{DateTime.Now:yyyyMMdd_HHmm}.txt" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            File.WriteAllText(sfd.FileName, _txtOcrResult.Text, Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ TXT ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
-
-        var btnOcrDoc = CreateOutlineButton("📝 Word (.doc)", 110);
-        btnOcrDoc.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            using var sfd = new SaveFileDialog { Filter = "Word Document|*.doc", FileName = $"camlab_Word_{DateTime.Now:yyyyMMdd_HHmm}.doc" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            string safeBody = System.Net.WebUtility.HtmlEncode(_txtOcrResult.Text).Replace("\n", "<br/>");
-            string html = $"<html><head><meta charset='utf-8'></head><body style='font-family:Segoe UI,Arial;padding:24pt;'><h2 style='color:#00896C;'>camlab OCR Document</h2><p>{safeBody}</p></body></html>";
-            File.WriteAllText(sfd.FileName, html, Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ Word (.doc) ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
-
-        var btnOcrCsv = CreateOutlineButton("📊 Excel (.csv)", 110);
-        btnOcrCsv.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            using var sfd = new SaveFileDialog { Filter = "CSV Spreadsheet|*.csv", FileName = $"camlab_Excel_{DateTime.Now:yyyyMMdd_HHmm}.csv" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            var sb = new StringBuilder("\uFEFFRow,Text\n");
-            int r = 1;
-            foreach (var line in _txtOcrResult.Text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
-                sb.Append(r++).Append(",\"").Append(line.Replace("\"", "\"\"")).AppendLine("\"");
-            File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ Excel (.csv) ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
-
-        var btnOcrQr = CreateOutlineButton("🏁 QR তৈরি", 92);
-        btnOcrQr.Click += (s, e) =>
-        {
-            string txt = string.IsNullOrWhiteSpace(_txtOcrResult.Text) ? _txtOcrSearch.Text : _txtOcrResult.Text;
-            var qr = NativeEngine.GenerateQrBitmap(txt, 600);
-            _ocrSourceBmp?.Dispose();
-            _ocrSourceBmp = qr;
-            _pbOcrPreview.Image = _ocrSourceBmp;
-            SaveImageFile(qr, $"camlab_QR_{DateTime.Now:yyyyMMdd_HHmm}.png", ImageFormat.Png);
-        };
-
-        _txtOcrSearch = new TextBox { Width = 140, PlaceholderText = "টেক্সটে খুঁজুন...", Font = new Font("Segoe UI", 10f), Margin = new Padding(8, 4, 4, 0) };
-        var btnFind = CreateOutlineButton("🔍 খুঁজুন", 74);
-        btnFind.Click += (s, e) =>
-        {
-            string q = _txtOcrSearch.Text.Trim();
-            if (string.IsNullOrEmpty(q) || string.IsNullOrEmpty(_txtOcrResult.Text)) return;
-            int idx = _txtOcrResult.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase);
-            if (idx >= 0)
-            {
-                _txtOcrResult.Focus();
-                _txtOcrResult.Select(idx, q.Length);
-                _txtOcrResult.ScrollToCaret();
-            }
-            else MessageBox.Show($"\"{q}\" পাওয়া যায়নি।", "camlab");
-        };
-
-        _lblOcrStatus = new Label { Text = "অফলাইন OCR, Word, Excel ও QR জেনারেটর", AutoSize = true, Padding = new Padding(8, 8, 0, 0), ForeColor = _teal };
-
-        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrCsv, btnOcrQr, _txtOcrSearch, btnFind, _lblOcrStatus });
-
-        var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
-
-        var imgCard = CreateCard("🖼️ সোর্স ডকুমেন্ট / ছবি");
-        _pbOcrPreview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(241, 245, 249) };
-        imgCard.Controls.Add(_pbOcrPreview);
-
-        var txtCard = CreateCard("📝 এক্সট্র্যাক্ট করা টেক্সট (এডিট ও কপি করা যাবে)");
-        _txtOcrResult = new TextBox
-        {
-            Dock = DockStyle.Fill,
-            Multiline = true,
-            ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Segoe UI", 11f),
-            BackColor = Color.White
-        };
-        txtCard.Controls.Add(_txtOcrResult);
-
-        split.Controls.Add(imgCard, 0, 0);
-        split.Controls.Add(txtCard, 1, 0);
-
-        page.Controls.Add(split);
-        page.Controls.Add(topBar);
-    }
-
-    private void ImportAndRunOcr()
-    {
-        using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-        _ocrSourceBmp?.Dispose();
-        _ocrSourceBmp = NativeEngine.LoadBitmapOriented(ofd.FileName, 2000);
-        _pbOcrPreview.Image = _ocrSourceBmp;
-        RunOcrNow();
-    }
-
-    private async void RunOcrNow()
-    {
-        if (_ocrSourceBmp == null) { MessageBox.Show("প্রথমে একটি ছবি ইমপোর্ট করুন!"); return; }
-        _lblOcrStatus.Text = "⏳ অফলাইন OCR চলছে...";
-        var bmpCopy = new Bitmap(_ocrSourceBmp);
-        string text = await Task.Run(() =>
-        {
-            try { return NativeEngine.ExtractTextOcrOffline(bmpCopy); }
-            finally { bmpCopy.Dispose(); }
-        });
-        _txtOcrResult.Text = text;
-        int words = string.IsNullOrWhiteSpace(text) ? 0 : text.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
-        _lblOcrStatus.Text = $"✅ OCR সম্পন্ন ({words} শব্দ)";
-    }
-
-    // =========================================================================
-    // TAB 6: PDF TOOLS & SAVED FILES VAULT
-    // =========================================================================
-    private void BuildPdfToolsTab(TabPage page)
-    {
-        var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-
-        // Left: PDF Merge & Compress Tools
-        var toolsCard = CreateCard("📑 মাল্টি-ইমেজ PDF মার্জার ও কম্প্রেসর");
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
-
-        var btnAddImgs = CreateAccentButton("📂 একাধিক ছবি নির্বাচন করুন (Add Pages)", 340);
-        btnAddImgs.Click += (s, e) =>
-        {
-            using var ofd = new OpenFileDialog { Multiselect = true, Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-            if (ofd.ShowDialog() != DialogResult.OK) return;
-            foreach (string f in ofd.FileNames)
-            {
-                var bmp = NativeEngine.LoadBitmapOriented(f, 1800);
-                _pdfToolPages.Add(bmp);
-            }
-            _lblPdfToolCount.Text = $"নির্বাচিত পেজ সংখ্যা: {_pdfToolPages.Count} টি";
-            _lblPdfToolStatus.Text = $"✅ {ofd.FileNames.Length} টি নতুন পেজ যুক্ত হয়েছে।";
-        };
-        flow.Controls.Add(btnAddImgs);
-
-        _lblPdfToolCount = new Label { Text = "নির্বাচিত পেজ সংখ্যা: 0 টি", AutoSize = true, Font = new Font("Segoe UI", 11f, FontStyle.Bold), ForeColor = _teal, Margin = new Padding(0, 12, 0, 8) };
-        flow.Controls.Add(_lblPdfToolCount);
-
-        var btnClearPages = CreateOutlineButton("🗑️ সব পেজ ক্লিয়ার করুন", 200);
-        btnClearPages.Click += (s, e) =>
-        {
-            foreach (var b in _pdfToolPages) b.Dispose();
-            _pdfToolPages.Clear();
-            _lblPdfToolCount.Text = "নির্বাচিত পেজ সংখ্যা: 0 টি";
-            _lblPdfToolStatus.Text = "সব পেজ সরানো হয়েছে।";
-        };
-        flow.Controls.Add(btnClearPages);
-
-        flow.Controls.Add(CreateFieldLabel("📑 একত্রিত হাই-কোয়ালিটি PDF তৈরি:"));
-        var btnMerge = CreateAccentButton("📑 মার্জ করে এক ফাইলে PDF সেভ করুন", 340);
-        btnMerge.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Merged_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            SimplePdfWriter.SaveBitmapsAsPdf(_pdfToolPages, sfd.FileName, 210.0, 297.0, 92L);
-            SaveCopyToVault(sfd.FileName);
-            long kb = new FileInfo(sfd.FileName).Length / 1024;
-            _lblPdfToolStatus.Text = $"✅ মার্জড PDF তৈরি হয়েছে ({kb} KB)";
-            MessageBox.Show($"✅ {_pdfToolPages.Count} পেজের PDF সেভ হয়েছে ({kb} KB)!", "camlab");
-        };
-        flow.Controls.Add(btnMerge);
-
-        _lblPdfQuality = CreateFieldLabel("🗜️ PDF কম্প্রেশন কোয়ালিটি: 65%");
-        flow.Controls.Add(_lblPdfQuality);
-        _tbPdfQuality = new TrackBar { Width = 340, Minimum = 15, Maximum = 95, Value = 65, TickFrequency = 10 };
-        _tbPdfQuality.Scroll += (s, e) => _lblPdfQuality.Text = $"🗜️ PDF কম্প্রেশন কোয়ালিটি: {_tbPdfQuality.Value}%";
-        flow.Controls.Add(_tbPdfQuality);
-
-        var btnCompress = CreateOutlineButton("🗜️ কম্প্রেস করে ছোট সাইজের PDF সেভ করুন", 340);
-        btnCompress.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Compressed_{_tbPdfQuality.Value}pct_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            SimplePdfWriter.SaveBitmapsAsPdf(_pdfToolPages, sfd.FileName, 210.0, 297.0, _tbPdfQuality.Value);
-            SaveCopyToVault(sfd.FileName);
-            long kb = new FileInfo(sfd.FileName).Length / 1024;
-            _lblPdfToolStatus.Text = $"✅ কম্প্রেসড PDF তৈরি হয়েছে ({kb} KB • {_tbPdfQuality.Value}% গুণমান)";
-            MessageBox.Show($"✅ কম্প্রেসড PDF সংরক্ষিত হয়েছে ({kb} KB)!", "camlab");
-        };
-        flow.Controls.Add(btnCompress);
-
-        var extraToolsRow = new FlowLayoutPanel { Width = 340, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
-        var btnStitchTool = CreateOutlineButton("🖼️ লং ইমেজ স্টিচ", 164);
-        btnStitchTool.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            using var longImg = NativeEngine.StitchLongImage(_pdfToolPages);
-            SaveImageFile(longImg, $"camlab_LongStitch_{DateTime.Now:yyyyMMdd_HHmm}.jpg", ImageFormat.Jpeg);
-        };
-        var btnSplitTool = CreateOutlineButton("✂️ আলাদা PDF স্প্লিট", 164);
-        btnSplitTool.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            string vault = GetVaultDir();
-            for (int i = 0; i < _pdfToolPages.Count; i++)
-            {
-                string path = Path.Combine(vault, $"camlab_Split_P{i + 1}_{DateTime.Now:HHmmss}.pdf");
-                SimplePdfWriter.SaveBitmapsAsPdf(new[] { _pdfToolPages[i] }, path, 210.0, 297.0, 90L);
-            }
-            RefreshVaultList();
-            MessageBox.Show($"✅ {_pdfToolPages.Count}টি আলাদা PDF ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
-        extraToolsRow.Controls.AddRange(new Control[] { btnStitchTool, btnSplitTool });
-        flow.Controls.Add(extraToolsRow);
-
-        var extraToolsRow2 = new FlowLayoutPanel { Width = 340, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-        var btnCollageTool = CreateOutlineButton("🧩 কোলাজ A4 (২/৪ ছবি)", 164);
-        btnCollageTool.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            using var collage = NativeEngine.ComposeCollageSheet(_pdfToolPages);
-            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Collage_A4_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            SimplePdfWriter.SaveBitmapsAsPdf(new[] { collage }, sfd.FileName, 210.0, 297.0, 92L);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ কোলাজ A4 PDF সংরক্ষিত হয়েছে!", "camlab");
-        };
-        var btnPptTool = CreateOutlineButton("📽️ PPT স্লাইড ডেক", 164);
-        btnPptTool.Click += (s, e) =>
-        {
-            if (_pdfToolPages.Count == 0) { MessageBox.Show("প্রথমে ছবি যোগ করুন!"); return; }
-            using var sfd = new SaveFileDialog { Filter = "HTML Slides|*.html", FileName = $"camlab_Slides_{DateTime.Now:yyyyMMdd_HHmm}.html" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset='utf-8'><title>camlab Slides</title></head><body style='margin:0;padding:16px;background:#0F172A;font-family:Segoe UI,sans-serif;'>");
-            for (int i = 0; i < _pdfToolPages.Count; i++)
-            {
-                using var ms = new MemoryStream();
-                _pdfToolPages[i].Save(ms, ImageFormat.Jpeg);
-                string b64 = Convert.ToBase64String(ms.ToArray());
-                sb.Append($"<section style='margin:18px auto;max-width:920px;background:#fff;border-radius:12px;padding:18px;text-align:center;'><div style='color:#00896C;font-weight:700;margin-bottom:8px;'>Slide {i + 1} / {_pdfToolPages.Count}</div><img src='data:image/jpeg;base64,{b64}' style='max-width:100%;max-height:78vh;'/></section>");
-            }
-            sb.Append("</body></html>");
-            File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ PPT স্লাইড ডেক সংরক্ষিত হয়েছে!", "camlab");
-        };
-        extraToolsRow2.Controls.AddRange(new Control[] { btnCollageTool, btnPptTool });
-        flow.Controls.Add(extraToolsRow2);
-
-        _lblPdfToolStatus = new Label { Text = "একাধিক ছবি একসাথে একটি PDF-এ মার্জ বা কম্প্রেস করুন।", AutoSize = true, ForeColor = Color.FromArgb(100, 116, 139), Margin = new Padding(0, 14, 0, 0) };
-        flow.Controls.Add(_lblPdfToolStatus);
-        toolsCard.Controls.Add(flow);
-
-        // Right: Saved Files Vault (Downloads/camlab)
-        var vaultCard = CreateCard("📁 সংরক্ষিত ফাইলসমূহ (Downloads\\camlab)");
-        var vaultBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(6) };
-        var btnOpenSel = CreateAccentButton("📂 ফাইল খুলুন", 130);
-        btnOpenSel.Click += (s, e) => OpenSelectedVaultFile();
-        var btnRefreshVault = CreateOutlineButton("🔄 রিফ্রেশ", 95);
-        btnRefreshVault.Click += (s, e) => RefreshVaultList();
-        var btnDelVault = CreateOutlineButton("🗑️ মুছুন", 90);
-        btnDelVault.Click += (s, e) => DeleteSelectedVaultFile();
-        vaultBar.Controls.AddRange(new Control[] { btnOpenSel, btnRefreshVault, btnDelVault });
-
-        _lstVaultFiles = new ListBox
-        {
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 10f),
-            IntegralHeight = false
-        };
-        _lstVaultFiles.DoubleClick += (s, e) => OpenSelectedVaultFile();
-
-        vaultCard.Controls.Add(_lstVaultFiles);
-        vaultCard.Controls.Add(vaultBar);
-
-        split.Controls.Add(toolsCard, 0, 0);
-        split.Controls.Add(vaultCard, 1, 0);
-        page.Controls.Add(split);
-    }
-
-    private void RefreshVaultList()
-    {
-        if (_lstVaultFiles == null) return;
-        _lstVaultFiles.Items.Clear();
-        _vaultFileInfos.Clear();
-        try
-        {
-            var dir = new DirectoryInfo(GetVaultDir());
-            var files = dir.GetFiles().OrderByDescending(f => f.LastWriteTime).Take(50).ToArray();
-            foreach (var f in files)
-            {
-                _vaultFileInfos.Add(f);
-                long kb = Math.Max(1, f.Length / 1024);
-                _lstVaultFiles.Items.Add($"📄 {f.Name}   ({kb} KB • {f.LastWriteTime:dd MMM hh:mm tt})");
-            }
-        }
-        catch { }
-    }
-
-    private void OpenSelectedVaultFile()
-    {
-        int idx = _lstVaultFiles.SelectedIndex;
-        if (idx < 0 || idx >= _vaultFileInfos.Count) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(_vaultFileInfos[idx].FullName) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show("ফাইল খোলা যায়নি: " + ex.Message);
-        }
-    }
-
-    private void DeleteSelectedVaultFile()
-    {
-        int idx = _lstVaultFiles.SelectedIndex;
-        if (idx < 0 || idx >= _vaultFileInfos.Count) return;
-        var f = _vaultFileInfos[idx];
-        if (MessageBox.Show($"{f.Name} মুছে ফেলতে চান?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-        {
-            try { f.Delete(); } catch { }
-            RefreshVaultList();
-        }
-    }
-
-    // =========================================================================
-    // SHARED HELPERS & HANDLERS
-    // =========================================================================
-    private void SyncDimensionControls()
-    {
-        _suppressUiSync = true;
-        _numPhotoW.Value = (decimal)Math.Clamp(_photoMmW, 12f, 250f);
-        _numPhotoH.Value = (decimal)Math.Clamp(_photoMmH, 12f, 250f);
-        _rbPhotoPortrait.Checked = !_photoLandscape;
-        _rbPhotoLandscape.Checked = _photoLandscape;
-
-        _numSheetW.Value = (decimal)Math.Clamp(_sheetMmW, 40f, 600f);
-        _numSheetH.Value = (decimal)Math.Clamp(_sheetMmH, 40f, 600f);
-        _rbSheetPortrait.Checked = !_sheetLandscape;
-        _rbSheetLandscape.Checked = _sheetLandscape;
-        _lblSheetMeta.Text = $"পেজ: {_sheetMmW:0.#}×{_sheetMmH:0.#} mm ({(_sheetLandscape ? "ল্যান্ডস্কিপ" : "সোজা")})  •  ছবি: {_photoMmW:0.#}×{_photoMmH:0.#} mm ({(_photoLandscape ? "ল্যান্ডস্কিপ" : "সোজা")})";
-        _suppressUiSync = false;
-    }
-
-    private void SetPhotoOrientation(bool landscape)
-    {
-        float minD = Math.Min(_photoMmW, _photoMmH);
-        float maxD = Math.Max(_photoMmW, _photoMmH);
-        _photoLandscape = landscape;
-        if (Math.Abs(minD - maxD) >= 0.5f)
-        {
-            _photoMmW = landscape ? maxD : minD;
-            _photoMmH = landscape ? minD : maxD;
-        }
-        SyncDimensionControls();
-        RenderPassportAll();
-    }
-
-    private void SetSheetOrientation(bool landscape)
-    {
-        float minD = Math.Min(_sheetMmW, _sheetMmH);
-        float maxD = Math.Max(_sheetMmW, _sheetMmH);
-        _sheetLandscape = landscape;
-        if (Math.Abs(minD - maxD) >= 0.5f)
-        {
-            _sheetMmW = landscape ? maxD : minD;
-            _sheetMmH = landscape ? minD : maxD;
-        }
-        SyncDimensionControls();
-        RenderSheetOnly();
-    }
-
-    private void RotatePassportPhoto()
-    {
-        if (_rawPassportBmp == null) return;
-        _rawPassportBmp.RotateFlip(RotateFlipType.Rotate90FlipNone);
-        _analysis = NativeEngine.AnalyzePortrait(_rawPassportBmp);
-        _cutoutPassportBmp?.Dispose();
-        _cutoutPassportBmp = NativeEngine.ExtractForegroundCutout(_rawPassportBmp, _analysis);
-        _panX = 0; _panY = 0;
-        RenderPassportAll();
-    }
-
-    private void ImportPassportImage()
-    {
-        using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-
-        _rawPassportBmp?.Dispose();
-        _rawPassportBmp = NativeEngine.LoadBitmapOriented(ofd.FileName, 1600);
-        _analysis = NativeEngine.AnalyzePortrait(_rawPassportBmp);
-        _cutoutPassportBmp?.Dispose();
-        _cutoutPassportBmp = NativeEngine.ExtractForegroundCutout(_rawPassportBmp, _analysis);
-        _panX = 0; _panY = 0; _userZoom = 1.0f; _tbZoom.Value = 100;
-
-        _rbFemale.Checked = _analysis.IsFemale;
-        _rbMale.Checked = !_analysis.IsFemale;
-        _lblAiStatus.Text = $"{(_analysis.FaceDetected ? "✓ হিউমান ও মুখ শনাক্ত" : "✓ ম্যানুয়াল ফ্রেম")} • {_analysis.GenderLabel}";
-        _lblAttire.Text = _analysis.AttireLabel;
-
-        RenderPassportAll();
-    }
-
-    private void RenderPassportAll()
-    {
-        if (_rawPassportBmp == null || _analysis == null) return;
-        int pxW = Math.Max(150, (int)Math.Round((_photoMmW / 25.4f) * 300f));
-        int pxH = Math.Max(150, (int)Math.Round((_photoMmH / 25.4f) * 300f));
-
-        var nextSingle = NativeEngine.RenderPassportPhoto(
-            _rawPassportBmp, _analysis, pxW, pxH, _userZoom, _panX, _panY, _cbSuit.SelectedIndex, _bgColor, _replaceBg, _cutoutPassportBmp);
-        _singlePassportBmp?.Dispose();
-        _singlePassportBmp = nextSingle;
-        _pbSingle.Image = _singlePassportBmp;
-
-        RenderSheetOnly();
-    }
-
-    private void RenderSheetOnly()
-    {
-        if (_singlePassportBmp == null) return;
-        int perRow = int.TryParse(_cbPerRow.SelectedItem?.ToString(), out int p) ? p : 5;
-        int rows = _cbRows.SelectedIndex == 5 ? 0 : (_cbRows.SelectedIndex + 1);
-
-        var nextSheet = NativeEngine.ComposePrintSheet(
-            _singlePassportBmp, _photoMmW, _photoMmH, _sheetMmW, _sheetMmH, perRow, rows, _chkCutLines.Checked, _chkBorder.Checked, _chkTileLandscape.Checked);
-        _a4SheetBmp?.Dispose();
-        _a4SheetBmp = nextSheet;
-        _pbSheet.Image = _a4SheetBmp;
-    }
-
-    private void SavePassportPdf()
-    {
-        if (_a4SheetBmp == null) { MessageBox.Show("প্রথমে একটি ছবি ইমপোর্ট করুন!"); return; }
-        using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"camlab_Passport_{Math.Round(_sheetMmW)}x{Math.Round(_sheetMmH)}mm.pdf" };
+        string safeName = SanitizeFileName(_txtDocTitle.Text);
+        using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"{safeName}.pdf" };
         if (sfd.ShowDialog() != DialogResult.OK) return;
 
-        SimplePdfWriter.SaveBitmapsAsPdf(new[] { _a4SheetBmp }, sfd.FileName, _sheetMmW, _sheetMmH);
+        var (pw, ph) = GetConfiguredPdfPageMm();
+        SimplePdfWriter.SaveBitmapsAsPdf(_docFilteredPages, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
         SaveCopyToVault(sfd.FileName);
-        MessageBox.Show("✅ PDF সফলভাবে সংরক্ষিত হয়েছে!", "camlab");
+        MessageBox.Show("✅ PDF সফলভাবে এক্সপোর্ট হয়েছে!", "camlab");
+    }
+
+    private void ExportDocRecordAsPdf(DocRecord doc)
+    {
+        var raws = _store.LoadDocumentRawPages(doc);
+        if (raws.Count == 0) { MessageBox.Show("এই ডকুমেন্টে কোনো পেজ পাওয়া যায়নি।"); return; }
+
+        var processed = new List<Bitmap>();
+        try
+        {
+            for (int i = 0; i < raws.Count; i++)
+            {
+                var meta = i < doc.Pages.Count ? doc.Pages[i] : new DocPageRecord();
+                processed.Add(NativeEngine.ApplyDocFilterWithAdjust(raws[i], meta.FilterMode, meta.Brightness, meta.Contrast));
+                raws[i].Dispose();
+            }
+
+            using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"{SanitizeFileName(doc.Title)}.pdf" };
+            if (sfd.ShowDialog() != DialogResult.OK) return;
+            var (pw, ph) = GetConfiguredPdfPageMm();
+            SimplePdfWriter.SaveBitmapsAsPdf(processed, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
+            SaveCopyToVault(sfd.FileName);
+            MessageBox.Show("✅ PDF সফলভাবে এক্সপোর্ট হয়েছে!", "camlab");
+        }
+        finally
+        {
+            foreach (var b in processed) b.Dispose();
+        }
+    }
+
+    private void ImportExternalPdfToVault()
+    {
+        using var ofd = new OpenFileDialog { Title = "PDF ফাইল ইমপোর্ট করুন", Filter = "PDF Files|*.pdf" };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
+        SaveCopyToVault(ofd.FileName);
+        MessageBox.Show($"✅ \"{Path.GetFileName(ofd.FileName)}\" camlab এক্সপোর্ট ভল্টে সংরক্ষিত হয়েছে!\nPDF টুলস ভিউ থেকে ফাইলটি খুলতে পারবেন।", "camlab");
+        NavigateTo("studio_pdftools", "📑 PDF টুলস ও ফাইলসমূহ", showBack: true);
+    }
+
+    // =========================================================================
+    // VIEW 4: TOOLS GROUPED TILE GRID (§8)
+    // =========================================================================
+    private void BuildToolsView(Panel host)
+    {
+        host.Padding = new Padding(18, 12, 18, 16);
+        var scroll = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true
+        };
+
+        void AddGroup(string title, (string Emoji, string Label, Action Click)[] tiles)
+        {
+            var grpLbl = new Label
+            {
+                Text = title,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                ForeColor = _teal,
+                AutoSize = true,
+                Margin = new Padding(2, 12, 0, 6)
+            };
+            scroll.Controls.Add(grpLbl);
+
+            var row = new FlowLayoutPanel
+            {
+                Width = 980,
+                AutoSize = true,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true
+            };
+            foreach (var t in tiles)
+            {
+                var btn = new Button
+                {
+                    Text = $"{t.Emoji}\n{t.Label}",
+                    Width = 148,
+                    Height = 84,
+                    BackColor = Color.White,
+                    ForeColor = Color.FromArgb(15, 23, 42),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                    Cursor = Cursors.Hand,
+                    Margin = new Padding(0, 0, 10, 10)
+                };
+                btn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+                btn.FlatAppearance.BorderSize = 1;
+                btn.Click += (s, e) => t.Click();
+                row.Controls.Add(btn);
+            }
+            scroll.Controls.Add(row);
+        }
+
+        AddGroup("📷 স্ক্যান", new (string, string, Action)[]
+        {
+            ("📷", "স্মার্ট স্ক্যান", () => StartSmartScanFlow()),
+            ("💳", "আইডি কার্ড (২-সাইড)", () => NavigateTo("studio_idcard", "💳 আইডি কার্ড (২-সাইড A4)", showBack: true)),
+            ("🪪", "আইডি / পাসপোর্ট ফটো", () => NavigateTo("studio_passport", "🪪 পাসপোর্ট ও আইডি ফটো স্টুডিও", showBack: true)),
+            ("📖", "বই স্ক্যান (স্প্লিট)", () => StartSmartScanFlow()),
+            ("🧑‍🏫", "হোয়াইটবোর্ড", () => ImportImagesToNewDoc(openCropFirst: true)),
+            ("🏁", "QR কোড তৈরি", () => NavigateTo("studio_ocr", "🔤 OCR ও QR স্টুডিও", showBack: true))
+        });
+
+        AddGroup("📂 ইমপোর্ট", new (string, string, Action)[]
+        {
+            ("🖼️", "ছবি ইমপোর্ট", () => ImportImagesToNewDoc(openCropFirst: false)),
+            ("📄", "PDF ইমপোর্ট", () => ImportExternalPdfToVault())
+        });
+
+        AddGroup("🔄 কনভার্ট", new (string, string, Action)[]
+        {
+            ("📝", "ডকুমেন্ট → Word", () => NavigateTo("studio_ocr", "🔤 OCR → Word (.doc)", showBack: true)),
+            ("📊", "ছবি → Excel (.csv)", () => NavigateTo("studio_ocr", "🔤 OCR → Excel (.csv)", showBack: true)),
+            ("📽️", "PPT স্লাইড ডেক", () => NavigateTo("studio_pdftools", "📑 PDF টুলস ও PPT স্লাইড", showBack: true)),
+            ("🖼️", "লং ইমেজ স্টিচ", () => NavigateTo("studio_pdftools", "📑 লং ইমেজ স্টিচ", showBack: true))
+        });
+
+        AddGroup("📑 PDF এডিট ও সুরক্ষা", new (string, string, Action)[]
+        {
+            ("📑", "PDF মার্জ ও স্প্লিট", () => NavigateTo("studio_pdftools", "📑 PDF মার্জ ও স্প্লিট", showBack: true)),
+            ("🗜️", "PDF কম্প্রেস", () => NavigateTo("studio_pdftools", "📑 PDF কম্প্রেসর", showBack: true)),
+            ("✍️", "সিগনেচার ও সিল", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, সিগনেচার ও সিল", showBack: true)),
+            ("💧", "ওয়াটারমার্ক", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক স্টুডিও", showBack: true))
+        });
+
+        AddGroup("🧰 অন্যান্য", new (string, string, Action)[]
+        {
+            ("🔤", "টেক্সট বের (OCR)", () => NavigateTo("studio_ocr", "🔤 অফলাইন OCR টেক্সট রিডার", showBack: true)),
+            ("🧩", "কোলাজ A4", () => NavigateTo("studio_pdftools", "📑 কোলাজ A4 স্টুডিও", showBack: true)),
+            ("🗑️", "ট্র্যাশ খুলুন", () =>
+            {
+                _activeFileFilterKind = "trash";
+                _activeFileFilterKey = "";
+                RefreshFilesNav();
+                RefreshFilesList();
+                NavigateTo("files", "🗑️ ট্র্যাশ", showBack: false);
+            })
+        });
+
+        host.Controls.Add(scroll);
+    }
+
+    // =========================================================================
+    // VIEW 5: ME & SETTINGS (§9)
+    // =========================================================================
+    private void BuildMeView(Panel host)
+    {
+        host.Padding = new Padding(20, 14, 20, 16);
+        var scroll = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true
+        };
+
+        // Profile Card
+        var profileBox = CreateSectionPanel("👤 প্রোফাইল", 760, 108);
+        var profRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8, 6, 8, 6) };
+        profRow.Controls.Add(new Label { Text = "ব্যবহারকারীর নাম:", AutoSize = true, Padding = new Padding(0, 8, 8, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        _txtProfileName = new TextBox { Width = 280, Font = new Font("Segoe UI", 10.5f), Text = _store.Settings.UserName };
+        var btnSaveName = CreateAccentButton("💾 সংরক্ষণ", 110);
+        btnSaveName.Click += (s, e) =>
+        {
+            _store.Settings.UserName = string.IsNullOrWhiteSpace(_txtProfileName.Text) ? "camlab ব্যবহারকারী" : _txtProfileName.Text.Trim();
+            _store.SaveSettings();
+            MessageBox.Show("✅ প্রোফাইল নাম সংরক্ষিত হয়েছে!", "camlab");
+        };
+        profRow.Controls.AddRange(new Control[] { _txtProfileName, btnSaveName });
+        profileBox.Controls.Add(profRow);
+        scroll.Controls.Add(profileBox);
+
+        // Storage Meter Card
+        var storageBox = CreateSectionPanel("💾 লোকাল স্টোরেজ (অফলাইন ভল্ট)", 760, 126);
+        var storFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 4, 8, 4) };
+        _lblStorageInfo = new Label { AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = _teal, Text = "হিসাব করা হচ্ছে..." };
+        _pbStorage = new ProgressBar { Width = 710, Height = 16, Minimum = 0, Maximum = 100, Value = 5, Margin = new Padding(0, 6, 0, 6) };
+        var btnOpenVaultLoc = CreateOutlineButton("📂 ভল্ট ফোল্ডার খুলুন (Downloads\\camlab\\vault)", 320);
+        btnOpenVaultLoc.Click += (s, e) => { try { Process.Start("explorer.exe", _store.RootDir); } catch { } };
+        storFlow.Controls.AddRange(new Control[] { _lblStorageInfo, _pbStorage, btnOpenVaultLoc });
+        storageBox.Controls.Add(storFlow);
+        scroll.Controls.Add(storageBox);
+
+        // Settings Card
+        var setBox = CreateSectionPanel("⚙️ অ্যাপ সেটিংস", 760, 270);
+        var setFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 4, 8, 4) };
+
+        var r1 = new FlowLayoutPanel { Width = 720, AutoSize = true };
+        r1.Controls.Add(new Label { Text = "ডিফল্ট স্ক্যান ফিল্টার:", Width = 170, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        _cbSetFilter = new ComboBox { Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
+        foreach (var fn in FilterNames) _cbSetFilter.Items.Add(fn);
+        _cbSetFilter.SelectedIndex = Math.Clamp(_store.Settings.DefaultFilter, 0, FilterNames.Length - 1);
+        _cbSetFilter.SelectedIndexChanged += (s, e) => { _store.Settings.DefaultFilter = _cbSetFilter.SelectedIndex; _store.SaveSettings(); };
+        r1.Controls.Add(_cbSetFilter);
+        setFlow.Controls.Add(r1);
+
+        var r2 = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        r2.Controls.Add(new Label { Text = "ডিফল্ট PDF পেজ সাইজ:", Width = 170, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        _cbSetPdfSize = new ComboBox { Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cbSetPdfSize.Items.AddRange(new object[] { "A4", "Letter", "Auto" });
+        int szIdx = _cbSetPdfSize.Items.IndexOf(_store.Settings.PdfPageSize);
+        _cbSetPdfSize.SelectedIndex = szIdx >= 0 ? szIdx : 0;
+        _cbSetPdfSize.SelectedIndexChanged += (s, e) => { _store.Settings.PdfPageSize = _cbSetPdfSize.SelectedItem?.ToString() ?? "A4"; _store.SaveSettings(); };
+        r2.Controls.Add(_cbSetPdfSize);
+        setFlow.Controls.Add(r2);
+
+        var r3 = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        _lblSetPdfQuality = new Label { Text = $"PDF কোয়ালিটি: {_store.Settings.PdfQuality}%", Width = 170, Padding = new Padding(0, 8, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        _tbSetPdfQuality = new TrackBar { Width = 240, Minimum = 30, Maximum = 100, Value = Math.Clamp(_store.Settings.PdfQuality, 30, 100), TickFrequency = 10 };
+        _tbSetPdfQuality.Scroll += (s, e) =>
+        {
+            _store.Settings.PdfQuality = _tbSetPdfQuality.Value;
+            _lblSetPdfQuality.Text = $"PDF কোয়ালিটি: {_tbSetPdfQuality.Value}%";
+            _store.SaveSettings();
+        };
+        r3.Controls.AddRange(new Control[] { _lblSetPdfQuality, _tbSetPdfQuality });
+        setFlow.Controls.Add(r3);
+
+        _chkSetAutoCrop = new CheckBox { Text = "✂️ ইমপোর্টের সময় অটো-ক্রপ চালু রাখুন", Checked = _store.Settings.AutoCrop, AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 6, 0, 4) };
+        _chkSetAutoCrop.CheckedChanged += (s, e) => { _store.Settings.AutoCrop = _chkSetAutoCrop.Checked; _store.SaveSettings(); };
+        setFlow.Controls.Add(_chkSetAutoCrop);
+
+        _chkSetDarkMode = new CheckBox { Text = "🌙 ডার্ক মোড (Dark Mode)", Checked = _store.Settings.DarkMode, AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(0, 4, 0, 4) };
+        _chkSetDarkMode.CheckedChanged += (s, e) =>
+        {
+            _store.Settings.DarkMode = _chkSetDarkMode.Checked;
+            _store.SaveSettings();
+            ApplyThemePalette(_store.Settings.DarkMode);
+            ApplyThemeToControls();
+        };
+        setFlow.Controls.Add(_chkSetDarkMode);
+
+        setBox.Controls.Add(setFlow);
+        scroll.Controls.Add(setBox);
+
+        // Backup & Restore Card
+        var backupBox = CreateSectionPanel("📦 ব্যাকআপ ও রিস্টোর (.camlab.json)", 760, 102);
+        var bkRow = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8, 10, 8, 6) };
+        var btnExportBk = CreateAccentButton("📤 ব্যাকআপ এক্সপোর্ট (.camlab.json)", 240);
+        btnExportBk.Click += (s, e) =>
+        {
+            using var sfd = new SaveFileDialog { Filter = "camlab Backup|*.camlab.json", FileName = $"camlab_backup_{DateTime.Now:yyyyMMdd}.camlab.json" };
+            if (sfd.ShowDialog() != DialogResult.OK) return;
+            try
+            {
+                _store.ExportBackup(sfd.FileName);
+                MessageBox.Show("✅ সম্পূর্ণ ব্যাকআপ সফলভাবে এক্সপোর্ট হয়েছে!", "camlab");
+            }
+            catch (Exception ex) { MessageBox.Show("ব্যাকআপ ব্যর্থ: " + ex.Message); }
+        };
+        var btnRestoreBk = CreateOutlineButton("📥 ব্যাকআপ রিস্টোর করুন", 200);
+        btnRestoreBk.Click += (s, e) =>
+        {
+            using var ofd = new OpenFileDialog { Filter = "camlab Backup|*.camlab.json|JSON|*.json" };
+            if (ofd.ShowDialog() != DialogResult.OK) return;
+            try
+            {
+                int count = _store.RestoreBackup(ofd.FileName);
+                RefreshAllDocumentViews();
+                RefreshMeView();
+                MessageBox.Show($"✅ ব্যাকআপ রিস্টোর সম্পন্ন ({count}টি নতুন ডকুমেন্ট যুক্ত হয়েছে)!", "camlab");
+            }
+            catch (Exception ex) { MessageBox.Show("রিস্টোর ব্যর্থ: " + ex.Message); }
+        };
+        bkRow.Controls.AddRange(new Control[] { btnExportBk, btnRestoreBk });
+        backupBox.Controls.Add(bkRow);
+        scroll.Controls.Add(backupBox);
+
+        // About Card
+        var aboutBox = CreateSectionPanel("ℹ️ অ্যাপ সম্পর্কে", 760, 92);
+        aboutBox.Controls.Add(new Label
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(10, 6, 10, 6),
+            Text = "camlab Desktop Studio v6.84 (.NET 8 Native Windows)\n১০০% অফলাইন ডকুমেন্ট স্ক্যানার, ৮-হ্যান্ডেল পার্সপেক্টিভ ক্রপ, OCR, PDF টুলস, আইডি কার্ড ও পাসপোর্ট প্রিন্ট স্টুডিও।",
+            ForeColor = Color.FromArgb(71, 85, 105),
+            Font = new Font("Segoe UI", 9.5f)
+        });
+        scroll.Controls.Add(aboutBox);
+
+        host.Controls.Add(scroll);
+    }
+
+    private void RefreshMeView()
+    {
+        if (_lblStorageInfo == null) return;
+        var stats = _store.GetStorageStats();
+        _lblStorageInfo.Text = $"সক্রিয় ডকুমেন্ট: {stats.ActiveDocs}টি  •  ট্র্যাশে: {stats.TrashedDocs}টি  •  ব্যবহৃত জায়গা: {stats.TotalMb:0.00} MB";
+        _pbStorage.Value = Math.Clamp((int)Math.Round(stats.TotalMb / 5.0), 2, 100);
+        _txtProfileName.Text = _store.Settings.UserName;
+    }
+
+    // =========================================================================
+    // SHARED HELPERS & DIALOGS
+    // =========================================================================
+    private (double WidthMm, double HeightMm) GetConfiguredPdfPageMm()
+    {
+        return _store.Settings.PdfPageSize switch
+        {
+            "Letter" => (215.9, 279.4),
+            _ => (210.0, 297.0)
+        };
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return $"camlab_{DateTime.Now:yyyyMMdd_HHmm}";
+        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name.Trim();
+    }
+
+    private void PromptMoveDocToFolder(DocRecord doc)
+    {
+        string? folderId = PromptPickFolderId();
+        if (folderId == "__CANCEL__") return;
+        _store.MoveDocumentToFolder(doc.Id, folderId);
+        RefreshAllDocumentViews();
+    }
+
+    private string? PromptPickFolderId()
+    {
+        using var dlg = new Form
+        {
+            Text = "ফোল্ডার নির্বাচন করুন",
+            Size = new Size(360, 260),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+        var lb = new ListBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10f) };
+        lb.Items.Add("📄 মূল ফোল্ডার (কোনো ফোল্ডার নয়)");
+        foreach (var f in _store.Index.Folders) lb.Items.Add("📁 " + f.Name);
+        lb.SelectedIndex = 0;
+
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+        var ok = CreateAccentButton("✓ সরান", 90);
+        ok.DialogResult = DialogResult.OK;
+        var cancel = CreateOutlineButton("বাতিল", 80);
+        cancel.DialogResult = DialogResult.Cancel;
+        bottom.Controls.AddRange(new Control[] { ok, cancel });
+
+        dlg.Controls.Add(lb);
+        dlg.Controls.Add(bottom);
+        dlg.AcceptButton = ok;
+
+        if (dlg.ShowDialog(this) != DialogResult.OK) return "__CANCEL__";
+        if (lb.SelectedIndex <= 0) return null;
+        return _store.Index.Folders[lb.SelectedIndex - 1].Id;
+    }
+
+    private string? PromptInputDialog(string title, string prompt, string defaultValue)
+    {
+        using var dlg = new Form
+        {
+            Text = title,
+            Size = new Size(390, 175),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            Padding = new Padding(12)
+        };
+        var lbl = new Label { Dock = DockStyle.Top, Height = 26, Text = prompt, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        var txt = new TextBox { Dock = DockStyle.Top, Text = defaultValue, Font = new Font("Segoe UI", 10.5f) };
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
+        var ok = CreateAccentButton("ঠিক আছে", 96);
+        ok.DialogResult = DialogResult.OK;
+        var cancel = CreateOutlineButton("বাতিল", 80);
+        cancel.DialogResult = DialogResult.Cancel;
+        bottom.Controls.AddRange(new Control[] { ok, cancel });
+
+        dlg.Controls.Add(txt);
+        dlg.Controls.Add(lbl);
+        dlg.Controls.Add(bottom);
+        dlg.AcceptButton = ok;
+
+        return dlg.ShowDialog(this) == DialogResult.OK ? txt.Text : null;
     }
 
     private void SaveImageFile(Bitmap? bmp, string defaultName, ImageFormat fmt)
@@ -1453,82 +1977,6 @@ public sealed class MainForm : Form
         bmp.Save(sfd.FileName, fmt);
         SaveCopyToVault(sfd.FileName);
         MessageBox.Show("✅ ছবি সংরক্ষিত হয়েছে!", "camlab");
-    }
-
-    private void ImportDocPages()
-    {
-        using var ofd = new OpenFileDialog { Multiselect = true, Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-
-        foreach (string f in ofd.FileNames)
-        {
-            var raw = NativeEngine.LoadBitmapOriented(f, 1800);
-            _docRawPages.Add(raw);
-            _docFilteredPages.Add(NativeEngine.ApplyDocFilter(raw, _docFilterMode));
-            _docCurrentIndex = _docFilteredPages.Count - 1;
-        }
-        RefreshDocPreview();
-    }
-
-    private void AutoCropCurrentDoc()
-    {
-        if (_docRawPages.Count == 0) return;
-        var cropped = NativeEngine.AutoCropDocument(_docRawPages[_docCurrentIndex]);
-        _docRawPages[_docCurrentIndex].Dispose();
-        _docRawPages[_docCurrentIndex] = cropped;
-        SetDocFilter(_docFilterMode);
-    }
-
-    private void SetDocFilter(int mode)
-    {
-        _docFilterMode = mode;
-        if (_docRawPages.Count == 0) return;
-        _docFilteredPages[_docCurrentIndex]?.Dispose();
-        _docFilteredPages[_docCurrentIndex] = NativeEngine.ApplyDocFilter(_docRawPages[_docCurrentIndex], mode);
-        RefreshDocPreview();
-    }
-
-    private void RotateCurrentDoc()
-    {
-        if (_docRawPages.Count == 0) return;
-        _docRawPages[_docCurrentIndex].RotateFlip(RotateFlipType.Rotate90FlipNone);
-        SetDocFilter(_docFilterMode);
-    }
-
-    private void DeleteCurrentDocPage()
-    {
-        if (_docRawPages.Count == 0) return;
-        _docRawPages[_docCurrentIndex].Dispose();
-        _docFilteredPages[_docCurrentIndex].Dispose();
-        _docRawPages.RemoveAt(_docCurrentIndex);
-        _docFilteredPages.RemoveAt(_docCurrentIndex);
-        if (_docCurrentIndex >= _docFilteredPages.Count) _docCurrentIndex = Math.Max(0, _docFilteredPages.Count - 1);
-        RefreshDocPreview();
-    }
-
-    private void RefreshDocPreview()
-    {
-        if (_docFilteredPages.Count == 0)
-        {
-            _lblDocCount.Text = "0 পেজ";
-            _pbDocPreview.Image = null;
-        }
-        else
-        {
-            _docCurrentIndex = Math.Clamp(_docCurrentIndex, 0, _docFilteredPages.Count - 1);
-            _lblDocCount.Text = $"পেজ {_docCurrentIndex + 1}/{_docFilteredPages.Count}";
-            _pbDocPreview.Image = _docFilteredPages[_docCurrentIndex];
-        }
-    }
-
-    private void SaveDocsPdf()
-    {
-        if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে ডকুমেন্ট ছবি যোগ করুন!"); return; }
-        using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"camlab_Doc_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-        SimplePdfWriter.SaveBitmapsAsPdf(_docFilteredPages, sfd.FileName, 210.0, 297.0);
-        SaveCopyToVault(sfd.FileName);
-        MessageBox.Show("✅ মাল্টি-পেজ A4 PDF সেভ সম্পন্ন হয়েছে!", "camlab");
     }
 
     private void PrintBitmap(Bitmap? bmp)
@@ -1549,12 +1997,24 @@ public sealed class MainForm : Form
         if (dlg.ShowDialog() == DialogResult.OK) pd.Print();
     }
 
+    private GroupBox CreateSectionPanel(string title, int width, int height) => new()
+    {
+        Text = title,
+        Width = width,
+        Height = height,
+        BackColor = Color.White,
+        ForeColor = Color.FromArgb(15, 23, 42),
+        Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+        Padding = new Padding(10),
+        Margin = new Padding(0, 0, 0, 12)
+    };
+
     private GroupBox CreateCard(string title) => new()
     {
         Text = title,
         Dock = DockStyle.Fill,
         BackColor = Color.White,
-        ForeColor = _textDark,
+        ForeColor = Color.FromArgb(15, 23, 42),
         Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
         Padding = new Padding(10)
     };
@@ -1568,27 +2028,55 @@ public sealed class MainForm : Form
         Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
     };
 
-    private Button CreateAccentButton(string text, int width) => new()
+    private Button CreateAccentButton(string text, int width)
     {
-        Text = text,
-        Width = width,
-        Height = 36,
-        BackColor = _teal,
-        ForeColor = Color.White,
-        FlatStyle = FlatStyle.Flat,
-        Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-        Cursor = Cursors.Hand
-    };
+        var btn = new Button
+        {
+            Text = text,
+            Width = width,
+            Height = 36,
+            BackColor = _teal,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        btn.FlatAppearance.BorderSize = 0;
+        return btn;
+    }
 
-    private Button CreateOutlineButton(string text, int width) => new()
+    private Button CreateDangerButton(string text, int width)
     {
-        Text = text,
-        Width = width,
-        Height = 34,
-        BackColor = Color.FromArgb(241, 245, 249),
-        ForeColor = _textDark,
-        FlatStyle = FlatStyle.Flat,
-        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-        Cursor = Cursors.Hand
-    };
+        var btn = new Button
+        {
+            Text = text,
+            Width = width,
+            Height = 36,
+            BackColor = _danger,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        btn.FlatAppearance.BorderSize = 0;
+        return btn;
+    }
+
+    private Button CreateOutlineButton(string text, int width)
+    {
+        var btn = new Button
+        {
+            Text = text,
+            Width = width,
+            Height = 34,
+            BackColor = Color.FromArgb(241, 245, 249),
+            ForeColor = Color.FromArgb(15, 23, 42),
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        btn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+        btn.FlatAppearance.BorderSize = 1;
+        return btn;
+    }
 }

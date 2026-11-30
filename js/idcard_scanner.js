@@ -25,7 +25,7 @@ class IDCardScanner {
                 widthMm: 85.6,
                 heightMm: 53.98,
                 needsBack: true,
-                icon: 'assets/ic_idcard_idcard_en_60px.webp'
+                icon: '🪪'
             },
             driver_license: {
                 id: 'driver_license',
@@ -34,7 +34,7 @@ class IDCardScanner {
                 widthMm: 85.6,
                 heightMm: 53.98,
                 needsBack: true,
-                icon: 'assets/ic_idcard_drive_license_60px.webp'
+                icon: '🚗'
             },
             passport: {
                 id: 'passport',
@@ -43,7 +43,7 @@ class IDCardScanner {
                 widthMm: 125,
                 heightMm: 88,
                 needsBack: false,
-                icon: 'assets/ic_idcard_passport_60px.webp'
+                icon: '🛂'
             }
         };
 
