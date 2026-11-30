@@ -82,6 +82,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     private long lastAnalysisMs = 0L;
     private PointF[] prevQuad = null;
     private int steadyCount = 0;
+    private int missedFrames = 0;
     private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
 
     private ActivityResultLauncher<String> permLauncher;
@@ -415,6 +416,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                         if (rot != 0) bmp = NativeImageUtils.rotateBitmap(bmp, rot);
                         PointF[] quad = NativeImageUtils.detectDocumentQuadLive(bmp);
                         if (quad != null) {
+                            missedFrames = 0;
                             boolean steady = isQuadSteady(prevQuad, quad);
                             if (prevQuad != null) {
                                 for (int i = 0; i < 4; i++) {
@@ -424,7 +426,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                             }
                             prevQuad = quad;
                             steadyCount = steady ? (steadyCount + 1) : 1;
-                            boolean locked = steadyCount >= 3;
+                            boolean locked = steadyCount >= 2;
                             liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
                             runOnUiThread(() -> {
                                 if (!isCapturing) {
@@ -432,9 +434,12 @@ public class InAppCameraActivity extends AppCompatActivity {
                                 }
                             });
                         } else {
-                            prevQuad = null;
-                            steadyCount = 0;
-                            liveQuadOverlay.setDetectedQuad(null, false);
+                            missedFrames++;
+                            if (missedFrames >= 4) {
+                                prevQuad = null;
+                                steadyCount = 0;
+                                liveQuadOverlay.setDetectedQuad(null, false);
+                            }
                         }
                     } catch (Exception ignored) {
                     } finally {

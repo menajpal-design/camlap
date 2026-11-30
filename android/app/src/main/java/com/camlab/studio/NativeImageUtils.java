@@ -813,49 +813,72 @@ public final class NativeImageUtils {
             Mat gray = new Mat();
             Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY);
 
-            // Erase interior printed text/lines so paper is a solid region
-            Mat closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(9, 9));
+            // Erase interior printed text/lines so paper is a solid uniform region
+            Mat closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(11, 11));
+            Mat closedRgb = new Mat();
+            Imgproc.morphologyEx(rgb, closedRgb, Imgproc.MORPH_CLOSE, closeKernel);
+            Imgproc.GaussianBlur(closedRgb, closedRgb, new Size(5, 5), 0);
+
             Mat closedGray = new Mat();
-            Imgproc.morphologyEx(gray, closedGray, Imgproc.MORPH_CLOSE, closeKernel);
-            Imgproc.GaussianBlur(closedGray, closedGray, new Size(5, 5), 0);
+            Imgproc.cvtColor(closedRgb, closedGray, Imgproc.COLOR_RGB2GRAY);
 
-            // Stage 1: Multi-channel edges (Gray + HSV Saturation) so white A4 on light wood/beige table has strong edges
-            Mat hsv = new Mat();
-            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV);
-            List<Mat> hsvCh = new ArrayList<>();
-            Core.split(hsv, hsvCh);
-            Mat satClosed = new Mat();
-            Imgproc.morphologyEx(hsvCh.get(1), satClosed, Imgproc.MORPH_CLOSE, closeKernel);
-            Imgproc.GaussianBlur(satClosed, satClosed, new Size(5, 5), 0);
-
-            Mat edgesGray = new Mat();
-            Imgproc.Canny(closedGray, edgesGray, 25, 95);
-            Mat edgesSat = new Mat();
-            Imgproc.Canny(satClosed, edgesSat, 25, 95);
-            Mat edges = new Mat();
-            Core.bitwise_or(edgesGray, edgesSat, edges);
-
-            Mat bridgeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(7, 7));
-            Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, bridgeKernel);
-            Mat dilKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5));
-            Imgproc.dilate(edges, edges, dilKernel);
-
-            List<MatOfPoint> edgeContours = new ArrayList<>();
-            Imgproc.findContours(edges, edgeContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-            PointF[] out = extractQuadFromContours(edgeContours, sw, sh);
-
-            // Stage 2: Adaptive Threshold border detector (handles strong uneven lighting/shadows)
-            if (out == null) {
-                Mat adap = new Mat();
-                Imgproc.adaptiveThreshold(closedGray, adap, 255, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 15, 4);
-                Imgproc.morphologyEx(adap, adap, Imgproc.MORPH_CLOSE, bridgeKernel);
-                List<MatOfPoint> adapContours = new ArrayList<>();
-                Imgproc.findContours(adap, adapContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                out = extractQuadFromContours(adapContours, sw, sh);
-                adap.release();
+            // Stage 0 (Primary — Center-Seeded Paper FloodFill on text-erased RGB):
+            // Fills the connected A4 sheet from center (sw/2, sh/2) and stops cleanly at all 4 paper edges!
+            PointF[] out = null;
+            for (int tol : new int[]{18, 28, 40}) {
+                Mat ffMask = Mat.zeros(sh + 2, sw + 2, CvType.CV_8UC1);
+                Mat ffWork = closedRgb.clone();
+                org.opencv.core.Rect compRect = new org.opencv.core.Rect();
+                int flags = 4 | (255 << 8) | Imgproc.FLOODFILL_MASK_ONLY | Imgproc.FLOODFILL_FIXED_RANGE;
+                Imgproc.floodFill(
+                        ffWork,
+                        ffMask,
+                        new Point(sw / 2.0, sh / 2.0),
+                        new org.opencv.core.Scalar(255, 255, 255),
+                        compRect,
+                        new org.opencv.core.Scalar(tol, tol, tol),
+                        new org.opencv.core.Scalar(tol, tol, tol),
+                        flags
+                );
+                Mat innerMask = ffMask.submat(1, sh + 1, 1, sw + 1);
+                Imgproc.morphologyEx(innerMask, innerMask, Imgproc.MORPH_CLOSE, closeKernel);
+                List<MatOfPoint> ffContours = new ArrayList<>();
+                Imgproc.findContours(innerMask, ffContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                out = extractQuadFromContours(ffContours, sw, sh);
+                ffWork.release();
+                ffMask.release();
+                innerMask.release();
+                if (out != null) break;
             }
 
-            // Stage 3: Otsu Bright-Paper Threshold
+            // Stage 1: Multi-channel edges (Gray + HSV Saturation) if FloodFill didn't isolate paper
+            Mat hsv = null;
+            List<Mat> hsvCh = null;
+            Mat edgesGray = null, edgesSat = null, edges = null, bridgeKernel = null, dilKernel = null;
+            if (out == null) {
+                hsv = new Mat();
+                Imgproc.cvtColor(closedRgb, hsv, Imgproc.COLOR_RGB2HSV);
+                hsvCh = new ArrayList<>();
+                Core.split(hsv, hsvCh);
+
+                edgesGray = new Mat();
+                Imgproc.Canny(closedGray, edgesGray, 25, 95);
+                edgesSat = new Mat();
+                Imgproc.Canny(hsvCh.get(1), edgesSat, 25, 95);
+                edges = new Mat();
+                Core.bitwise_or(edgesGray, edgesSat, edges);
+
+                bridgeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(7, 7));
+                Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, bridgeKernel);
+                dilKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5));
+                Imgproc.dilate(edges, edges, dilKernel);
+
+                List<MatOfPoint> edgeContours = new ArrayList<>();
+                Imgproc.findContours(edges, edgeContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                out = extractQuadFromContours(edgeContours, sw, sh);
+            }
+
+            // Stage 2: Otsu Bright-Paper Threshold
             if (out == null) {
                 Mat thresh = new Mat();
                 Imgproc.threshold(closedGray, thresh, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
@@ -867,9 +890,14 @@ public final class NativeImageUtils {
             }
 
             rgba.release(); small.release(); rgb.release(); gray.release(); closeKernel.release();
-            closedGray.release(); hsv.release(); satClosed.release();
-            for (Mat m : hsvCh) m.release();
-            edgesGray.release(); edgesSat.release(); edges.release(); bridgeKernel.release(); dilKernel.release();
+            closedRgb.release(); closedGray.release();
+            if (hsv != null) hsv.release();
+            if (hsvCh != null) for (Mat m : hsvCh) m.release();
+            if (edgesGray != null) edgesGray.release();
+            if (edgesSat != null) edgesSat.release();
+            if (edges != null) edges.release();
+            if (bridgeKernel != null) bridgeKernel.release();
+            if (dilKernel != null) dilKernel.release();
 
             if (out == null) {
                 out = detectDocumentQuadJavaFallback(frame);
