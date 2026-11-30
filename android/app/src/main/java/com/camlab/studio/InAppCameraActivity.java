@@ -71,12 +71,13 @@ public class InAppCameraActivity extends AppCompatActivity {
     private long captureCooldownUntil = 0L;
 
     private ImageCapture imageCapture;
+    private androidx.camera.core.Camera boundCamera;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
     private int flashMode = ImageCapture.FLASH_MODE_AUTO;
     private String scanMode = "doc";
-    private boolean batchEnabled = false;
+    private boolean batchEnabled = true; // Continuous one-by-one scanning by default
 
-    private boolean autoSelectEnabled = true;
+    private boolean autoSelectEnabled = false; // Manual shutter only — never auto-click
     private volatile boolean isCapturing = false;
     private long lastAnalysisMs = 0L;
     private PointF[] prevQuad = null;
@@ -93,7 +94,7 @@ public class InAppCameraActivity extends AppCompatActivity {
         setContentView(R.layout.activity_in_app_camera);
 
         SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
-        autoSelectEnabled = prefs.getBoolean("auto_capture", true);
+        autoSelectEnabled = false; // User shutter click only — never auto-click
 
         viewFinder = findViewById(R.id.view_finder);
         liveQuadOverlay = findViewById(R.id.live_quad_overlay);
@@ -165,10 +166,8 @@ public class InAppCameraActivity extends AppCompatActivity {
 
         updateAutoButtonUi();
         btnAutoSelect.setOnClickListener(v -> {
-            autoSelectEnabled = !autoSelectEnabled;
-            updateAutoButtonUi();
-            steadyCount = 0;
-            Toast.makeText(this, autoSelectEnabled ? "অটো ক্যাপচার চালু" : "ম্যানুয়াল ক্যাপচার চালু", Toast.LENGTH_SHORT).show();
+            triggerFocusAt(viewFinder.getWidth() * 0.5f, viewFinder.getHeight() * 0.5f);
+            Toast.makeText(this, "🎯 অটো ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
         });
 
         findViewById(R.id.btn_cam_grid).setOnClickListener(v -> {
@@ -277,8 +276,21 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void updateAutoButtonUi() {
-        btnAutoSelect.setText(autoSelectEnabled ? "✨ অটো" : "🖐️ ম্যানুয়াল");
-        btnAutoSelect.setBackgroundResource(autoSelectEnabled ? R.drawable.bg_pill_teal : R.drawable.bg_pill_dark);
+        btnAutoSelect.setText("🎯 ফোকাস");
+        btnAutoSelect.setBackgroundResource(R.drawable.bg_pill_teal);
+    }
+
+    private void triggerFocusAt(float x, float y) {
+        if (boundCamera == null || viewFinder == null) return;
+        try {
+            androidx.camera.core.MeteringPointFactory factory = viewFinder.getMeteringPointFactory();
+            androidx.camera.core.MeteringPoint point = factory.createPoint(x, y);
+            androidx.camera.core.FocusMeteringAction action = new androidx.camera.core.FocusMeteringAction.Builder(
+                    point,
+                    androidx.camera.core.FocusMeteringAction.FLAG_AF | androidx.camera.core.FocusMeteringAction.FLAG_AE
+            ).setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build();
+            boundCamera.getCameraControl().startFocusAndMetering(action);
+        } catch (Exception ignored) {}
     }
 
     private void finishBatchReturn() {
@@ -416,14 +428,9 @@ public class InAppCameraActivity extends AppCompatActivity {
                             liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
                             runOnUiThread(() -> {
                                 if (!isCapturing) {
-                                    tvHint.setText(autoSelectEnabled
-                                            ? "✨ ডকুমেন্ট শনাক্ত (" + Math.min(3, steadyCount) + "/3) — স্থির রাখুন"
-                                            : "✨ ডকুমেন্ট শনাক্ত হয়েছে — শাটার চাপুন");
+                                    tvHint.setText("✨ ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন");
                                 }
                             });
-                            if (autoSelectEnabled && steadyCount >= 3 && !isCapturing) {
-                                runOnUiThread(this::capturePhoto);
-                            }
                         } else {
                             prevQuad = null;
                             steadyCount = 0;
@@ -440,7 +447,15 @@ public class InAppCameraActivity extends AppCompatActivity {
                         .build();
 
                 provider.unbindAll();
-                provider.bindToLifecycle(this, selector, preview, imageCapture, imageAnalysis);
+                boundCamera = provider.bindToLifecycle(this, selector, preview, imageCapture, imageAnalysis);
+                viewFinder.setOnTouchListener((v, event) -> {
+                    if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+                        triggerFocusAt(event.getX(), event.getY());
+                        Toast.makeText(InAppCameraActivity.this, "🎯 ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                });
+                viewFinder.post(() -> triggerFocusAt(viewFinder.getWidth() * 0.5f, viewFinder.getHeight() * 0.5f));
             } catch (Exception e) {
                 try {
                     ProcessCameraProvider provider = future.get();
@@ -494,7 +509,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                             capturedUris.add(fileUri.toString());
                             isCapturing = false;
                             steadyCount = 0;
-                            captureCooldownUntil = System.currentTimeMillis() + 1800L;
+                            captureCooldownUntil = System.currentTimeMillis() + 350L;
                             btnShutter.setEnabled(true);
                             btnShutter.setAlpha(1f);
                             updateBatchUi();

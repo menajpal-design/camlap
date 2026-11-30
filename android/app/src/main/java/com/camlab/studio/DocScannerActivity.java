@@ -647,8 +647,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 currentPageIdx = filteredPages.size() - 1;
                 dirty = true;
                 refreshPreview();
-                // CamScanner exact flow: immediately open full-screen 8-handle crop screen
-                openInteractiveCropDialog();
+                saveToStore(false);
             });
         });
     }

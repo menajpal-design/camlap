@@ -37,7 +37,7 @@ let currentFacingMode = 'environment'; // 'environment' (back) or 'user' (front)
 let currentFlashMode = 'auto'; // 'auto', 'on', 'off'
 let currentFlashTorch = false;
 let showCameraGrid = false;
-let isCameraBatchMode = false; // Single ('একক') default; Batch ('ব্যাচ') toggleable
+let isCameraBatchMode = true; // Continuous one-by-one scanning with hidden background auto-crop
 let activeMenuDocId = null;
 let moveTargetDocIds = [];
 let pageViewerDocId = null;
@@ -1870,7 +1870,7 @@ function updateIDCardA4Preview() {
  */
 let cameraDetectTimer = null;
 let consecutiveDetections = 0;
-let autoCaptureActive = localStorage.getItem('camlab_auto_capture') !== 'false'; // ON by default
+let autoCaptureActive = false; // Manual shutter click only — never auto-click
 
 // Continuous Scanning & Background Auto-Crop Session State
 let cameraSessionPages = [];
@@ -2475,35 +2475,8 @@ function startCameraDetectionLoop() {
                 if (liveFrame) liveFrame.classList.add('detected');
 
                 const modeLabel = mode === 'book' ? 'বইয়ের ২ পৃষ্ঠা' : 'ডকুমেন্ট সীমানা';
-                if (autoCaptureActive) {
-                    if (statusText) {
-                        statusText.textContent = `${modeLabel} শনাক্ত হয়েছে (${Math.min(2, consecutiveDetections)}/2)... অটো-ক্রপের জন্য স্থির রাখুন`;
-                    }
-
-                    if (consecutiveDetections >= 2) {
-                        consecutiveDetections = 0;
-                        lastCapturedGray = analysis.grayBuffer;
-                        captureCooldownUntil = Date.now() + 2200;
-
-                        const singleOnlyModes = ['id_card', 'ocr', 'qr', 'to_word', 'to_excel', 'count'];
-                        if (!isCameraBatchMode || singleOnlyModes.includes(mode)) {
-                            triggerCameraShutterFlash();
-                            const snapCanvas = document.createElement('canvas');
-                            snapCanvas.width = video.videoWidth || 1280;
-                            snapCanvas.height = video.videoHeight || 720;
-                            snapCanvas.getContext('2d').drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
-                            const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.94);
-                            closeCameraViewfinder();
-                            handleCapturedImage(dataUrl);
-                        } else {
-                            // Batch mode: auto-crop in background and KEEP camera open for next page
-                            triggerContinuousCameraCapture(analysis.corners);
-                        }
-                    }
-                } else {
-                    if (statusText) {
-                        statusText.textContent = `${modeLabel} শনাক্ত হয়েছে — ছবি তুলতে শাটার বাটনে চাপুন`;
-                    }
+                if (statusText) {
+                    statusText.textContent = `${modeLabel} শনাক্ত হয়েছে — ছবি তুলতে শাটার বাটনে চাপুন`;
                 }
             } else {
                 latestDetectedCorners = null;
