@@ -786,12 +786,18 @@ public final class NativeImageUtils {
     }
 
     /**
-     * Robust OpenCV live document quad detector:
-     * Morphological Close (erases interior text) -> Auto-Canny + Multi-Epsilon Hull -> Otsu Paper Segmentation fallback.
+     * CamScanner-grade 4-stage A4/Document quad detector:
+     * Stage 1: HSV Saturation + Value + Grayscale multi-channel Canny + MORPH_CLOSE (catches white A4 on beige/wood/colored desks)
+     * Stage 2: Adaptive Threshold + MORPH_CLOSE (catches A4 under uneven shadows)
+     * Stage 3: Otsu Bright-Paper Segmentation
+     * Stage 4: Pure-Java border-contrast fallback (never silently fails if OpenCV is unavailable)
      * Returns normalized [0..1] corners [TL, TR, BR, BL], or null if no document found.
      */
     public static PointF[] detectDocumentQuadLive(Bitmap frame) {
-        if (frame == null || !ensureOpenCV()) return null;
+        if (frame == null) return null;
+        if (!ensureOpenCV()) {
+            return detectDocumentQuadJavaFallback(frame);
+        }
         try {
             Mat rgba = new Mat();
             Utils.bitmapToMat(frame, rgba);
@@ -802,18 +808,35 @@ public final class NativeImageUtils {
 
             Mat small = new Mat();
             Imgproc.resize(rgba, small, new Size(sw, sh));
+            Mat rgb = new Mat();
+            Imgproc.cvtColor(small, rgb, Imgproc.COLOR_RGBA2RGB);
             Mat gray = new Mat();
-            Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY);
+            Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY);
 
-            // 1. Morphological Close removes printed text/lines inside the page
+            // Erase interior printed text/lines so paper is a solid region
             Mat closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(9, 9));
-            Mat closed = new Mat();
-            Imgproc.morphologyEx(gray, closed, Imgproc.MORPH_CLOSE, closeKernel);
-            Imgproc.GaussianBlur(closed, closed, new Size(5, 5), 0);
+            Mat closedGray = new Mat();
+            Imgproc.morphologyEx(gray, closedGray, Imgproc.MORPH_CLOSE, closeKernel);
+            Imgproc.GaussianBlur(closedGray, closedGray, new Size(5, 5), 0);
 
-            // 2. Stage A: Canny Edge + Dilate
+            // Stage 1: Multi-channel edges (Gray + HSV Saturation) so white A4 on light wood/beige table has strong edges
+            Mat hsv = new Mat();
+            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV);
+            List<Mat> hsvCh = new ArrayList<>();
+            Core.split(hsv, hsvCh);
+            Mat satClosed = new Mat();
+            Imgproc.morphologyEx(hsvCh.get(1), satClosed, Imgproc.MORPH_CLOSE, closeKernel);
+            Imgproc.GaussianBlur(satClosed, satClosed, new Size(5, 5), 0);
+
+            Mat edgesGray = new Mat();
+            Imgproc.Canny(closedGray, edgesGray, 25, 95);
+            Mat edgesSat = new Mat();
+            Imgproc.Canny(satClosed, edgesSat, 25, 95);
             Mat edges = new Mat();
-            Imgproc.Canny(closed, edges, 35, 120);
+            Core.bitwise_or(edgesGray, edgesSat, edges);
+
+            Mat bridgeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(7, 7));
+            Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, bridgeKernel);
             Mat dilKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5));
             Imgproc.dilate(edges, edges, dilKernel);
 
@@ -821,19 +844,92 @@ public final class NativeImageUtils {
             Imgproc.findContours(edges, edgeContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
             PointF[] out = extractQuadFromContours(edgeContours, sw, sh);
 
-            // 3. Stage B: Otsu Bright-Paper Threshold fallback (handles soft shadows & textured desks)
+            // Stage 2: Adaptive Threshold border detector (handles strong uneven lighting/shadows)
+            if (out == null) {
+                Mat adap = new Mat();
+                Imgproc.adaptiveThreshold(closedGray, adap, 255, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 15, 4);
+                Imgproc.morphologyEx(adap, adap, Imgproc.MORPH_CLOSE, bridgeKernel);
+                List<MatOfPoint> adapContours = new ArrayList<>();
+                Imgproc.findContours(adap, adapContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                out = extractQuadFromContours(adapContours, sw, sh);
+                adap.release();
+            }
+
+            // Stage 3: Otsu Bright-Paper Threshold
             if (out == null) {
                 Mat thresh = new Mat();
-                Imgproc.threshold(closed, thresh, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
+                Imgproc.threshold(closedGray, thresh, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
+                Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, closeKernel);
                 List<MatOfPoint> paperContours = new ArrayList<>();
                 Imgproc.findContours(thresh, paperContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
                 out = extractQuadFromContours(paperContours, sw, sh);
                 thresh.release();
             }
 
-            rgba.release(); small.release(); gray.release(); closeKernel.release();
-            closed.release(); edges.release(); dilKernel.release();
+            rgba.release(); small.release(); rgb.release(); gray.release(); closeKernel.release();
+            closedGray.release(); hsv.release(); satClosed.release();
+            for (Mat m : hsvCh) m.release();
+            edgesGray.release(); edgesSat.release(); edges.release(); bridgeKernel.release(); dilKernel.release();
+
+            if (out == null) {
+                out = detectDocumentQuadJavaFallback(frame);
+            }
             return out;
+        } catch (Exception e) {
+            return detectDocumentQuadJavaFallback(frame);
+        }
+    }
+
+    /**
+     * Pure-Java color + brightness contrast A4 paper bounding detector (fallback when OpenCV misses low-contrast edges).
+     */
+    private static PointF[] detectDocumentQuadJavaFallback(Bitmap src) {
+        try {
+            int sw = 96;
+            int sh = Math.max(48, Math.round(src.getHeight() * (96f / Math.max(1, src.getWidth()))));
+            Bitmap small = Bitmap.createScaledBitmap(src, sw, sh, true);
+            int[] px = new int[sw * sh];
+            small.getPixels(px, 0, sw, 0, 0, sw, sh);
+
+            // Sample outer 4 corners as background color
+            int[] corners = new int[]{
+                    px[2 * sw + 2], px[2 * sw + (sw - 3)],
+                    px[(sh - 3) * sw + 2], px[(sh - 3) * sw + (sw - 3)]
+            };
+            int bgR = 0, bgG = 0, bgB = 0;
+            for (int c : corners) {
+                bgR += Color.red(c); bgG += Color.green(c); bgB += Color.blue(c);
+            }
+            bgR /= 4; bgG /= 4; bgB /= 4;
+
+            int minX = sw, maxX = -1, minY = sh, maxY = -1, hits = 0;
+            for (int y = 2; y < sh - 2; y++) {
+                for (int x = 2; x < sw - 2; x++) {
+                    int c = px[y * sw + x];
+                    int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                    int diff = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+                    int lum = (r * 299 + g * 587 + b * 114) / 1000;
+                    int sat = Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+                    boolean isPaper = diff > 52 || (lum > 175 && sat < 35 && diff > 28);
+                    if (isPaper) {
+                        hits++;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+            small.recycle();
+            float areaRatio = (float) hits / (sw * sh);
+            if (areaRatio < 0.14f || areaRatio > 0.94f || maxX - minX < sw * 0.25f || maxY - minY < sh * 0.25f) {
+                return null;
+            }
+            float l = Math.max(0.02f, (float) minX / sw);
+            float t = Math.max(0.02f, (float) minY / sh);
+            float r = Math.min(0.98f, (float) maxX / sw);
+            float b = Math.min(0.98f, (float) maxY / sh);
+            return new PointF[]{ new PointF(l, t), new PointF(r, t), new PointF(r, b), new PointF(l, b) };
         } catch (Exception e) {
             return null;
         }

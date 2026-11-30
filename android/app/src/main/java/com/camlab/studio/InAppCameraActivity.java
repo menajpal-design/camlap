@@ -382,12 +382,14 @@ public class InAppCameraActivity extends AppCompatActivity {
                         .build();
 
                 ImageAnalysis imageAnalysis = new ImageAnalysis.Builder()
+                        .setTargetResolution(new android.util.Size(640, 480))
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build();
 
                 imageAnalysis.setAnalyzer(analysisExecutor, imageProxy -> {
                     long now = System.currentTimeMillis();
-                    if (isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 180) {
+                    if (isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 160) {
                         if (!shouldRunQuadDetection()) {
                             liveQuadOverlay.setDetectedQuad(null, false);
                         }
@@ -404,22 +406,22 @@ public class InAppCameraActivity extends AppCompatActivity {
                             boolean steady = isQuadSteady(prevQuad, quad);
                             if (prevQuad != null) {
                                 for (int i = 0; i < 4; i++) {
-                                    quad[i].x = prevQuad[i].x * 0.50f + quad[i].x * 0.50f;
-                                    quad[i].y = prevQuad[i].y * 0.50f + quad[i].y * 0.50f;
+                                    quad[i].x = prevQuad[i].x * 0.45f + quad[i].x * 0.55f;
+                                    quad[i].y = prevQuad[i].y * 0.45f + quad[i].y * 0.55f;
                                 }
                             }
                             prevQuad = quad;
                             steadyCount = steady ? (steadyCount + 1) : 1;
-                            boolean locked = steadyCount >= 2;
+                            boolean locked = steadyCount >= 3;
                             liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
                             runOnUiThread(() -> {
                                 if (!isCapturing) {
                                     tvHint.setText(autoSelectEnabled
-                                            ? "স্থির রাখুন… (" + Math.min(2, steadyCount) + "/2)"
-                                            : "ডকুমেন্ট শনাক্ত হয়েছে — শাটার চাপুন");
+                                            ? "✨ ডকুমেন্ট শনাক্ত (" + Math.min(3, steadyCount) + "/3) — স্থির রাখুন"
+                                            : "✨ ডকুমেন্ট শনাক্ত হয়েছে — শাটার চাপুন");
                                 }
                             });
-                            if (autoSelectEnabled && steadyCount >= 2 && !isCapturing) {
+                            if (autoSelectEnabled && steadyCount >= 3 && !isCapturing) {
                                 runOnUiThread(this::capturePhoto);
                             }
                         } else {

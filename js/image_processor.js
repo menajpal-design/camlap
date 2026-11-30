@@ -294,6 +294,55 @@ class ImageProcessor {
                     { x: Math.round(fx0), y: Math.round((fy0 + fy1) / 2), id: 'l' }
                 ];
                 corners.splice(0, corners.length, ...fallbackCorners);
+            } else {
+                // Stage 3: Color + White-A4 Paper Segmentation (catches white A4 on beige/wood/colored desk)
+                const sampleCorner = (cx, cy) => {
+                    const p = (cy * dw + cx) * 4;
+                    return [d[p], d[p + 1], d[p + 2]];
+                };
+                const cList = [
+                    sampleCorner(2, 2),
+                    sampleCorner(dw - 3, 2),
+                    sampleCorner(2, dh - 3),
+                    sampleCorner(dw - 3, dh - 3)
+                ];
+                const bgR = (cList[0][0] + cList[1][0] + cList[2][0] + cList[3][0]) / 4;
+                const bgG = (cList[0][1] + cList[1][1] + cList[2][1] + cList[3][1]) / 4;
+                const bgB = (cList[0][2] + cList[1][2] + cList[2][2] + cList[3][2]) / 4;
+
+                let pMinX = dw, pMaxX = -1, pMinY = dh, pMaxY = -1, pHits = 0;
+                for (let y = 2; y < dh - 2; y++) {
+                    for (let x = 2; x < dw - 2; x++) {
+                        const p = (y * dw + x) * 4;
+                        const r = d[p], g = d[p + 1], b = d[p + 2];
+                        const diff = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+                        const lum = (r * 299 + g * 587 + b * 114) / 1000;
+                        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+                        if (diff > 50 || (lum > 170 && sat < 38 && diff > 26)) {
+                            pHits++;
+                            if (x < pMinX) pMinX = x;
+                            if (x > pMaxX) pMaxX = x;
+                            if (y < pMinY) pMinY = y;
+                            if (y > pMaxY) pMaxY = y;
+                        }
+                    }
+                }
+                const ratio = pHits / Math.max(1, dw * dh);
+                if (ratio >= 0.14 && ratio <= 0.94 && (pMaxX - pMinX) > dw * 0.25 && (pMaxY - pMinY) > dh * 0.25) {
+                    fallbackDetected = true;
+                    const fx0 = pMinX * invScale, fx1 = pMaxX * invScale;
+                    const fy0 = pMinY * invScale, fy1 = pMaxY * invScale;
+                    corners.splice(0, corners.length,
+                        { x: Math.round(fx0), y: Math.round(fy0), id: 'tl' },
+                        { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy0), id: 't' },
+                        { x: Math.round(fx1), y: Math.round(fy0), id: 'tr' },
+                        { x: Math.round(fx1), y: Math.round((fy0 + fy1) / 2), id: 'r' },
+                        { x: Math.round(fx1), y: Math.round(fy1), id: 'br' },
+                        { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy1), id: 'b' },
+                        { x: Math.round(fx0), y: Math.round(fy1), id: 'bl' },
+                        { x: Math.round(fx0), y: Math.round((fy0 + fy1) / 2), id: 'l' }
+                    );
+                }
             }
         }
 
