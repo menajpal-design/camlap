@@ -1652,7 +1652,7 @@ public sealed partial class MainForm
             Height = 30,
             TextAlign = ContentAlignment.MiddleLeft
         };
-        var btnOpenFile = CreatePrimaryButton("📂 ফাইল খুলুন", 112);
+        var btnOpenFile = CreateAccentButton("📂 ফাইল খুলুন", 112);
         btnOpenFile.Height = 30;
         var btnDay = CreateOutlineButton("☀️ দিন", 64); btnDay.Height = 30;
         var btnSepia = CreateOutlineButton("📜 সেপিয়া", 78); btnSepia.Height = 30;
@@ -1700,7 +1700,7 @@ public sealed partial class MainForm
         var btnPrev = CreateOutlineButton("◀ আগের", 84); btnPrev.Height = 30;
         var lblPageInfo = new Label { Text = "পেজ 0 / 0", ForeColor = Color.White, AutoSize = false, Width = 140, Height = 30, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
         var btnNext = CreateOutlineButton("পরের ▶", 84); btnNext.Height = 30;
-        var btnCopy = CreatePrimaryButton("📋 টেক্সট কপি", 110); btnCopy.Height = 30;
+        var btnCopy = CreateAccentButton("📋 টেক্সট কপি", 110); btnCopy.Height = 30;
         botBar.Controls.AddRange(new Control[] { btnPrev, lblPageInfo, btnNext, btnCopy });
 
         void RenderReader()
