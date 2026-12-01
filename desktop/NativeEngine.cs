@@ -937,6 +937,13 @@ public static class NativeEngine
         int w = src.Width, h = src.Height;
         if (w < 60 || h < 60) return DefaultQuad();
 
+        // Stage 0 (Primary): Offline Neural AI Corner Detection (DocAligner LCNet-100 BiFPN ONNX)
+        var aiRes = AiDocDetector.DetectQuad(src);
+        if (aiRes != null && aiRes.Confidence >= 0.48f)
+        {
+            return aiRes.Quad;
+        }
+
         int sw = Math.Min(280, w);
         int sh = Math.Max(48, (int)Math.Round(h * ((double)sw / w)));
         using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
@@ -1317,7 +1324,26 @@ public static class NativeEngine
             TryCandidate(fgPts, Math.Min(1.0, fgHits / qArea), 0.95);
         }
 
-        if (bestQuad == null) return DefaultQuad();
+        // Fuse moderate-confidence Neural AI quad with classical edge score
+        if (aiRes != null)
+        {
+            var aiScaled = new[]
+            {
+                new PointF(aiRes.Quad[0].X * (sw - 1), aiRes.Quad[0].Y * (sh - 1)),
+                new PointF(aiRes.Quad[1].X * (sw - 1), aiRes.Quad[1].Y * (sh - 1)),
+                new PointF(aiRes.Quad[2].X * (sw - 1), aiRes.Quad[2].Y * (sh - 1)),
+                new PointF(aiRes.Quad[3].X * (sw - 1), aiRes.Quad[3].Y * (sh - 1))
+            };
+            double aiCvSc = ScoreQuad(aiScaled, 0.90);
+            double fusedSc = Math.Max(0.42, aiCvSc) + 0.34 * aiRes.Confidence;
+            if (fusedSc > bestScore)
+            {
+                bestScore = fusedSc;
+                bestQuad = aiScaled;
+            }
+        }
+
+        if (bestQuad == null) return aiRes != null ? aiRes.Quad : DefaultQuad();
 
         PointF Norm(PointF p) => new(
             Math.Clamp(p.X / (sw - 1), 0.01f, 0.99f),

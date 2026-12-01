@@ -34,8 +34,14 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets', '../../models']
+        }
+    }
+
     androidResources {
-        noCompress 'tflite', 'lite'
+        noCompress 'tflite', 'lite', 'onnx'
     }
 
     packaging {
@@ -51,6 +57,9 @@ dependencies {
 
     // Real OpenCV 4.10 Native C++ Computer Vision Engine (Canny, Contour Quad, WarpPerspective, AdaptiveThreshold)
     implementation 'org.opencv:opencv:4.10.0'
+
+    // Offline Neural AI Document Corner Detection Runtime (ONNX Runtime Android + Apache-2.0 DocAligner)
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.19.2'
 
     // Bundled Offline Neural AI Models (ML Kit TFLite)
     implementation 'com.google.mlkit:face-detection:16.1.7'

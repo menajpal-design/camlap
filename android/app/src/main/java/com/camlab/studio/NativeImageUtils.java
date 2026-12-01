@@ -1103,9 +1103,10 @@ public final class NativeImageUtils {
     }
 
     /**
-     * High-Precision 4-Engine Scored A4/Document Quad Detector (camlab Pro):
-     * Combines Multi-Channel Canny (RGB max + Gray + Saturation), Hough 4-Line Intersection,
-     * Clean-Seed RGB FloodFill (tol=20, 32), and Otsu, scored by Sobel edge gradient + inside/outside contrast.
+     * Hybrid Neural AI + 4-Engine OpenCV Document Quad Detector (camlab Pro):
+     * 1) Runs offline DocAligner LCNet-100 BiFPN ONNX neural corner detector first.
+     * 2) Fuses / falls back seamlessly to Multi-Channel Canny, Hough 4-Line Intersection,
+     *    Clean-Seed RGB FloodFill, and Otsu scored by Sobel gradient + inside/outside contrast.
      */
     public static PointF[] detectDocumentQuadLive(Bitmap frame) {
         return detectBestDocumentQuad(frame, null);
@@ -1113,7 +1114,15 @@ public final class NativeImageUtils {
 
     public static PointF[] detectBestDocumentQuad(Bitmap frame, PointF[] liveHintQuad) {
         if (frame == null) return liveHintQuad;
+
+        // Stage 0 (Primary): Offline Neural AI Corner Detection (DocAligner LCNet-100 BiFPN ONNX)
+        AiDocumentDetector.AiQuadResult aiRes = AiDocumentDetector.detectQuad(frame);
+        if (aiRes != null && aiRes.quad != null && aiRes.confidence >= 0.48f) {
+            return aiRes.quad;
+        }
+
         if (!ensureOpenCV()) {
+            if (aiRes != null && aiRes.quad != null) return aiRes.quad;
             PointF[] fb = detectDocumentQuadJavaFallback(frame);
             return fb != null ? fb : liveHintQuad;
         }
@@ -1224,6 +1233,18 @@ public final class NativeImageUtils {
             Imgproc.findContours(thresh, paperContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
             collectScoredQuads(paperContours, gradBytes, rgbBytes, sw, sh, candidates);
 
+            // Moderate-confidence Neural AI quad fused with OpenCV edge score
+            if (aiRes != null && aiRes.quad != null) {
+                Point[] aiPts = new Point[4];
+                for (int i = 0; i < 4; i++) {
+                    aiPts[i] = new Point(aiRes.quad[i].x * sw, aiRes.quad[i].y * sh);
+                }
+                Point[] orderedAi = orderQuadPoints(aiPts);
+                double aiCvSc = evaluateQuadCandidate(orderedAi, -1, gradBytes, rgbBytes, sw, sh);
+                double fusedSc = Math.max(0.42, aiCvSc) + 0.34 * aiRes.confidence;
+                candidates.add(new ScoredQuad(normalizeQuad(orderedAi, sw, sh), fusedSc));
+            }
+
             // Optional Live-Camera Locked Quad Hint validation
             if (liveHintQuad != null && liveHintQuad.length == 4) {
                 Point[] hintPts = new Point[4];
@@ -1251,8 +1272,10 @@ public final class NativeImageUtils {
                 if (best == null || sq.score > best.score) best = sq;
             }
             if (best != null) return best.quad;
+            if (aiRes != null && aiRes.quad != null) return aiRes.quad;
             return liveHintQuad;
         } catch (Exception e) {
+            if (aiRes != null && aiRes.quad != null) return aiRes.quad;
             PointF[] fb = detectDocumentQuadJavaFallback(frame);
             return fb != null ? fb : liveHintQuad;
         }

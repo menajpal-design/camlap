@@ -106,6 +106,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeImageUtils.ensureOpenCV();
+        AiDocumentDetector.warmUpAsync(this);
         DocumentStore.ensureLoaded(this);
         setContentView(R.layout.activity_main);
 

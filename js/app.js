@@ -2486,13 +2486,18 @@ function startCameraDetectionLoop() {
     const statusText = document.getElementById('cs-camera-status-text');
     if (!video) return;
 
+    if (window.AiDocDetector) {
+        window.AiDocDetector.init();
+    }
+
     const offCanvas = document.createElement('canvas');
     offCanvas.width = 320;
     offCanvas.height = 240;
-    const offCtx = offCanvas.getContext('2d');
+    const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+    let frameBusy = false;
 
-    cameraDetectTimer = setInterval(() => {
-        if (!cameraMediaStream || video.readyState < 2) return;
+    cameraDetectTimer = setInterval(async () => {
+        if (frameBusy || !cameraMediaStream || video.readyState < 2) return;
 
         const mode = csEngine.activeCameraMode;
         if (mode === 'id_photo') {
@@ -2501,9 +2506,54 @@ function startCameraDetectionLoop() {
             return;
         }
 
+        frameBusy = true;
         try {
             offCtx.drawImage(video, 0, 0, 320, 240);
-            const analysis = ImageProcessor.analyzeLiveFrame(offCanvas, prevFrameGray, lastCapturedGray);
+
+            // Stage 0 (Primary): Offline Neural AI Corner Detector (DocAligner ONNX)
+            let aiRes = null;
+            if (window.AiDocDetector && window.AiDocDetector.isReady()) {
+                aiRes = await window.AiDocDetector.detectCorners(offCanvas);
+            }
+
+            // Compute frame motion & fallback classical analysis when AI is warming up or unsure
+            let analysis;
+            if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
+                const imgD = offCtx.getImageData(0, 0, 320, 240).data;
+                const currGray = new Uint8Array(320 * 240);
+                for (let i = 0, j = 0; i < imgD.length; i += 4, j++) {
+                    currGray[j] = (77 * imgD[i] + 150 * imgD[i + 1] + 29 * imgD[i + 2]) >> 8;
+                }
+                let motionScore = 0;
+                if (prevFrameGray && prevFrameGray.length === currGray.length) {
+                    let diffSum = 0, samples = 0;
+                    for (let i = 0; i < currGray.length; i += 8) {
+                        diffSum += Math.abs(currGray[i] - prevFrameGray[i]);
+                        samples++;
+                    }
+                    motionScore = samples > 0 ? diffSum / samples : 0;
+                }
+                let diffFromLastCapture = 100;
+                if (lastCapturedGray && lastCapturedGray.length === currGray.length) {
+                    let diffSum = 0, samples = 0;
+                    for (let i = 0; i < currGray.length; i += 8) {
+                        diffSum += Math.abs(currGray[i] - lastCapturedGray[i]);
+                        samples++;
+                    }
+                    diffFromLastCapture = samples > 0 ? diffSum / samples : 100;
+                }
+                analysis = {
+                    corners: aiRes.corners,
+                    detected: true,
+                    isSteady: motionScore < 9.5,
+                    motionScore,
+                    diffFromLastCapture,
+                    grayBuffer: currGray,
+                    isAi: true
+                };
+            } else {
+                analysis = ImageProcessor.analyzeLiveFrame(offCanvas, prevFrameGray, lastCapturedGray);
+            }
             prevFrameGray = analysis.grayBuffer;
 
             // Cooldown right after capturing a page so user can flip page or place next document
@@ -2551,7 +2601,7 @@ function startCameraDetectionLoop() {
                 drawLiveCameraQuad(latestDetectedCorners, consecutiveDetections >= 2);
                 if (liveFrame) liveFrame.classList.add('detected');
 
-                const modeLabel = mode === 'book' ? 'বইয়ের ২ পৃষ্ঠা' : 'ডকুমেন্ট সীমানা';
+                const modeLabel = mode === 'book' ? 'বইয়ের ২ পৃষ্ঠা' : (analysis.isAi ? '✨ AI ডকুমেন্ট সীমানা' : 'ডকুমেন্ট সীমানা');
                 if (statusText) {
                     statusText.textContent = `${modeLabel} শনাক্ত হয়েছে — ছবি তুলতে শাটার বাটনে চাপুন`;
                 }
@@ -2577,12 +2627,14 @@ function startCameraDetectionLoop() {
                     } else {
                         statusText.textContent = mode === 'book'
                             ? 'বইয়ের দুটি পৃষ্ঠা ফ্রেমের ভেতর ধরুন — অটো ক্রপ ও স্প্লিট হবে'
-                            : 'ডকুমেন্ট বা বইয়ের পেজ ফ্রেমের ভেতর ধরুন (Auto-Crop Active)';
+                            : 'ডকুমেন্ট বা বইয়ের পেজ ফ্রেমের ভেতর ধরুন (AI Auto-Crop Active)';
                     }
                 }
             }
         } catch (e) {
             // Frame processing catch
+        } finally {
+            frameBusy = false;
         }
     }, 200);
 }

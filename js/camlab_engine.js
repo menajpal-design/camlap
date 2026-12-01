@@ -251,17 +251,29 @@ class CamLabEngine {
     }
 
     /**
-     * Start new document from an image src with Automatic Edge & Corner Detection
+     * Start new document from an image src with Hybrid Neural AI + Classical Corner Detection
      */
     startNewScan(imageSrc, callback) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => {
+        img.onload = async () => {
             this.currentImage = img;
             this.cropRotation = 0;
             const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
             if (autoCropEnabled) {
-                this.autoDetectCrop();
+                let aiFound = false;
+                if (window.AiDocDetector && window.AiDocDetector.isReady()) {
+                    try {
+                        const aiRes = await window.AiDocDetector.detectCorners(img);
+                        if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
+                            this.cropPoints = aiRes.corners;
+                            aiFound = true;
+                        }
+                    } catch (_) {}
+                }
+                if (!aiFound) {
+                    this.autoDetectCrop();
+                }
             } else {
                 this.fullPageCrop();
             }
@@ -284,8 +296,8 @@ class CamLabEngine {
     }
 
     /**
-     * Fully Automatic Pipeline: Detects Corners, Crops, and Applies Auto Brightness & Magic Filter
-     * Used for batch/multi-file uploads and continuous background auto-capture!
+     * Fully Automatic Pipeline: Detects Corners (Neural AI primary + Classical fallback),
+     * Perspective-Crops with foreshortening correction, and Applies Magic/Auto Shadow Removal.
      */
     autoProcessAndCropImage(imageSrc, callback, preDetectedCorners = null) {
         const img = new Image();
@@ -294,7 +306,7 @@ class CamLabEngine {
             console.error('Failed to load image for auto process');
             if (callback) callback(null);
         };
-        img.onload = () => {
+        img.onload = async () => {
             try {
                 const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
                 const defFilter = localStorage.getItem('camlab_default_filter') || 'magic';
@@ -308,6 +320,14 @@ class CamLabEngine {
 
                 if (autoCropEnabled) {
                     let corners8 = preDetectedCorners;
+                    if ((!corners8 || corners8.length < 8) && window.AiDocDetector && window.AiDocDetector.isReady()) {
+                        try {
+                            const aiRes = await window.AiDocDetector.detectCorners(img);
+                            if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
+                                corners8 = aiRes.corners;
+                            }
+                        } catch (_) {}
+                    }
                     if (!corners8 || corners8.length < 8) {
                         try {
                             corners8 = ImageProcessor.detectDocumentCorners(img);
@@ -336,8 +356,13 @@ class CamLabEngine {
                     const lftH = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
                     const rgtH = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
 
-                    const targetW = Math.max(100, Math.round(Math.max(topW, btmW)));
-                    const targetH = Math.max(100, Math.round(Math.max(lftH, rgtH)));
+                    const maxW = Math.max(topW, btmW), minW = Math.max(1, Math.min(topW, btmW));
+                    const maxH = Math.max(lftH, rgtH), minH = Math.max(1, Math.min(lftH, rgtH));
+                    const wSkew = Math.min(1.45, Math.sqrt(maxW / minW));
+                    const hSkew = Math.min(1.45, Math.sqrt(maxH / minH));
+
+                    const targetW = Math.max(100, Math.min(2400, Math.round(maxW * hSkew)));
+                    const targetH = Math.max(100, Math.min(2400, Math.round(maxH * wSkew)));
 
                     warped = ImageProcessor.perspectiveWarp(srcCanvas, corners, targetW, targetH);
                 }
@@ -674,9 +699,17 @@ class CamLabEngine {
     splitBookPages(imageSrc, callback, preDetectedCorners = null) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => {
+        img.onload = async () => {
             try {
                 let corners8 = preDetectedCorners;
+                if ((!corners8 || corners8.length < 8) && window.AiDocDetector && window.AiDocDetector.isReady()) {
+                    try {
+                        const aiRes = await window.AiDocDetector.detectCorners(img);
+                        if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
+                            corners8 = aiRes.corners;
+                        }
+                    } catch (_) {}
+                }
                 if (!corners8 || corners8.length < 8) {
                     try {
                         corners8 = ImageProcessor.detectDocumentCorners(img);

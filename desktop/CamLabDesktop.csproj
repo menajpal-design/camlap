@@ -12,13 +12,16 @@
     <Company>camlab Studio</Company>
     <Description>camlab Native Desktop Document &amp; Passport Studio</Description>
     <ApplicationIcon>camlab.ico</ApplicationIcon>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.19.2" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="camlab_icon.png" />
     <EmbeddedResource Include="camlab.ico" />
+    <EmbeddedResource Include="..\models\doc_aligner_lcnet100.onnx" LogicalName="CamLabDesktop.doc_aligner_lcnet100.onnx" />
   </ItemGroup>
 </Project>
 

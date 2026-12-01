@@ -9,6 +9,7 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        AiDocDetector.WarmUpAsync();
         Application.Run(new MainForm());
     }
 }

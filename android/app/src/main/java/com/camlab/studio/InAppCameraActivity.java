@@ -95,6 +95,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeImageUtils.ensureOpenCV();
+        AiDocumentDetector.warmUpAsync(this);
         setContentView(R.layout.activity_in_app_camera);
 
         SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
