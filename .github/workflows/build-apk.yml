@@ -43,6 +43,15 @@ jobs:
           curl -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
           ls -lh models/
 
+      - name: Normalize Fixed Signing Keystore Alias
+        run: |
+          SRC_ALIAS=$(keytool -list -keystore android/app/camlab_debug.p12 -storetype PKCS12 -storepass android | awk -F',' '/PrivateKeyEntry/{print $1; exit}')
+          echo "Detected PKCS12 alias: $SRC_ALIAS"
+          rm -f android/app/camlab_signing.jks
+          keytool -importkeystore \
+            -srckeystore android/app/camlab_debug.p12 -srcstoretype PKCS12 -srcstorepass android -srcalias "$SRC_ALIAS" \
+            -destkeystore android/app/camlab_signing.jks -deststoretype JKS -deststorepass android -destalias camlab -destkeypass android -noprompt
+
       - name: Build Native Android APK (Zero WebView)
         run: gradle -p android assembleDebug --no-daemon
 

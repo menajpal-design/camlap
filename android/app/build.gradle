@@ -21,11 +21,12 @@ android {
 
     signingConfigs {
         debug {
-            storeFile file("camlab_debug.p12")
-            storeType "PKCS12"
-            storePassword "android"
-            keyAlias "camlab"
-            keyPassword "android"
+            if (file("camlab_signing.jks").exists()) {
+                storeFile file("camlab_signing.jks")
+                storePassword "android"
+                keyAlias "camlab"
+                keyPassword "android"
+            }
             enableV1Signing true
             enableV2Signing true
         }
