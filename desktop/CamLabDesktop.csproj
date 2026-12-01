@@ -21,7 +21,8 @@
   <ItemGroup>
     <EmbeddedResource Include="camlab_icon.png" />
     <EmbeddedResource Include="camlab.ico" />
-    <EmbeddedResource Include="..\models\doc_aligner_lcnet100.onnx" LogicalName="CamLabDesktop.doc_aligner_lcnet100.onnx" />
+    <EmbeddedResource Include="..\models\doc_aligner_fastvit_t8.onnx" LogicalName="CamLabDesktop.doc_aligner_fastvit_t8.onnx" />
+    <EmbeddedResource Include="..\models\doc_aligner_point_lcnet050.onnx" LogicalName="CamLabDesktop.doc_aligner_point_lcnet050.onnx" />
   </ItemGroup>
 </Project>
 

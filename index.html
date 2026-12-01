@@ -888,9 +888,21 @@
                 <div class="cs-tool-group-card">
                     <div class="cs-tool-section-title">✨ এডিটিং ও AI / অন্যান্য</div>
                     <div class="cs-tools-grid">
+                        <div class="cs-tool-item" data-action="tool-doc-reader">
+                            <div class="cs-tool-icon q-teal">📖</div>
+                            <span class="cs-tool-name">ডকুমেন্ট রিডার</span>
+                        </div>
                         <div class="cs-tool-item" data-action="tool-erase-handwriting">
                             <div class="cs-tool-icon q-amber">📝</div>
                             <span class="cs-tool-name">হাতের লেখা মোছা</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-remove-watermark">
+                            <div class="cs-tool-icon q-emerald">🧼</div>
+                            <span class="cs-tool-name">ওয়াটারমার্ক রিমুভ</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-restore-photo">
+                            <div class="cs-tool-icon q-purple">🖼️</div>
+                            <span class="cs-tool-name">ছবি রিস্টোর</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-demoire">
                             <div class="cs-tool-icon q-cyan">📺</div>
@@ -1656,7 +1668,10 @@
                 <button class="cs-sheet-grid-btn" data-more-action="compress"><span>🗜️</span><span>কম্প্রেস</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="watermark"><span>🛡️</span><span>ওয়াটারমার্ক</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="lock" id="cs-more-lock-btn"><span>🔒</span><span>পিন লক</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="open-reader"><span>📖</span><span>রিডারে পড়ুন</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="erase-handwriting"><span>📝</span><span>লেখা মোছা</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="remove-watermark"><span>🧼</span><span>ওয়াটারমার্ক মুছুন</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="restore-photo"><span>🖼️</span><span>ছবি রিস্টোর</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="demoire"><span>📺</span><span>মোয়ারে</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="hd-restore"><span>✨</span><span>HD শার্প</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="split"><span>✂️</span><span>PDF স্প্লিট</span></button>
@@ -1853,6 +1868,43 @@
             <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
                 <button type="button" id="btn-pin-cancel" class="cs-icon-btn">বাতিল</button>
                 <button type="button" id="btn-pin-confirm" class="cs-icon-btn cs-btn-teal-solid" style="padding:8px 18px; font-weight:700;">নিশ্চিত করুন</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- BUILT-IN OFFLINE DOCUMENT READER MODAL (PDF/TXT/HTML/CSV/IMG) -->
+    <!-- ============================================================= -->
+    <div id="cs-reader-modal" class="cs-modal-overlay" style="display:none; z-index:9990; padding:0;">
+        <div id="reader-shell" style="width:100%; height:100%; max-width:960px; margin:0 auto; display:flex; flex-direction:column; background:#FFFFFF; color:#0F172A;">
+            <div style="display:flex; align-items:center; gap:8px; padding:10px 12px; background:#0F172A; color:#FFFFFF;">
+                <button type="button" id="btn-reader-close" class="cs-icon-btn" style="background:rgba(255,255,255,0.12); color:#FFF;">✕</button>
+                <div id="reader-doc-title" style="flex:1; font-weight:700; font-size:0.95rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📖 ডকুমেন্ট রিডার</div>
+                <label class="cs-icon-btn cs-btn-teal-solid" style="cursor:pointer; padding:6px 10px; font-size:0.8rem;">
+                    📂 ফাইল
+                    <input type="file" id="reader-file-input" accept=".txt,.md,.csv,.html,.htm,.json,.pdf,.doc,image/*" style="display:none;">
+                </label>
+                <button type="button" id="btn-reader-bookmark" class="cs-icon-btn" style="background:rgba(255,255,255,0.14); color:#FFF;" title="বুকমার্ক">🔖</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; background:#1E293B; color:#FFF;">
+                <button type="button" id="btn-reader-theme-day" class="cs-icon-btn cs-btn-teal-solid" style="padding:4px 9px; font-size:0.75rem;">☀️ দিন</button>
+                <button type="button" id="btn-reader-theme-sepia" class="cs-icon-btn" style="padding:4px 9px; font-size:0.75rem; background:#334155; color:#FDE68A;">📜 সেপিয়া</button>
+                <button type="button" id="btn-reader-theme-dark" class="cs-icon-btn" style="padding:4px 9px; font-size:0.75rem; background:#334155; color:#CBD5E1;">🌙 ডার্ক</button>
+                <span style="flex:1;"></span>
+                <button type="button" id="btn-reader-zoom-out" class="cs-icon-btn" style="padding:4px 9px; background:#334155; color:#FFF;">−</button>
+                <span id="reader-zoom-pct" style="font-size:0.78rem; font-weight:700; min-width:42px; text-align:center;">100%</span>
+                <button type="button" id="btn-reader-zoom-in" class="cs-icon-btn" style="padding:4px 9px; background:#334155; color:#FFF;">+</button>
+                <input type="text" id="reader-search-input" placeholder="🔍 খুঁজুন..." style="width:120px; padding:4px 8px; border-radius:6px; border:1px solid #475569; background:#0F172A; color:#FFF; font-size:0.78rem;">
+            </div>
+            <div id="reader-body" style="flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;">
+                <div style="margin:auto; text-align:center; color:#64748B;">📖 পড়ার জন্য উপরে '📂 ফাইল' চাপুন (PDF, TXT, HTML, CSV বা যেকোনো ছবি)</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; padding:10px 12px; background:#0F172A; color:#FFFFFF;">
+                <button type="button" id="btn-reader-prev" class="cs-icon-btn" style="background:#1E293B; color:#FFF;">◀</button>
+                <div id="reader-page-info" style="flex:1; text-align:center; font-size:0.85rem; font-weight:700;">পেজ 0 / 0</div>
+                <button type="button" id="btn-reader-next" class="cs-icon-btn" style="background:#1E293B; color:#FFF;">▶</button>
+                <button type="button" id="btn-reader-tts" class="cs-icon-btn cs-btn-teal-solid" style="padding:6px 12px; font-size:0.8rem;">🔊 শুনুন</button>
+                <button type="button" id="btn-reader-copy" class="cs-icon-btn" style="background:#1E293B; color:#FFF; padding:6px 10px; font-size:0.8rem;">📋 কপি</button>
             </div>
         </div>
     </div>

@@ -423,22 +423,42 @@ public class DocScannerActivity extends AppCompatActivity {
         DocumentStore.DocItem existing = currentDocId != null ? DocumentStore.getById(this, currentDocId) : null;
         boolean isLocked = existing != null && existing.locked;
 
-        pm.getMenu().add(0, 1, 0, "✏️ রিনেম করুন");
-        pm.getMenu().add(0, 2, 1, "📁 ফোল্ডারে সরান");
-        pm.getMenu().add(0, 3, 2, "🏷️ ট্যাগ যুক্ত করুন");
-        pm.getMenu().add(0, 7, 3, "📝 হাতের লেখা মোছা");
-        pm.getMenu().add(0, 8, 4, "📺 মোয়ারে রিমুভ");
-        pm.getMenu().add(0, 9, 5, "✨ HD রিস্টোর");
-        pm.getMenu().add(0, 10, 6, isLocked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
-        pm.getMenu().add(0, 4, 7, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
-        pm.getMenu().add(0, 5, 8, "🖨️ প্রিন্ট করুন");
-        pm.getMenu().add(0, 6, 9, "🗑️ ট্র্যাশে পাঠান");
+        pm.getMenu().add(0, 11, 0, "📖 রিডারে পড়ুন");
+        pm.getMenu().add(0, 1, 1, "✏️ রিনেম করুন");
+        pm.getMenu().add(0, 2, 2, "📁 ফোল্ডারে সরান");
+        pm.getMenu().add(0, 3, 3, "🏷️ ট্যাগ যুক্ত করুন");
+        pm.getMenu().add(0, 7, 4, "📝 হাতের লেখা মোছা");
+        pm.getMenu().add(0, 12, 5, "🧼 ওয়াটারমার্ক রিমুভ");
+        pm.getMenu().add(0, 13, 6, "🖼️ ছবি রিস্টোর");
+        pm.getMenu().add(0, 8, 7, "📺 মোয়ারে রিমুভ");
+        pm.getMenu().add(0, 9, 8, "✨ HD রিস্টোর");
+        pm.getMenu().add(0, 10, 9, isLocked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
+        pm.getMenu().add(0, 4, 10, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
+        pm.getMenu().add(0, 5, 11, "🖨️ প্রিন্ট করুন");
+        pm.getMenu().add(0, 6, 12, "🗑️ ট্র্যাশে পাঠান");
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
-            if (id == 1) promptRenameDocument();
+            if (id == 11) {
+                if (currentDocId == null && !filteredPages.isEmpty()) {
+                    DocumentStore.DocItem created = DocumentStore.createDoc(
+                            this,
+                            currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle,
+                            currentDocFolder,
+                            currentDocTags,
+                            new ArrayList<>(filteredPages)
+                    );
+                    currentDocId = created.id;
+                    dirty = false;
+                }
+                Intent ri = new Intent(this, DocumentReaderActivity.class);
+                if (currentDocId != null) ri.putExtra(DocumentReaderActivity.EXTRA_DOC_ID, currentDocId);
+                startActivity(ri);
+            } else if (id == 1) promptRenameDocument();
             else if (id == 2) promptMoveFolder();
             else if (id == 3) promptTagsDialog();
             else if (id == 7) eraseHandwritingOnCurrentPage();
+            else if (id == 12) removeWatermarkOnCurrentPage();
+            else if (id == 13) restorePhotoOnCurrentPage();
             else if (id == 8) removeMoireOnCurrentPage();
             else if (id == 9) hdRestoreCurrentPage();
             else if (id == 10) togglePinLockForCurrentDoc();
@@ -721,6 +741,50 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
+    private void removeWatermarkOnCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "🧼 ওয়াটারমার্ক সরানো হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = rawPages.get(idx);
+        executor.execute(() -> {
+            Bitmap cleaned = NativeImageUtils.removeWatermark(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, cleaned);
+                    filteredPages.set(idx, cleaned);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "🧼 ওয়াটারমার্ক রিমুভ সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void restorePhotoOnCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ছবি বা ডকুমেন্ট নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "🖼️ ছবি রিস্টোর হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = rawPages.get(idx);
+        executor.execute(() -> {
+            Bitmap restored = NativeImageUtils.restoreOldPhoto(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, restored);
+                    filteredPages.set(idx, restored);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "🖼️ ছবি রিস্টোর সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
     private void runPendingAutoActionIfNeeded() {
         if (pendingAutoAction == null || pendingAutoAction.isEmpty() || filteredPages.isEmpty()) return;
         String action = pendingAutoAction;
@@ -731,6 +795,10 @@ public class DocScannerActivity extends AppCompatActivity {
             removeMoireOnCurrentPage();
         } else if ("hd_restore".equals(action)) {
             hdRestoreCurrentPage();
+        } else if ("remove_watermark".equals(action)) {
+            removeWatermarkOnCurrentPage();
+        } else if ("restore_photo".equals(action)) {
+            restorePhotoOnCurrentPage();
         }
     }
 

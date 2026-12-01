@@ -1184,9 +1184,15 @@ public sealed partial class MainForm : Form
         btnMoire.Click += (s, e) => RemoveMoireCurrentDoc();
         var btnHdRestore = CreateOutlineButton("✨ HD শার্প", 122);
         btnHdRestore.Click += (s, e) => HdRestoreCurrentDoc();
+        var btnRmWatermark = CreateOutlineButton("🧼 ওয়াটারমার্ক", 122);
+        btnRmWatermark.Click += (s, e) => RemoveWatermarkCurrentDoc();
+        var btnRestoreOld = CreateOutlineButton("🖼️ ছবি রিস্টোর", 122);
+        btnRestoreOld.Click += (s, e) => RestoreOldPhotoCurrentDoc();
+        var btnReaderDoc = CreateOutlineButton("📖 রিডারে পড়ুন", 122);
+        btnReaderDoc.Click += (s, e) => OpenDocumentReaderDialog(_docProcessedPages.Count > 0 ? _docProcessedPages : _docRawPages, _editingDoc?.Title ?? "ডকুমেন্ট");
         _btnDocPinLock = CreateOutlineButton("🔒 পিন লক", 122);
         _btnDocPinLock.Click += (s, e) => ToggleCurrentEditingDocPinLock();
-        aiEditRow.Controls.AddRange(new Control[] { btnEraseHw, btnMoire, btnHdRestore, _btnDocPinLock });
+        aiEditRow.Controls.AddRange(new Control[] { btnEraseHw, btnMoire, btnHdRestore, btnRmWatermark, btnRestoreOld, btnReaderDoc, _btnDocPinLock });
         enhFlow.Controls.Add(aiEditRow);
 
         enhFlow.Controls.Add(CreateFieldLabel("🎨 ফিল্টার নির্বাচন (৭টি মোড):"));
@@ -1479,6 +1485,28 @@ public sealed partial class MainForm : Form
         _docRawPages[_docCurrentIndex] = sharp;
         ReprocessCurrentDocPage();
         MessageBox.Show("✅ HD শার্প রিস্টোর সম্পন্ন হয়েছে!", "camlab");
+    }
+
+    private void RemoveWatermarkCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var cleaned = NativeEngine.RemoveWatermark(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = cleaned;
+        _docPageFilters[_docCurrentIndex] = 0;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("✅ ওয়াটারমার্ক রিমুভ সম্পন্ন হয়েছে!", "camlab");
+    }
+
+    private void RestoreOldPhotoCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var restored = NativeEngine.RestoreOldPhoto(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = restored;
+        _docPageFilters[_docCurrentIndex] = 0;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("✅ পুরনো ছবি ও ডকুমেন্ট রিস্টোর সম্পন্ন হয়েছে!", "camlab");
     }
 
     private void ImportAndApplyAiTool(string toolTitle, string suffix, Func<Bitmap, Bitmap> processor)
@@ -1853,7 +1881,10 @@ public sealed partial class MainForm : Form
 
         AddGroup("✨ এডিটিং ও AI", new (string, string, Action)[]
         {
+            ("📖", "ডকুমেন্ট রিডার", () => OpenDocumentReaderDialog(_docProcessedPages.Count > 0 ? _docProcessedPages : null, _editingDoc?.Title ?? "ডকুমেন্ট রিডার")),
             ("📝", "হাতের লেখা মোছা", () => ImportAndApplyAiTool("হাতের লেখা মোছা", "CleanPaper", NativeEngine.EraseHandwriting)),
+            ("🧼", "ওয়াটারমার্ক রিমুভ", () => ImportAndApplyAiTool("ওয়াটারমার্ক রিমুভ", "NoWatermark", NativeEngine.RemoveWatermark)),
+            ("🖼️", "ছবি রিস্টোর", () => ImportAndApplyAiTool("ছবি রিস্টোর", "Restored", NativeEngine.RestoreOldPhoto)),
             ("📺", "মোয়ারে রিমুভ", () => ImportAndApplyAiTool("মোয়ারে রিমুভ", "DeMoire", NativeEngine.RemoveMoire)),
             ("✨", "HD রিস্টোর", () => ImportAndApplyAiTool("HD রিস্টোর", "HD", NativeEngine.HdRestoreSharpen)),
             ("🔲", "মোজাইক ব্লার / ডুডল", () => OpenWatermarkStudioWithDrawMode(3))

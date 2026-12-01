@@ -780,6 +780,14 @@ class ImageProcessor {
             case 'hd_restore':
                 ImageProcessor.applyHdRestoreData(imageData);
                 break;
+
+            case 'remove_watermark':
+                ImageProcessor.applyRemoveWatermarkData(imageData);
+                break;
+
+            case 'restore_photo':
+                ImageProcessor.applyRestorePhotoData(imageData);
+                break;
         }
 
         return imageData;
@@ -1012,6 +1020,175 @@ class ImageProcessor {
         const ctx = canvas.getContext('2d');
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         ImageProcessor.applyHdRestoreData(imgData);
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * Offline Watermark Remover — 100% offline
+     * Runs illumination normalization, then whitens pale gray/colored watermark pixels
+     * to pure #FFFFFF while darkening crisp dark printed text.
+     */
+    static applyRemoveWatermarkData(imageData) {
+        ImageProcessor.divideByIlluminationMap(imageData, 0.88);
+        const d = imageData.data;
+        const len = d.length;
+        for (let i = 0; i < len; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            const chroma = maxC - minC;
+
+            if (lum > 152 || (lum > 120 && chroma > 28)) {
+                d[i] = 255;
+                d[i + 1] = 255;
+                d[i + 2] = 255;
+            } else if (lum < 115 && chroma < 35) {
+                const dark = Math.max(0, Math.round(lum * 0.62 - 6));
+                d[i] = dark;
+                d[i + 1] = dark;
+                d[i + 2] = dark;
+            } else if (chroma < 35) {
+                const v = Math.min(255, Math.max(0, Math.round(65 + ((lum - 115) / 37) * 190)));
+                d[i] = v;
+                d[i + 1] = v;
+                d[i + 2] = v;
+            } else {
+                d[i] = Math.max(0, Math.round(r * 0.85));
+                d[i + 1] = Math.max(0, Math.round(g * 0.85));
+                d[i + 2] = Math.max(0, Math.round(b * 0.85));
+            }
+        }
+        return imageData;
+    }
+
+    static removeWatermark(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyFilter(imgData, 'remove_watermark');
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * Offline Photo & Faded Document Restore — 100% offline
+     * Applies gentle edge-preserving noise smoothing, histogram contrast stretch (2%..98%),
+     * gentle saturation lift (1.18x), and unsharp sharpening via applySharpen.
+     */
+    static applyRestorePhotoData(imageData) {
+        const w = imageData.width;
+        const h = imageData.height;
+        const d = imageData.data;
+        const len = d.length;
+        if (w < 3 || h < 3) return imageData;
+
+        // 1. Gentle edge-preserving 3x3 noise smoothing
+        const src = new Uint8ClampedArray(d);
+        for (let y = 1; y < h - 1; y++) {
+            const row = y * w;
+            for (let x = 1; x < w - 1; x++) {
+                const idx = (row + x) * 4;
+                const r0 = src[idx], g0 = src[idx + 1], b0 = src[idx + 2];
+                let wSum = 3.5;
+                let rSum = r0 * 3.5, gSum = g0 * 3.5, bSum = b0 * 3.5;
+
+                for (let oy = -1; oy <= 1; oy++) {
+                    const nRow = (y + oy) * w;
+                    for (let ox = -1; ox <= 1; ox++) {
+                        if (ox === 0 && oy === 0) continue;
+                        const nIdx = (nRow + x + ox) * 4;
+                        const nr = src[nIdx], ng = src[nIdx + 1], nb = src[nIdx + 2];
+                        const diff = Math.abs(nr - r0) + Math.abs(ng - g0) + Math.abs(nb - b0);
+                        if (diff < 48) {
+                            const spatial = (ox !== 0 && oy !== 0) ? 0.5 : 1.0;
+                            const weight = spatial * (1 - diff / 56);
+                            rSum += nr * weight;
+                            gSum += ng * weight;
+                            bSum += nb * weight;
+                            wSum += weight;
+                        }
+                    }
+                }
+                d[idx] = Math.round(rSum / wSum);
+                d[idx + 1] = Math.round(gSum / wSum);
+                d[idx + 2] = Math.round(bSum / wSum);
+            }
+        }
+
+        // 2. Histogram contrast stretch (2%..98%)
+        const histL = new Int32Array(256);
+        const histR = new Int32Array(256);
+        const histG = new Int32Array(256);
+        const histB = new Int32Array(256);
+        const total = w * h;
+
+        for (let i = 0; i < len; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            const lum = Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)));
+            histL[lum]++;
+            histR[r]++;
+            histG[g]++;
+            histB[b]++;
+        }
+
+        const findBounds = (hist) => {
+            const loTarget = total * 0.02;
+            const hiTarget = total * 0.98;
+            let acc = 0, lo = 0, hi = 255, foundLo = false;
+            for (let v = 0; v < 256; v++) {
+                acc += hist[v];
+                if (!foundLo && acc >= loTarget) { lo = v; foundLo = true; }
+                if (acc >= hiTarget) { hi = v; break; }
+            }
+            return [lo, hi];
+        };
+
+        const [lLo, lHi] = findBounds(histL);
+        const [rLo, rHi] = findBounds(histR);
+        const [gLo, gHi] = findBounds(histG);
+        const [bLo, bHi] = findBounds(histB);
+
+        const doStretch = (lHi - lLo) >= 16;
+        const loR = lLo * 0.65 + rLo * 0.35, hiR = lHi * 0.65 + rHi * 0.35;
+        const loG = lLo * 0.65 + gLo * 0.35, hiG = lHi * 0.65 + gHi * 0.35;
+        const loB = lLo * 0.65 + bLo * 0.35, hiB = lHi * 0.65 + bHi * 0.35;
+        const rangeR = Math.max(16, hiR - loR);
+        const rangeG = Math.max(16, hiG - loG);
+        const rangeB = Math.max(16, hiB - loB);
+
+        // 3. Apply stretch + gentle saturation lift (1.18x)
+        for (let i = 0; i < len; i += 4) {
+            let r = d[i], g = d[i + 1], b = d[i + 2];
+            if (doStretch) {
+                r = Math.min(255, Math.max(0, ((r - loR) * 255) / rangeR));
+                g = Math.min(255, Math.max(0, ((g - loG) * 255) / rangeG));
+                b = Math.min(255, Math.max(0, ((b - loB) * 255) / rangeB));
+            }
+            const avg = (r + g + b) / 3;
+            d[i] = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.18)));
+            d[i + 1] = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.18)));
+            d[i + 2] = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.18)));
+        }
+
+        // 4. Unsharp sharpening via applySharpen blended gently to avoid ringing halos
+        const preSharp = new Uint8ClampedArray(d);
+        ImageProcessor.applySharpen(imageData);
+        for (let i = 0; i < len; i += 4) {
+            d[i] = Math.min(255, Math.max(0, Math.round(preSharp[i] * 0.45 + d[i] * 0.55)));
+            d[i + 1] = Math.min(255, Math.max(0, Math.round(preSharp[i + 1] * 0.45 + d[i + 1] * 0.55)));
+            d[i + 2] = Math.min(255, Math.max(0, Math.round(preSharp[i + 2] * 0.45 + d[i + 2] * 0.55)));
+        }
+
+        return imageData;
+    }
+
+    static restorePhoto(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyFilter(imgData, 'restore_photo');
         ctx.putImageData(imgData, 0, 0);
         return canvas;
     }

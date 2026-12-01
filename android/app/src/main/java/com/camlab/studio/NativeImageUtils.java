@@ -811,10 +811,10 @@ public final class NativeImageUtils {
                                                 byte[] gradBytes, byte[] rgbBytes, int sw, int sh) {
         double totalArea = sw * (double) sh;
         double qArea = polygonArea(pts);
-        if (qArea < totalArea * 0.12 || qArea > totalArea * 0.95) return -1;
+        if (qArea < totalArea * 0.06 || qArea > totalArea * 0.985) return -1;
 
         double rectangularity = contourArea > 0 ? Math.min(1.0, contourArea / Math.max(1.0, qArea)) : 0.90;
-        if (rectangularity < 0.70) return -1;
+        if (rectangularity < 0.65) return -1;
 
         double topW = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         double botW = Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y);
@@ -822,16 +822,16 @@ public final class NativeImageUtils {
         double rightH = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
         double avgW = (topW + botW) * 0.5;
         double avgH = (leftH + rightH) * 0.5;
-        if (avgW < sw * 0.20 || avgH < sh * 0.20) return -1;
+        if (avgW < sw * 0.16 || avgH < sh * 0.16) return -1;
         double aspect = avgW / Math.max(1.0, avgH);
-        if (aspect < 0.35 || aspect > 2.8) return -1;
+        if (aspect < 0.30 || aspect > 3.2) return -1;
 
-        // Check all 4 interior angles (real perspective A4/ID/Book corners are ~55..125 deg)
+        // Check all 4 interior angles (real perspective A4/ID/Book corners are ~42..138 deg)
         double anglePenalty = 0;
         for (int i = 0; i < 4; i++) {
             double ang = cornerAngleDeg(pts[(i + 3) % 4], pts[i], pts[(i + 1) % 4]);
-            if (ang < 52 || ang > 128) return -1;
-            anglePenalty += Math.abs(90.0 - ang) / 38.0;
+            if (ang < 42 || ang > 138) return -1;
+            anglePenalty += Math.abs(90.0 - ang) / 48.0;
         }
         double angleScore = Math.max(0.0, 1.0 - (anglePenalty / 4.0));
 
@@ -1115,9 +1115,9 @@ public final class NativeImageUtils {
     public static PointF[] detectBestDocumentQuad(Bitmap frame, PointF[] liveHintQuad) {
         if (frame == null) return liveHintQuad;
 
-        // Stage 0 (Primary): Offline Neural AI Corner Detection (DocAligner LCNet-100 BiFPN ONNX)
+        // Stage 0 (Primary): Offline Dual-Brain Neural AI Corner Detection (FastViT-T8 + LCNet-050 Point ONNX)
         AiDocumentDetector.AiQuadResult aiRes = AiDocumentDetector.detectQuad(frame);
-        if (aiRes != null && aiRes.quad != null && aiRes.confidence >= 0.48f) {
+        if (aiRes != null && aiRes.quad != null && aiRes.confidence >= 0.36f) {
             return aiRes.quad;
         }
 
@@ -2119,5 +2119,93 @@ public final class NativeImageUtils {
         footerPaint.setTextSize(dpi * 0.048f);
         c.drawText("camlab Print Studio | " + cols + " Photos/Row • " + count + " Total", margin, sheetH - dpi * 0.14f, footerPaint);
         return sheet;
+    }
+
+    /**
+     * Offline Smart Watermark Remover: strips faint diagonal gray/colored watermarks
+     * (bright/semi-transparent overlays) to crisp white while preserving dark printed text.
+     */
+    public static Bitmap removeWatermark(Bitmap src) {
+        if (src == null) return null;
+        Bitmap base = src.copy(Bitmap.Config.ARGB_8888, true);
+        if (ensureOpenCV()) {
+            try {
+                Mat rgba = new Mat();
+                Utils.bitmapToMat(base, rgba);
+                Mat rgb = new Mat();
+                Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+                Mat flat = removeDocumentShadowsRgb(rgb, 0.90);
+                Mat outRgba = new Mat();
+                Imgproc.cvtColor(flat, outRgba, Imgproc.COLOR_RGB2RGBA);
+                Utils.matToBitmap(outRgba, base);
+                rgba.release(); rgb.release(); flat.release(); outRgba.release();
+            } catch (Exception ignored) {}
+        }
+        int w = base.getWidth(), h = base.getHeight();
+        int[] px = new int[w * h];
+        base.getPixels(px, 0, w, 0, 0, w, h);
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+            int lum = (r * 299 + g * 587 + b * 114) / 1000;
+            int mx = Math.max(r, Math.max(g, b));
+            int mn = Math.min(r, Math.min(g, b));
+            int chroma = mx - mn;
+            // Light gray watermark OR pale colored diagonal watermark -> clean white paper
+            if (lum > 152 || (lum > 120 && chroma > 28)) {
+                px[i] = Color.WHITE;
+            } else if (lum < 115 && chroma < 35) {
+                // Darken crisp black text slightly
+                int d = Math.max(0, (int) (lum * 0.72));
+                px[i] = Color.rgb(d, d, d);
+            }
+        }
+        base.setPixels(px, 0, w, 0, 0, w, h);
+        return base;
+    }
+
+    /**
+     * Offline Faded Photo & Old Document Restorer: denoise + CLAHE contrast + saturation lift + sharpen.
+     */
+    public static Bitmap restoreOldPhoto(Bitmap src) {
+        if (src == null) return null;
+        if (!ensureOpenCV()) return adjustBrightnessContrast(src, 8f, 1.22f);
+        try {
+            Mat rgba = new Mat();
+            Utils.bitmapToMat(src, rgba);
+            Mat rgb = new Mat();
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+            Mat smooth = new Mat();
+            Imgproc.bilateralFilter(rgb, smooth, 7, 45, 45);
+            Mat lab = new Mat();
+            Imgproc.cvtColor(smooth, lab, Imgproc.COLOR_RGB2Lab);
+            List<Mat> ch = new ArrayList<>();
+            Core.split(lab, ch);
+            Imgproc.createCLAHE(2.2, new Size(8, 8)).apply(ch.get(0), ch.get(0));
+            Core.merge(ch, lab);
+            Mat restored = new Mat();
+            Imgproc.cvtColor(lab, restored, Imgproc.COLOR_Lab2RGB);
+            Mat hsv = new Mat();
+            Imgproc.cvtColor(restored, hsv, Imgproc.COLOR_RGB2HSV);
+            List<Mat> hCh = new ArrayList<>();
+            Core.split(hsv, hCh);
+            hCh.get(1).convertTo(hCh.get(1), CvType.CV_8UC1, 1.18, 0);
+            Core.merge(hCh, hsv);
+            Imgproc.cvtColor(hsv, restored, Imgproc.COLOR_HSV2RGB);
+            Mat blur = new Mat();
+            Imgproc.GaussianBlur(restored, blur, new Size(0, 0), 1.4);
+            Core.addWeighted(restored, 1.45, blur, -0.45, 0, restored);
+            Mat outRgba = new Mat();
+            Imgproc.cvtColor(restored, outRgba, Imgproc.COLOR_RGB2RGBA);
+            Bitmap out = Bitmap.createBitmap(outRgba.cols(), outRgba.rows(), Bitmap.Config.ARGB_8888);
+            Utils.matToBitmap(outRgba, out);
+            for (Mat m : ch) m.release();
+            for (Mat m : hCh) m.release();
+            rgba.release(); rgb.release(); smooth.release(); lab.release();
+            restored.release(); hsv.release(); blur.release(); outRgba.release();
+            return out;
+        } catch (Exception e) {
+            return adjustBrightnessContrast(src, 8f, 1.22f);
+        }
     }
 }

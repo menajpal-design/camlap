@@ -1,4 +1,7 @@
-DocAligner Document Corner Detection Model (lcnet100_h_e_bifpn_256_fp32.onnx)
+DocAligner Dual-Brain Document Corner Detection Models:
+1. doc_aligner_fastvit_t8.onnx (fastvit_t8_h_e_bifpn_256_fp32.onnx) — Heatmap Vision Transformer
+2. doc_aligner_point_lcnet050.onnx (lcnet050_p_multi_decoder_l3_d64_256_fp32.onnx) — Direct 4-Corner Point Regressor
+
 Source: https://github.com/DocsaidLab/DocAligner
 Copyright DocsaidLab
 Licensed under the Apache License, Version 2.0 (the "License");

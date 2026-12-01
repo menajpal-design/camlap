@@ -1341,8 +1341,17 @@ function setupActionSheets() {
                 case 'lock':
                     handleToggleDocLock(doc.id);
                     break;
+                case 'open-reader':
+                    openDocumentReaderModal(doc.id);
+                    break;
                 case 'erase-handwriting':
                     applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+                    break;
+                case 'remove-watermark':
+                    applyImageEnhancementToActiveDoc('removeWatermark', 'ওয়াটারমার্ক সফলভাবে রিমুভ করা হয়েছে!', '🧼');
+                    break;
+                case 'restore-photo':
+                    applyImageEnhancementToActiveDoc('restorePhoto', 'পুরনো ছবি ও ডকুমেন্ট রিস্টোর সম্পন্ন!', '🖼️');
                     break;
                 case 'demoire':
                     applyImageEnhancementToActiveDoc('removeMoire', 'স্ক্রিন মোয়ারে লাইন রিমুভ সম্পন্ন!', '📺');
@@ -4271,8 +4280,17 @@ function setupToolsHub() {
                 case 'tool-ocr':
                     navigateToScreen('screen-ocr');
                     break;
+                case 'tool-doc-reader':
+                    openDocumentReaderModal(activeDoc ? activeDoc.id : null);
+                    break;
                 case 'tool-erase-handwriting':
                     applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+                    break;
+                case 'tool-remove-watermark':
+                    applyImageEnhancementToActiveDoc('removeWatermark', 'ওয়াটারমার্ক সফলভাবে রিমুভ করা হয়েছে!', '🧼');
+                    break;
+                case 'tool-restore-photo':
+                    applyImageEnhancementToActiveDoc('restorePhoto', 'পুরনো ছবি ও ডকুমেন্ট রিস্টোর সম্পন্ন!', '🖼️');
                     break;
                 case 'tool-demoire':
                     applyImageEnhancementToActiveDoc('removeMoire', 'স্ক্রিন মোয়ারে লাইন সফলভাবে রিমুভ হয়েছে!', '📺');
@@ -5849,4 +5867,259 @@ async function cleanAppCache() {
 
     updateMeStorageMeter();
     showComfortToast(`ক্যাশ পরিষ্কার সম্পন্ন! (${formatBytesBn(beforeBytes)} মুক্ত হয়েছে — সেভ করা ডকুমেন্ট নিরাপদ)`, '🧹', 3500);
+}
+
+/* =========================================================================
+ * BUILT-IN OFFLINE DOCUMENT READER CONTROLLER (PDF / TXT / HTML / CSV / IMG)
+ * ========================================================================= */
+const _readerState = {
+    mode: 'empty', // 'pages' | 'text' | 'pdf' | 'empty'
+    key: 'default',
+    title: '📖 ডকুমেন্ট রিডার',
+    pages: [],
+    text: '',
+    pdfUrl: null,
+    pageIdx: 0,
+    zoom: 100,
+    theme: 'day',
+    speaking: false,
+    wired: false
+};
+
+function _getReaderBookmarks() {
+    try { return JSON.parse(localStorage.getItem('camlab_reader_bookmarks') || '{}'); }
+    catch (_) { return {}; }
+}
+
+function _saveReaderBookmarks(obj) {
+    try { localStorage.setItem('camlab_reader_bookmarks', JSON.stringify(obj)); } catch (_) {}
+}
+
+function _stopReaderTts() {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    _readerState.speaking = false;
+    const btn = document.getElementById('btn-reader-tts');
+    if (btn) btn.textContent = '🔊 শুনুন';
+}
+
+function _applyReaderTheme(theme) {
+    _readerState.theme = theme;
+    const shell = document.getElementById('reader-shell');
+    const body = document.getElementById('reader-body');
+    const bg = theme === 'sepia' ? '#F5ECD7' : (theme === 'dark' ? '#0F172A' : '#FFFFFF');
+    const fg = theme === 'sepia' ? '#3B2F2F' : (theme === 'dark' ? '#F1F5F9' : '#0F172A');
+    if (shell) { shell.style.background = bg; shell.style.color = fg; }
+    if (body) { body.style.background = bg; body.style.color = fg; }
+    ['day', 'sepia', 'dark'].forEach(t => {
+        const b = document.getElementById('btn-reader-theme-' + t);
+        if (b) b.classList.toggle('cs-btn-teal-solid', t === theme);
+    });
+}
+
+function _renderReaderContent() {
+    const body = document.getElementById('reader-body');
+    const titleEl = document.getElementById('reader-doc-title');
+    const pageInfo = document.getElementById('reader-page-info');
+    const zoomEl = document.getElementById('reader-zoom-pct');
+    const bmBtn = document.getElementById('btn-reader-bookmark');
+    if (!body) return;
+
+    if (titleEl) titleEl.textContent = _readerState.title;
+    if (zoomEl) zoomEl.textContent = _readerState.zoom + '%';
+
+    const bms = _getReaderBookmarks();
+    const isBm = bms[_readerState.key] === _readerState.pageIdx && _readerState.mode !== 'empty';
+    if (bmBtn) bmBtn.classList.toggle('cs-btn-teal-solid', isBm);
+
+    if (_readerState.mode === 'pages' && _readerState.pages.length > 0) {
+        const src = _readerState.pages[_readerState.pageIdx];
+        body.innerHTML = `<img src="${src}" alt="Page" style="width:${_readerState.zoom}%; max-width:none; border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.18);">`;
+        if (pageInfo) pageInfo.textContent = `পেজ ${_readerState.pageIdx + 1} / ${_readerState.pages.length}`;
+    } else if (_readerState.mode === 'pdf' && _readerState.pdfUrl) {
+        body.innerHTML = `<iframe src="${_readerState.pdfUrl}" style="width:100%; height:76vh; border:0; border-radius:8px; background:#FFF;"></iframe>`;
+        if (pageInfo) pageInfo.textContent = 'PDF ভিউয়ার';
+    } else if (_readerState.mode === 'text') {
+        const q = (document.getElementById('reader-search-input')?.value || '').trim();
+        let safe = _readerState.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        if (q) {
+            const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            safe = safe.replace(new RegExp(esc, 'gi'), m => `<mark style="background:#FDE047;color:#0F172A;padding:0 2px;border-radius:3px;">${m}</mark>`);
+        }
+        const fontPx = Math.round(15 * (_readerState.zoom / 100));
+        body.innerHTML = `<pre style="width:100%; max-width:760px; white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:${fontPx}px; line-height:1.65; margin:0;">${safe}</pre>`;
+        if (pageInfo) pageInfo.textContent = 'টেক্সট মোড';
+    } else {
+        body.innerHTML = `<div style="margin:auto; text-align:center; color:#64748B;">📖 পড়ার জন্য উপরে '📂 ফাইল' চাপুন (PDF, TXT, HTML, CSV বা যেকোনো ছবি)</div>`;
+        if (pageInfo) pageInfo.textContent = 'পেজ 0 / 0';
+    }
+}
+
+function _wireDocumentReaderOnce() {
+    if (_readerState.wired) return;
+    _readerState.wired = true;
+
+    document.getElementById('btn-reader-close')?.addEventListener('click', () => {
+        _stopReaderTts();
+        if (_readerState.pdfUrl) {
+            try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) {}
+            _readerState.pdfUrl = null;
+        }
+        const m = document.getElementById('cs-reader-modal');
+        if (m) m.style.display = 'none';
+    });
+
+    document.getElementById('btn-reader-theme-day')?.addEventListener('click', () => _applyReaderTheme('day'));
+    document.getElementById('btn-reader-theme-sepia')?.addEventListener('click', () => _applyReaderTheme('sepia'));
+    document.getElementById('btn-reader-theme-dark')?.addEventListener('click', () => _applyReaderTheme('dark'));
+
+    document.getElementById('btn-reader-zoom-out')?.addEventListener('click', () => {
+        _readerState.zoom = Math.max(60, _readerState.zoom - 20);
+        _renderReaderContent();
+    });
+    document.getElementById('btn-reader-zoom-in')?.addEventListener('click', () => {
+        _readerState.zoom = Math.min(220, _readerState.zoom + 20);
+        _renderReaderContent();
+    });
+
+    document.getElementById('btn-reader-prev')?.addEventListener('click', () => {
+        if (_readerState.mode === 'pages' && _readerState.pageIdx > 0) {
+            _readerState.pageIdx--;
+            _renderReaderContent();
+        }
+    });
+    document.getElementById('btn-reader-next')?.addEventListener('click', () => {
+        if (_readerState.mode === 'pages' && _readerState.pageIdx < _readerState.pages.length - 1) {
+            _readerState.pageIdx++;
+            _renderReaderContent();
+        }
+    });
+
+    document.getElementById('reader-search-input')?.addEventListener('input', () => {
+        if (_readerState.mode === 'text') _renderReaderContent();
+    });
+
+    document.getElementById('btn-reader-bookmark')?.addEventListener('click', () => {
+        if (_readerState.mode === 'empty') return;
+        const bms = _getReaderBookmarks();
+        if (bms[_readerState.key] === _readerState.pageIdx) {
+            delete bms[_readerState.key];
+            showComfortToast('বুকমার্ক সরানো হয়েছে', '🔖');
+        } else {
+            bms[_readerState.key] = _readerState.pageIdx;
+            showComfortToast(`পেজ ${_readerState.pageIdx + 1} বুকমার্ক করা হয়েছে!`, '🔖');
+        }
+        _saveReaderBookmarks(bms);
+        _renderReaderContent();
+    });
+
+    document.getElementById('btn-reader-copy')?.addEventListener('click', async () => {
+        const txt = _readerState.mode === 'text' ? _readerState.text : (document.getElementById('ocr-output')?.value || '');
+        if (!txt.trim()) {
+            showComfortToast('কপি করার জন্য টেক্সট নেই — OCR ব্যবহার করুন', 'ℹ️');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(txt);
+            showComfortToast('টেক্সট কপি হয়েছে!', '📋');
+        } catch (_) {
+            alert(txt.slice(0, 1200));
+        }
+    });
+
+    document.getElementById('btn-reader-tts')?.addEventListener('click', () => {
+        if (_readerState.speaking) {
+            _stopReaderTts();
+            return;
+        }
+        if (!window.speechSynthesis) {
+            showComfortToast('এই ব্রাউজারে ভয়েস রিড-অ্যালাউড সাপোর্ট নেই', 'ℹ️');
+            return;
+        }
+        const txt = _readerState.mode === 'text' ? _readerState.text : (document.getElementById('ocr-output')?.value || _readerState.title);
+        if (!txt || !txt.trim()) return;
+        const u = new SpeechSynthesisUtterance(txt.slice(0, 3500));
+        u.lang = /[\u0980-\u09FF]/.test(txt) ? 'bn-BD' : 'en-US';
+        u.onend = () => _stopReaderTts();
+        u.onerror = () => _stopReaderTts();
+        _readerState.speaking = true;
+        const btn = document.getElementById('btn-reader-tts');
+        if (btn) btn.textContent = '⏹️ থামুন';
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+    });
+
+    document.getElementById('reader-file-input')?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        _stopReaderTts();
+        _readerState.key = 'file_' + file.name;
+        _readerState.title = '📖 ' + file.name;
+        _readerState.pageIdx = 0;
+        const nameLow = file.name.toLowerCase();
+        if (file.type === 'application/pdf' || nameLow.endsWith('.pdf')) {
+            if (_readerState.pdfUrl) { try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) {} }
+            _readerState.pdfUrl = URL.createObjectURL(file);
+            _readerState.mode = 'pdf';
+            _renderReaderContent();
+        } else if (file.type.startsWith('image/')) {
+            const r = new FileReader();
+            r.onload = (ev) => {
+                _readerState.pages = [ev.target.result];
+                _readerState.mode = 'pages';
+                _renderReaderContent();
+            };
+            r.readAsDataURL(file);
+        } else {
+            const r = new FileReader();
+            r.onload = (ev) => {
+                let txt = String(ev.target.result || '');
+                if (nameLow.endsWith('.html') || nameLow.endsWith('.htm') || nameLow.endsWith('.doc')) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = txt;
+                    txt = tmp.textContent || tmp.innerText || txt;
+                }
+                _readerState.text = txt;
+                _readerState.mode = 'text';
+                _renderReaderContent();
+            };
+            r.readAsText(file);
+        }
+        e.target.value = '';
+    });
+}
+
+function openDocumentReaderModal(docId = null) {
+    _wireDocumentReaderOnce();
+    _stopReaderTts();
+    const modal = document.getElementById('cs-reader-modal');
+    if (!modal) return;
+    _readerState.zoom = 100;
+
+    if (docId) {
+        const doc = csEngine.documents.find(d => d.id === docId);
+        if (doc && doc.pages && doc.pages.length > 0) {
+            _readerState.mode = 'pages';
+            _readerState.key = 'doc_' + doc.id;
+            _readerState.title = '📖 ' + doc.title;
+            _readerState.pages = doc.pages;
+            const bms = _getReaderBookmarks();
+            const savedIdx = bms[_readerState.key];
+            _readerState.pageIdx = (typeof savedIdx === 'number' && savedIdx >= 0 && savedIdx < doc.pages.length) ? savedIdx : 0;
+        }
+    } else if (_readerState.mode === 'empty' && csEngine.documents.length > 0) {
+        const first = csEngine.documents[0];
+        if (first && first.pages && first.pages.length > 0) {
+            _readerState.mode = 'pages';
+            _readerState.key = 'doc_' + first.id;
+            _readerState.title = '📖 ' + first.title;
+            _readerState.pages = first.pages;
+            _readerState.pageIdx = 0;
+        }
+    }
+
+    _applyReaderTheme(_readerState.theme);
+    _renderReaderContent();
+    modal.style.display = 'flex';
 }

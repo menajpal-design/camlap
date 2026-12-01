@@ -937,9 +937,9 @@ public static class NativeEngine
         int w = src.Width, h = src.Height;
         if (w < 60 || h < 60) return DefaultQuad();
 
-        // Stage 0 (Primary): Offline Neural AI Corner Detection (DocAligner LCNet-100 BiFPN ONNX)
+        // Stage 0 (Primary): Offline Dual-Brain Neural AI Corner Detection (FastViT-T8 + LCNet-050 Point ONNX)
         var aiRes = AiDocDetector.DetectQuad(src);
-        if (aiRes != null && aiRes.Confidence >= 0.48f)
+        if (aiRes != null && aiRes.Confidence >= 0.36f)
         {
             return aiRes.Quad;
         }
@@ -1770,6 +1770,193 @@ public static class NativeEngine
                 float finalB = (sharpB - 128f) * contrast + 132f;
                 float finalG = (sharpG - 128f) * contrast + 132f;
                 float finalR = (sharpR - 128f) * contrast + 132f;
+
+                dstBuf[o11] = (byte)Math.Clamp(Math.Round(finalB), 0, 255);
+                dstBuf[o11 + 1] = (byte)Math.Clamp(Math.Round(finalG), 0, 255);
+                dstBuf[o11 + 2] = (byte)Math.Clamp(Math.Round(finalR), 0, 255);
+                dstBuf[o11 + 3] = 255;
+            }
+        }
+
+        WriteBgraBytes(outBmp, dstBuf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Removes light-gray and pale-colored diagonal watermarks from documents by normalizing
+    /// illumination via RemoveDocumentShadows(src, 0.90f), whitening pale watermark pixels to pure
+    /// white, and darkening crisp low-chroma black text.
+    /// </summary>
+    public static Bitmap RemoveWatermark(Bitmap src)
+    {
+        using var shadowClean = RemoveDocumentShadows(src, 0.90f);
+        int w = shadowClean.Width, h = shadowClean.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp))
+            g.DrawImage(shadowClean, 0, 0, w, h);
+
+        byte[] buf = ExtractBgraBytes(outBmp, out int stride);
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int off = row + x * 4;
+                int b = buf[off];
+                int gCol = buf[off + 1];
+                int r = buf[off + 2];
+
+                int lum = (r * 299 + gCol * 587 + b * 114) / 1000;
+                int maxC = Math.Max(r, Math.Max(gCol, b));
+                int minC = Math.Min(r, Math.Min(gCol, b));
+                int chroma = maxC - minC;
+
+                if (lum > 152 || (lum > 120 && chroma > 28))
+                {
+                    buf[off] = 255;
+                    buf[off + 1] = 255;
+                    buf[off + 2] = 255;
+                    buf[off + 3] = 255;
+                }
+                else if (lum < 115 && chroma < 35)
+                {
+                    buf[off] = (byte)Math.Clamp((int)Math.Round(b * 0.58), 0, 255);
+                    buf[off + 1] = (byte)Math.Clamp((int)Math.Round(gCol * 0.58), 0, 255);
+                    buf[off + 2] = (byte)Math.Clamp((int)Math.Round(r * 0.58), 0, 255);
+                    buf[off + 3] = 255;
+                }
+                else
+                {
+                    float t = Math.Clamp((lum - 115f) / 37f, 0f, 1f);
+                    float lift = t * 0.55f;
+                    buf[off] = (byte)Math.Clamp((int)Math.Round(b + (255 - b) * lift), 0, 255);
+                    buf[off + 1] = (byte)Math.Clamp((int)Math.Round(gCol + (255 - gCol) * lift), 0, 255);
+                    buf[off + 2] = (byte)Math.Clamp((int)Math.Round(r + (255 - r) * lift), 0, 255);
+                    buf[off + 3] = 255;
+                }
+            }
+        }
+
+        WriteBgraBytes(outBmp, buf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Restores faded photos and aged documents via per-channel 2%..98% histogram contrast stretch,
+    /// gentle 1.18x saturation lift, and 3x3 Gaussian unsharp mask sharpening.
+    /// </summary>
+    public static Bitmap RestoreOldPhoto(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp))
+            g.DrawImage(src, 0, 0, w, h);
+
+        if (w < 4 || h < 4) return outBmp;
+
+        byte[] buf = ExtractBgraBytes(outBmp, out int stride);
+        int[] histB = new int[256];
+        int[] histG = new int[256];
+        int[] histR = new int[256];
+        int totalPx = w * h;
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int off = row + x * 4;
+                histB[buf[off]]++;
+                histG[buf[off + 1]]++;
+                histR[buf[off + 2]]++;
+            }
+        }
+
+        static (int Lo, int Hi) FindPercentiles(int[] hist, int total)
+        {
+            int lowTarget = Math.Max(0, (int)(total * 0.02));
+            int highTarget = Math.Max(lowTarget + 1, (int)(total * 0.98));
+            int acc = 0, lo = 0, hi = 255;
+            bool foundLo = false;
+            for (int i = 0; i < 256; i++)
+            {
+                acc += hist[i];
+                if (!foundLo && acc >= lowTarget) { lo = i; foundLo = true; }
+                if (acc >= highTarget) { hi = i; break; }
+            }
+            if (hi - lo < 12) { lo = 0; hi = 255; }
+            return (lo, hi);
+        }
+
+        var (loB, hiB) = FindPercentiles(histB, totalPx);
+        var (loG, hiG) = FindPercentiles(histG, totalPx);
+        var (loR, hiR) = FindPercentiles(histR, totalPx);
+
+        float scaleB = 255f / (hiB - loB);
+        float scaleG = 255f / (hiG - loG);
+        float scaleR = 255f / (hiR - loR);
+
+        byte[] stretched = new byte[buf.Length];
+        const float satFactor = 1.18f;
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int off = row + x * 4;
+                float sb = Math.Clamp((buf[off] - loB) * scaleB, 0f, 255f);
+                float sg = Math.Clamp((buf[off + 1] - loG) * scaleG, 0f, 255f);
+                float sr = Math.Clamp((buf[off + 2] - loR) * scaleR, 0f, 255f);
+
+                float lum = 0.299f * sr + 0.587f * sg + 0.114f * sb;
+                float outB = lum + (sb - lum) * satFactor;
+                float outG = lum + (sg - lum) * satFactor;
+                float outR = lum + (sr - lum) * satFactor;
+
+                stretched[off] = (byte)Math.Clamp(Math.Round(outB), 0, 255);
+                stretched[off + 1] = (byte)Math.Clamp(Math.Round(outG), 0, 255);
+                stretched[off + 2] = (byte)Math.Clamp(Math.Round(outR), 0, 255);
+                stretched[off + 3] = 255;
+            }
+        }
+
+        byte[] dstBuf = new byte[buf.Length];
+        const float sharpAmount = 0.90f;
+
+        for (int y = 0; y < h; y++)
+        {
+            int yPrev = Math.Max(0, y - 1) * stride;
+            int yCurr = y * stride;
+            int yNext = Math.Min(h - 1, y + 1) * stride;
+
+            for (int x = 0; x < w; x++)
+            {
+                int xPrev = Math.Max(0, x - 1) * 4;
+                int xCurr = x * 4;
+                int xNext = Math.Min(w - 1, x + 1) * 4;
+
+                int o00 = yPrev + xPrev, o10 = yPrev + xCurr, o20 = yPrev + xNext;
+                int o01 = yCurr + xPrev, o11 = yCurr + xCurr, o21 = yCurr + xNext;
+                int o02 = yNext + xPrev, o12 = yNext + xCurr, o22 = yNext + xNext;
+
+                float blurB = (stretched[o00] + 2f * stretched[o10] + stretched[o20] +
+                               2f * stretched[o01] + 4f * stretched[o11] + 2f * stretched[o21] +
+                               stretched[o02] + 2f * stretched[o12] + stretched[o22]) / 16f;
+                float blurG = (stretched[o00 + 1] + 2f * stretched[o10 + 1] + stretched[o20 + 1] +
+                               2f * stretched[o01 + 1] + 4f * stretched[o11 + 1] + 2f * stretched[o21 + 1] +
+                               stretched[o02 + 1] + 2f * stretched[o12 + 1] + stretched[o22 + 1]) / 16f;
+                float blurR = (stretched[o00 + 2] + 2f * stretched[o10 + 2] + stretched[o20 + 2] +
+                               2f * stretched[o01 + 2] + 4f * stretched[o11 + 2] + 2f * stretched[o21 + 2] +
+                               stretched[o02 + 2] + 2f * stretched[o12 + 2] + stretched[o22 + 2]) / 16f;
+
+                float origB = stretched[o11];
+                float origG = stretched[o11 + 1];
+                float origR = stretched[o11 + 2];
+
+                float finalB = origB + sharpAmount * (origB - blurB);
+                float finalG = origG + sharpAmount * (origG - blurG);
+                float finalR = origR + sharpAmount * (origR - blurR);
 
                 dstBuf[o11] = (byte)Math.Clamp(Math.Round(finalB), 0, 255);
                 dstBuf[o11 + 1] = (byte)Math.Clamp(Math.Round(finalG), 0, 255);

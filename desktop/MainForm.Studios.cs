@@ -1611,4 +1611,219 @@ public sealed partial class MainForm
             RefreshVaultList();
         }
     }
+
+    private void OpenDocumentReaderDialog(List<Bitmap>? initialPages, string initialTitle)
+    {
+        var dlg = new Form
+        {
+            Text = "camlab — 📖 ডকুমেন্ট রিডার",
+            Size = new Size(1060, 740),
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = Color.White,
+            Font = new Font("Segoe UI", 9.5f)
+        };
+
+        var pages = new List<Bitmap>();
+        if (initialPages != null)
+        {
+            foreach (var p in initialPages) pages.Add(new Bitmap(p));
+        }
+        bool textMode = false;
+        string loadedText = "";
+        int curIdx = 0;
+        int zoomPct = 100;
+        int bookmarkedPage = -1;
+
+        var topBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 46,
+            BackColor = Color.FromArgb(15, 23, 42),
+            Padding = new Padding(8, 7, 8, 6),
+            WrapContents = false
+        };
+        var lblTitle = new Label
+        {
+            Text = "📖 " + (string.IsNullOrWhiteSpace(initialTitle) ? "ডকুমেন্ট রিডার" : initialTitle),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            AutoSize = false,
+            Width = 260,
+            Height = 30,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var btnOpenFile = CreatePrimaryButton("📂 ফাইল খুলুন", 112);
+        btnOpenFile.Height = 30;
+        var btnDay = CreateOutlineButton("☀️ দিন", 64); btnDay.Height = 30;
+        var btnSepia = CreateOutlineButton("📜 সেপিয়া", 78); btnSepia.Height = 30;
+        var btnDark = CreateOutlineButton("🌙 ডার্ক", 68); btnDark.Height = 30;
+        var btnZoomOut = CreateOutlineButton("−", 32); btnZoomOut.Height = 30;
+        var lblZoom = new Label { Text = "100%", ForeColor = Color.White, AutoSize = false, Width = 46, Height = 30, TextAlign = ContentAlignment.MiddleCenter };
+        var btnZoomIn = CreateOutlineButton("+", 32); btnZoomIn.Height = 30;
+        var txtSearch = new TextBox { Width = 130, PlaceholderText = "🔍 খুঁজুন..." };
+        var btnFind = CreateOutlineButton("খুঁজুন", 58); btnFind.Height = 30;
+        var btnBookmark = CreateOutlineButton("🔖", 36); btnBookmark.Height = 30;
+        topBar.Controls.AddRange(new Control[] { lblTitle, btnOpenFile, btnDay, btnSepia, btnDark, btnZoomOut, lblZoom, btnZoomIn, txtSearch, btnFind, btnBookmark });
+
+        var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, AutoScroll = true };
+        var picPage = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Visible = false };
+        var rtbText = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 11.5f),
+            BackColor = Color.White,
+            ForeColor = Color.FromArgb(15, 23, 42),
+            Visible = false
+        };
+        var lblEmpty = new Label
+        {
+            Text = "📖 পড়ার জন্য উপরে '📂 ফাইল খুলুন' চাপুন\n(TXT, HTML, CSV, MD, JPG, PNG বা PDF)",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = Color.FromArgb(100, 116, 139),
+            Font = new Font("Segoe UI", 12f)
+        };
+        contentHost.Controls.Add(picPage);
+        contentHost.Controls.Add(rtbText);
+        contentHost.Controls.Add(lblEmpty);
+
+        var botBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 46,
+            BackColor = Color.FromArgb(15, 23, 42),
+            Padding = new Padding(12, 7, 12, 6),
+            WrapContents = false
+        };
+        var btnPrev = CreateOutlineButton("◀ আগের", 84); btnPrev.Height = 30;
+        var lblPageInfo = new Label { Text = "পেজ 0 / 0", ForeColor = Color.White, AutoSize = false, Width = 140, Height = 30, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        var btnNext = CreateOutlineButton("পরের ▶", 84); btnNext.Height = 30;
+        var btnCopy = CreatePrimaryButton("📋 টেক্সট কপি", 110); btnCopy.Height = 30;
+        botBar.Controls.AddRange(new Control[] { btnPrev, lblPageInfo, btnNext, btnCopy });
+
+        void RenderReader()
+        {
+            lblZoom.Text = $"{zoomPct}%";
+            btnBookmark.BackColor = (bookmarkedPage == curIdx && (textMode || pages.Count > 0)) ? Color.FromArgb(0, 168, 132) : Color.White;
+            if (textMode)
+            {
+                lblEmpty.Visible = false;
+                picPage.Visible = false;
+                rtbText.Visible = true;
+                rtbText.Text = loadedText;
+                rtbText.Font = new Font("Segoe UI", Math.Max(8f, 11.5f * (zoomPct / 100f)));
+                lblPageInfo.Text = "টেক্সট মোড";
+            }
+            else if (pages.Count > 0)
+            {
+                lblEmpty.Visible = false;
+                rtbText.Visible = false;
+                picPage.Visible = true;
+                var bmp = pages[curIdx];
+                picPage.Image = bmp;
+                int baseW = Math.Max(420, contentHost.ClientSize.Width - 40);
+                int w = (int)Math.Round(baseW * (zoomPct / 100.0));
+                int h = (int)Math.Round(w * ((double)bmp.Height / Math.Max(1, bmp.Width)));
+                picPage.Size = new Size(w, h);
+                picPage.Location = new Point(Math.Max(16, (contentHost.ClientSize.Width - w) / 2), 16);
+                lblPageInfo.Text = $"পেজ {curIdx + 1} / {pages.Count}";
+            }
+            else
+            {
+                lblEmpty.Visible = true;
+                picPage.Visible = false;
+                rtbText.Visible = false;
+                lblPageInfo.Text = "পেজ 0 / 0";
+            }
+        }
+
+        void ApplyTheme(int t)
+        {
+            Color bg = t == 1 ? Color.FromArgb(245, 236, 215) : (t == 2 ? Color.FromArgb(15, 23, 42) : Color.White);
+            Color fg = t == 1 ? Color.FromArgb(59, 47, 47) : (t == 2 ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42));
+            contentHost.BackColor = bg;
+            rtbText.BackColor = bg;
+            rtbText.ForeColor = fg;
+        }
+
+        btnDay.Click += (s, e) => ApplyTheme(0);
+        btnSepia.Click += (s, e) => ApplyTheme(1);
+        btnDark.Click += (s, e) => ApplyTheme(2);
+        btnZoomOut.Click += (s, e) => { zoomPct = Math.Max(50, zoomPct - 20); RenderReader(); };
+        btnZoomIn.Click += (s, e) => { zoomPct = Math.Min(240, zoomPct + 20); RenderReader(); };
+        btnPrev.Click += (s, e) => { if (!textMode && curIdx > 0) { curIdx--; RenderReader(); } };
+        btnNext.Click += (s, e) => { if (!textMode && curIdx < pages.Count - 1) { curIdx++; RenderReader(); } };
+        btnBookmark.Click += (s, e) =>
+        {
+            bookmarkedPage = bookmarkedPage == curIdx ? -1 : curIdx;
+            RenderReader();
+            if (bookmarkedPage >= 0) MessageBox.Show($"🔖 পেজ {curIdx + 1} বুকমার্ক করা হয়েছে!", "camlab");
+        };
+        btnFind.Click += (s, e) =>
+        {
+            if (!textMode || string.IsNullOrWhiteSpace(txtSearch.Text)) return;
+            int pos = rtbText.Find(txtSearch.Text, Math.Min(rtbText.SelectionStart + rtbText.SelectionLength, rtbText.TextLength), RichTextBoxFinds.None);
+            if (pos < 0) pos = rtbText.Find(txtSearch.Text, 0, RichTextBoxFinds.None);
+            if (pos >= 0) { rtbText.Select(pos, txtSearch.Text.Length); rtbText.ScrollToCaret(); }
+            else MessageBox.Show("কোনো মিল পাওয়া যায়নি।", "camlab");
+        };
+        btnCopy.Click += (s, e) =>
+        {
+            if (textMode && !string.IsNullOrEmpty(loadedText))
+            {
+                Clipboard.SetText(loadedText);
+                MessageBox.Show("✅ টেক্সট কপি হয়েছে!", "camlab");
+            }
+            else
+            {
+                MessageBox.Show("ছবি থেকে টেক্সট কপি করতে OCR স্টুডিও ব্যবহার করুন।", "camlab");
+            }
+        };
+        btnOpenFile.Click += (s, e) =>
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "camlab — ডকুমেন্ট রিডারে ফাইল খুলুন",
+                Filter = "Supported Files|*.txt;*.md;*.csv;*.html;*.htm;*.json;*.jpg;*.jpeg;*.png;*.bmp;*.pdf|All Files|*.*"
+            };
+            if (ofd.ShowDialog(dlg) != DialogResult.OK) return;
+            string ext = Path.GetExtension(ofd.FileName).ToLowerInvariant();
+            lblTitle.Text = "📖 " + Path.GetFileName(ofd.FileName);
+            if (ext == ".pdf")
+            {
+                try { Process.Start(new ProcessStartInfo(ofd.FileName) { UseShellExecute = true }); } catch { }
+                return;
+            }
+            if (ext is ".jpg" or ".jpeg" or ".png" or ".bmp")
+            {
+                foreach (var old in pages) old.Dispose();
+                pages.Clear();
+                using var fs = new FileStream(ofd.FileName, FileMode.Open, FileAccess.Read);
+                using var img = Image.FromStream(fs);
+                pages.Add(new Bitmap(img));
+                textMode = false;
+                curIdx = 0;
+                RenderReader();
+            }
+            else
+            {
+                string raw = File.ReadAllText(ofd.FileName);
+                if (ext is ".html" or ".htm")
+                    raw = System.Text.RegularExpressions.Regex.Replace(raw, "<[^>]+>", " ");
+                loadedText = raw;
+                textMode = true;
+                curIdx = 0;
+                RenderReader();
+            }
+        };
+
+        dlg.Controls.Add(contentHost);
+        dlg.Controls.Add(topBar);
+        dlg.Controls.Add(botBar);
+        dlg.Shown += (s, e) => RenderReader();
+        dlg.FormClosed += (s, e) => { foreach (var p in pages) p.Dispose(); };
+        dlg.ShowDialog(this);
+    }
 }

@@ -847,15 +847,24 @@ public class MainActivity extends AppCompatActivity {
             pm.getMenu().add(0, 11, 1, "🗑️ স্থায়ীভাবে মুছুন");
         } else {
             pm.getMenu().add(0, 1, 0, "📤 শেয়ার (PDF)");
-            pm.getMenu().add(0, 2, 1, "✏️ রিনেম করুন");
-            pm.getMenu().add(0, 3, 2, "📁 ফোল্ডারে সরান");
-            pm.getMenu().add(0, 4, 3, "📄 PDF এক্সপোর্ট");
-            pm.getMenu().add(0, 6, 4, doc.locked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
-            pm.getMenu().add(0, 5, 5, "🗑️ ট্র্যাশে পাঠান");
+            pm.getMenu().add(0, 7, 1, "📖 রিডারে পড়ুন");
+            pm.getMenu().add(0, 2, 2, "✏️ রিনেম করুন");
+            pm.getMenu().add(0, 3, 3, "📁 ফোল্ডারে সরান");
+            pm.getMenu().add(0, 4, 4, "📄 PDF এক্সপোর্ট");
+            pm.getMenu().add(0, 6, 5, doc.locked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
+            pm.getMenu().add(0, 5, 6, "🗑️ ট্র্যাশে পাঠান");
         }
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
-            if (id == 1 || id == 4) {
+            if (id == 7) {
+                Runnable openReader = () -> {
+                    Intent ri = new Intent(this, DocumentReaderActivity.class);
+                    ri.putExtra(DocumentReaderActivity.EXTRA_DOC_ID, doc.id);
+                    startActivity(ri);
+                };
+                if (doc.locked) verifyPinAndRun("🔐 পিন দিয়ে রিডারে পড়ুন", openReader);
+                else openReader.run();
+            } else if (id == 1 || id == 4) {
                 final boolean share = (id == 1);
                 if (doc.locked) {
                     verifyPinAndRun("🔐 পিন দিয়ে এক্সপোর্ট করুন", () -> exportDocAsPdf(doc, share));
@@ -1175,7 +1184,10 @@ public class MainActivity extends AppCompatActivity {
         addToolGroup("🔄 কনভার্ট", convertTools);
 
         List<ToolSpec> aiEditTools = new ArrayList<>();
+        aiEditTools.add(new ToolSpec("📖", "ডকুমেন্ট রিডার", () -> startActivity(new Intent(this, DocumentReaderActivity.class))));
         aiEditTools.add(new ToolSpec("📝", "হাতের লেখা মোছা", () -> launchDocAutoAction("erase_hw", "📝 হাতের লেখা মোছা")));
+        aiEditTools.add(new ToolSpec("🧼", "ওয়াটারমার্ক রিমুভ", () -> launchDocAutoAction("remove_watermark", "🧼 ওয়াটারমার্ক রিমুভ")));
+        aiEditTools.add(new ToolSpec("🖼️", "ছবি রিস্টোর", () -> launchDocAutoAction("restore_photo", "🖼️ ছবি রিস্টোর")));
         aiEditTools.add(new ToolSpec("📺", "মোয়ারে রিমুভ", () -> launchDocAutoAction("moire", "📺 মোয়ারে রিমুভ")));
         aiEditTools.add(new ToolSpec("✨", "HD রিস্টোর", () -> launchDocAutoAction("hd_restore", "✨ HD রিস্টোর")));
         aiEditTools.add(new ToolSpec("🎨", "ডুডল ও মোজাইক", () -> startActivity(new Intent(this, WatermarkActivity.class))));

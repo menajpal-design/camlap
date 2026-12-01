@@ -82,11 +82,15 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     private boolean autoSelectEnabled = false; // Manual shutter only — never auto-click
     private volatile boolean isCapturing = false;
+    private volatile boolean previewAnalyzeBusy = false;
+    private volatile long lastImageAnalysisMs = 0L;
     private long lastAnalysisMs = 0L;
     private PointF[] prevQuad = null;
     private int steadyCount = 0;
     private int missedFrames = 0;
     private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
+    private final android.os.Handler previewPollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable previewPollTask;
 
     private ActivityResultLauncher<String> permLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
@@ -102,6 +106,9 @@ public class InAppCameraActivity extends AppCompatActivity {
         autoSelectEnabled = false; // User shutter click only — never auto-click
 
         viewFinder = findViewById(R.id.view_finder);
+        // COMPATIBLE (TextureView) guarantees LiveQuadOverlayView renders cleanly on top AND enables
+        // 100%-reliable viewFinder.getBitmap() live AI fallback on every Android Camera2 HAL (including LEGACY)!
+        viewFinder.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         liveQuadOverlay = findViewById(R.id.live_quad_overlay);
         viewScanGuide = findViewById(R.id.view_scan_guide);
         tvHint = findViewById(R.id.tv_cam_hint);
@@ -387,7 +394,108 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     private boolean shouldRunQuadDetection() {
         return "doc".equals(scanMode) || "book".equals(scanMode) || "whiteboard".equals(scanMode)
-                || "id_front".equals(scanMode) || "id_back".equals(scanMode);
+                || "id_front".equals(scanMode) || "id_back".equals(scanMode)
+                || "ocr".equals(scanMode) || "word".equals(scanMode) || "excel".equals(scanMode);
+    }
+
+    private void processLiveFrame(Bitmap bmp, boolean isDirectPreviewCoords) {
+        if (bmp == null) return;
+        try {
+            PointF[] quad = NativeImageUtils.detectDocumentQuadLive(bmp);
+            if (quad != null) {
+                missedFrames = 0;
+                boolean steady = isQuadSteady(prevQuad, quad);
+                if (prevQuad != null) {
+                    for (int i = 0; i < 4; i++) {
+                        quad[i].x = prevQuad[i].x * 0.45f + quad[i].x * 0.55f;
+                        quad[i].y = prevQuad[i].y * 0.45f + quad[i].y * 0.55f;
+                    }
+                }
+                prevQuad = quad;
+                steadyCount = steady ? (steadyCount + 1) : 1;
+                boolean locked = steadyCount >= 2;
+                if (isDirectPreviewCoords) {
+                    liveQuadOverlay.setDetectedQuad(quad, locked, 0, 0);
+                } else {
+                    liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
+                }
+                final boolean aiActive = AiDocumentDetector.isReady();
+                runOnUiThread(() -> {
+                    if (!isCapturing) {
+                        tvHint.setText(aiActive
+                                ? "✅ AI ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন"
+                                : "✨ ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন");
+                    }
+                });
+            } else {
+                missedFrames++;
+                if (missedFrames >= 4) {
+                    prevQuad = null;
+                    steadyCount = 0;
+                    liveQuadOverlay.setDetectedQuad(null, false);
+                    final boolean aiActive = AiDocumentDetector.isReady();
+                    runOnUiThread(() -> {
+                        if (!isCapturing && capturedUris.isEmpty()) {
+                            tvHint.setText(aiActive
+                                    ? "✨ AI স্ক্যানার প্রস্তুত — ডকুমেন্ট ফ্রেমে ধরুন"
+                                    : "📷 ডকুমেন্ট ফ্রেমে রাখুন");
+                        }
+                    });
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void startPreviewFallbackLoop() {
+        stopPreviewFallbackLoop();
+        previewPollTask = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                long now = System.currentTimeMillis();
+                // Run direct TextureView bitmap AI analysis whenever ImageAnalysis isn't delivering frames
+                // (e.g., LEGACY/LIMITED Camera2 devices that only allow 2 hardware streams)
+                boolean analysisStalled = (now - lastImageAnalysisMs) > 950L;
+                if (analysisStalled && !isCapturing && !previewAnalyzeBusy && now >= captureCooldownUntil) {
+                    if (shouldRunQuadDetection()) {
+                        Bitmap snap = viewFinder != null ? viewFinder.getBitmap() : null;
+                        if (snap != null) {
+                            previewAnalyzeBusy = true;
+                            analysisExecutor.execute(() -> {
+                                try {
+                                    processLiveFrame(snap, true);
+                                } finally {
+                                    snap.recycle();
+                                    previewAnalyzeBusy = false;
+                                }
+                            });
+                        }
+                    } else if (liveQuadOverlay != null) {
+                        liveQuadOverlay.setDetectedQuad(null, false);
+                    }
+                }
+                previewPollHandler.postDelayed(this, 220L);
+            }
+        };
+        previewPollHandler.postDelayed(previewPollTask, 450L);
+    }
+
+    private void stopPreviewFallbackLoop() {
+        if (previewPollTask != null) {
+            previewPollHandler.removeCallbacks(previewPollTask);
+            previewPollTask = null;
+        }
+    }
+
+    private void attachFocusListeners() {
+        viewFinder.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+                triggerFocusAt(event.getX(), event.getY());
+                Toast.makeText(InAppCameraActivity.this, "🎯 ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
+        viewFinder.post(() -> triggerFocusAt(viewFinder.getWidth() * 0.5f, viewFinder.getHeight() * 0.5f));
     }
 
     private void startCamera() {
@@ -399,18 +507,19 @@ public class InAppCameraActivity extends AppCompatActivity {
                 preview.setSurfaceProvider(viewFinder.getSurfaceProvider());
 
                 imageCapture = new ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setFlashMode(flashMode)
                         .build();
 
+                // Default YUV_420_888 is guaranteed by Camera2 across LIMITED & FULL hardware devices
                 ImageAnalysis imageAnalysis = new ImageAnalysis.Builder()
                         .setTargetResolution(new android.util.Size(640, 480))
-                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build();
 
                 imageAnalysis.setAnalyzer(analysisExecutor, imageProxy -> {
                     long now = System.currentTimeMillis();
+                    lastImageAnalysisMs = now;
                     if (isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 160) {
                         if (!shouldRunQuadDetection()) {
                             liveQuadOverlay.setDetectedQuad(null, false);
@@ -419,39 +528,21 @@ public class InAppCameraActivity extends AppCompatActivity {
                         return;
                     }
                     lastAnalysisMs = now;
+                    Bitmap bmp = null;
                     try {
-                        Bitmap bmp = imageProxy.toBitmap();
+                        bmp = imageProxy.toBitmap();
                         int rot = imageProxy.getImageInfo().getRotationDegrees();
-                        if (rot != 0) bmp = NativeImageUtils.rotateBitmap(bmp, rot);
-                        PointF[] quad = NativeImageUtils.detectDocumentQuadLive(bmp);
-                        if (quad != null) {
-                            missedFrames = 0;
-                            boolean steady = isQuadSteady(prevQuad, quad);
-                            if (prevQuad != null) {
-                                for (int i = 0; i < 4; i++) {
-                                    quad[i].x = prevQuad[i].x * 0.45f + quad[i].x * 0.55f;
-                                    quad[i].y = prevQuad[i].y * 0.45f + quad[i].y * 0.55f;
-                                }
-                            }
-                            prevQuad = quad;
-                            steadyCount = steady ? (steadyCount + 1) : 1;
-                            boolean locked = steadyCount >= 2;
-                            liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
-                            runOnUiThread(() -> {
-                                if (!isCapturing) {
-                                    tvHint.setText("✨ ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন");
-                                }
-                            });
-                        } else {
-                            missedFrames++;
-                            if (missedFrames >= 4) {
-                                prevQuad = null;
-                                steadyCount = 0;
-                                liveQuadOverlay.setDetectedQuad(null, false);
-                            }
+                        if (rot != 0 && bmp != null) {
+                            Bitmap rotated = NativeImageUtils.rotateBitmap(bmp, rot);
+                            if (rotated != bmp) bmp.recycle();
+                            bmp = rotated;
                         }
-                    } catch (Exception ignored) {
+                        processLiveFrame(bmp, false);
+                    } catch (Throwable ignored) {
+                        // Force TextureView bitmap fallback on next tick if toBitmap() fails on this chipset
+                        lastImageAnalysisMs = 0L;
                     } finally {
+                        if (bmp != null) bmp.recycle();
                         imageProxy.close();
                     }
                 });
@@ -462,22 +553,26 @@ public class InAppCameraActivity extends AppCompatActivity {
 
                 provider.unbindAll();
                 boundCamera = provider.bindToLifecycle(this, selector, preview, imageCapture, imageAnalysis);
-                viewFinder.setOnTouchListener((v, event) -> {
-                    if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
-                        triggerFocusAt(event.getX(), event.getY());
-                        Toast.makeText(InAppCameraActivity.this, "🎯 ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
-                    }
-                    return true;
-                });
-                viewFinder.post(() -> triggerFocusAt(viewFinder.getWidth() * 0.5f, viewFinder.getHeight() * 0.5f));
+                attachFocusListeners();
+                startPreviewFallbackLoop();
             } catch (Exception e) {
                 try {
+                    // Fallback for LEGACY Camera2 devices (2 streams max): bind Preview + ImageCapture,
+                    // and drive live Dual-Brain AI quad detection directly from TextureView getBitmap()!
                     ProcessCameraProvider provider = future.get();
                     Preview preview = new Preview.Builder().build();
                     preview.setSurfaceProvider(viewFinder.getSurfaceProvider());
-                    imageCapture = new ImageCapture.Builder().build();
+                    imageCapture = new ImageCapture.Builder()
+                            .setFlashMode(flashMode)
+                            .build();
+                    CameraSelector selector = new CameraSelector.Builder()
+                            .requireLensFacing(lensFacing)
+                            .build();
                     provider.unbindAll();
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture);
+                    boundCamera = provider.bindToLifecycle(this, selector, preview, imageCapture);
+                    lastImageAnalysisMs = 0L;
+                    attachFocusListeners();
+                    startPreviewFallbackLoop();
                 } catch (Exception ex) {
                     Toast.makeText(this, "ক্যামেরা চালু করা যায়নি: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
                 }
@@ -560,6 +655,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopPreviewFallbackLoop();
         analysisExecutor.shutdown();
     }
 }

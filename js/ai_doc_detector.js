@@ -1,14 +1,19 @@
 /**
- * camlab Web — Offline Neural AI Document Corner Detector
- * Runs Apache-2.0 DocAligner LCNet-100 BiFPN ONNX (256x256 BGR -> 4-corner heatmaps)
- * inside the browser via ONNX Runtime Web (WASM single-threaded for universal compatibility).
+ * camlab Web — Dual-Brain Offline Neural AI Document Corner Detector
+ * Brain #1 (Primary): Apache-2.0 DocAligner FastViT-T8 BiFPN (13.2 MB Vision Transformer, 4-corner heatmaps)
+ * Brain #2 (Fallback): Apache-2.0 DocAligner LCNet-050 Multi-Decoder Point Regressor (4.9 MB direct 4-corner + has_obj)
+ * Runs inside browser via ONNX Runtime Web (WASM single-threaded for universal compatibility).
  */
 class AiDocDetector {
-    static MODEL_URL = 'models/doc_aligner_lcnet100.onnx';
+    static MODEL_HEATMAP_URL = 'models/doc_aligner_fastvit_t8.onnx';
+    static MODEL_POINT_URL = 'models/doc_aligner_point_lcnet050.onnx';
     static INPUT_SIZE = 256;
-    static HEATMAP_THRESHOLD = 0.30;
+    static MIN_CORNER_PEAK = 0.18;
+    static MIN_AVG_PEAK = 0.28;
+    static MIN_POINT_OBJ_CONF = 0.45;
 
-    static session = null;
+    static heatmapSession = null;
+    static pointSession = null;
     static initPromise = null;
     static failed = false;
     static workCanvas = null;
@@ -16,11 +21,11 @@ class AiDocDetector {
     static inputBuffer = null;
 
     static isReady() {
-        return Boolean(this.session);
+        return Boolean(this.heatmapSession || this.pointSession);
     }
 
     static init() {
-        if (this.session) return Promise.resolve(true);
+        if (this.heatmapSession && this.pointSession) return Promise.resolve(true);
         if (this.initPromise) return this.initPromise;
         if (this.failed || typeof ort === 'undefined') {
             return Promise.resolve(false);
@@ -33,15 +38,32 @@ class AiDocDetector {
                     ort.env.wasm.numThreads = 1;
                     ort.env.wasm.simd = true;
                 }
-                this.session = await ort.InferenceSession.create(this.MODEL_URL, {
-                    executionProviders: ['wasm'],
-                    graphOptimizationLevel: 'all'
-                });
+                // Load fast Point Regressor first (4.9 MB) so live AI activates almost immediately
+                try {
+                    this.pointSession = await ort.InferenceSession.create(this.MODEL_POINT_URL, {
+                        executionProviders: ['wasm'],
+                        graphOptimizationLevel: 'all'
+                    });
+                } catch (e1) {
+                    console.warn('camlab PointAI model load skipped:', e1);
+                }
+                // Load flagship FastViT-T8 Vision Transformer Heatmap model (13.2 MB)
+                try {
+                    this.heatmapSession = await ort.InferenceSession.create(this.MODEL_HEATMAP_URL, {
+                        executionProviders: ['wasm'],
+                        graphOptimizationLevel: 'all'
+                    });
+                } catch (e2) {
+                    console.warn('camlab FastViT-T8 model load skipped:', e2);
+                }
+                if (!this.heatmapSession && !this.pointSession) {
+                    this.failed = true;
+                    return false;
+                }
                 return true;
             } catch (err) {
                 console.warn('camlab AI DocDetector init fallback to classical CV:', err);
                 this.failed = true;
-                this.session = null;
                 return false;
             }
         })();
@@ -49,12 +71,12 @@ class AiDocDetector {
     }
 
     /**
-     * Runs neural corner detection on an Image, Canvas, or Video element.
-     * Returns { detected: true, confidence, corners: [8 handle pts] } or null on low confidence / unavailable.
+     * Runs Dual-Brain neural corner detection on an Image, Canvas, or Video element.
+     * Returns { detected: true, confidence, engine, corners: [8 handle pts] } or null.
      */
     static async detectCorners(sourceEl) {
         if (!sourceEl) return null;
-        if (!this.session) {
+        if (!this.isReady()) {
             if (!this.initPromise && !this.failed) this.init();
             return null;
         }
@@ -87,18 +109,46 @@ class AiDocDetector {
             }
 
             const tensor = new ort.Tensor('float32', buf, [1, 3, sz, sz]);
-            const results = await this.session.run({ img: tensor });
-            const outTensor = results.heatmap || results[Object.keys(results)[0]];
-            if (!outTensor || !outTensor.dims || outTensor.dims.length !== 4 || outTensor.dims[1] < 4) {
-                return null;
+            let winner = null;
+
+            // Brain #1: FastViT-T8 Vision Transformer Heatmap
+            if (this.heatmapSession) {
+                try {
+                    const res = await this.heatmapSession.run({ img: tensor });
+                    const outTensor = res.heatmap || res[Object.keys(res)[0]];
+                    if (outTensor && outTensor.dims && outTensor.dims.length === 4 && outTensor.dims[1] >= 4) {
+                        const hmRes = this._decodeHeatmaps(outTensor.data, outTensor.dims[3], outTensor.dims[2]);
+                        if (hmRes) winner = { ...hmRes, engine: 'FastViT' };
+                    }
+                } catch (_) {}
             }
 
-            const hmH = outTensor.dims[2];
-            const hmW = outTensor.dims[3];
-            const decoded = this._decodeHeatmaps(outTensor.data, hmW, hmH);
-            if (!decoded) return null;
+            // Brain #2: LCNet-050 Direct Point Regressor when FastViT isn't confident or hasn't loaded yet
+            if ((!winner || winner.confidence < 0.40) && this.pointSession) {
+                try {
+                    const res = await this.pointSession.run({ img: tensor });
+                    const ptTensor = res.points || res[Object.keys(res)[0]];
+                    const objTensor = res.has_obj || (Object.keys(res).length > 1 ? res[Object.keys(res)[1]] : null);
+                    const hasObj = objTensor ? objTensor.data[0] : 1.0;
+                    if (hasObj >= this.MIN_POINT_OBJ_CONF && ptTensor && ptTensor.data.length >= 8) {
+                        const raw = [];
+                        for (let i = 0; i < 4; i++) {
+                            raw.push({
+                                x: Math.max(0.005, Math.min(0.995, ptTensor.data[i * 2])),
+                                y: Math.max(0.005, Math.min(0.995, ptTensor.data[i * 2 + 1]))
+                            });
+                        }
+                        const ordered = this._orderAndValidate(raw);
+                        if (ordered && (!winner || hasObj * 0.85 > winner.confidence)) {
+                            winner = { quad: ordered, confidence: hasObj, engine: 'PointAI' };
+                        }
+                    }
+                } catch (_) {}
+            }
 
-            const q = decoded.quad;
+            if (!winner) return null;
+
+            const q = winner.quad;
             const tl = { x: Math.round(q[0].x * srcW), y: Math.round(q[0].y * srcH) };
             const tr = { x: Math.round(q[1].x * srcW), y: Math.round(q[1].y * srcH) };
             const br = { x: Math.round(q[2].x * srcW), y: Math.round(q[2].y * srcH) };
@@ -106,7 +156,8 @@ class AiDocDetector {
 
             return {
                 detected: true,
-                confidence: decoded.confidence,
+                confidence: winner.confidence,
+                engine: winner.engine,
                 corners: [
                     { x: tl.x, y: tl.y, id: 'tl' },
                     { x: Math.round((tl.x + tr.x) / 2), y: Math.round((tl.y + tr.y) / 2), id: 't' },
@@ -127,85 +178,85 @@ class AiDocDetector {
         const plane = hmW * hmH;
         if (plane <= 0 || hm.length < plane * 4) return null;
 
-        const thr = this.HEATMAP_THRESHOLD;
         const visited = new Uint8Array(plane);
         const queue = new Int32Array(plane);
         const raw = [];
         let confSum = 0;
 
         for (let ch = 0; ch < 4; ch++) {
-            visited.fill(0);
             const base = ch * plane;
-            let bestSize = 0, bestPeak = 0, bestCx = 0, bestCy = 0;
-
+            let chMax = 0, peakIdx = -1;
             for (let idx = 0; idx < plane; idx++) {
-                if (hm[base + idx] < thr || visited[idx]) continue;
+                const v = hm[base + idx];
+                if (v > chMax) { chMax = v; peakIdx = idx; }
+            }
+            if (peakIdx < 0 || chMax < this.MIN_CORNER_PEAK) return null;
 
-                let qHead = 0, qTail = 0;
-                queue[qTail++] = idx;
-                visited[idx] = 1;
+            const thr = Math.max(this.MIN_CORNER_PEAK, chMax * 0.45);
+            visited.fill(0);
+            let qHead = 0, qTail = 0;
+            queue[qTail++] = peakIdx;
+            visited[peakIdx] = 1;
 
-                let compSize = 0, compPeak = 0, sumX = 0, sumY = 0, sumW = 0;
-                while (qHead < qTail) {
-                    const cur = queue[qHead++];
-                    const val = hm[base + cur];
-                    const x = cur % hmW;
-                    const y = (cur - x) / hmW;
-                    compSize++;
-                    if (val > compPeak) compPeak = val;
-                    sumX += x * val;
-                    sumY += y * val;
-                    sumW += val;
+            let sumX = 0, sumY = 0, sumW = 0;
+            while (qHead < qTail) {
+                const cur = queue[qHead++];
+                const val = hm[base + cur];
+                const x = cur % hmW;
+                const y = (cur - x) / hmW;
+                sumX += x * val;
+                sumY += y * val;
+                sumW += val;
 
-                    if (x > 0 && !visited[cur - 1] && hm[base + cur - 1] >= thr) {
-                        visited[cur - 1] = 1; queue[qTail++] = cur - 1;
-                    }
-                    if (x < hmW - 1 && !visited[cur + 1] && hm[base + cur + 1] >= thr) {
-                        visited[cur + 1] = 1; queue[qTail++] = cur + 1;
-                    }
-                    if (y > 0 && !visited[cur - hmW] && hm[base + cur - hmW] >= thr) {
-                        visited[cur - hmW] = 1; queue[qTail++] = cur - hmW;
-                    }
-                    if (y < hmH - 1 && !visited[cur + hmW] && hm[base + cur + hmW] >= thr) {
-                        visited[cur + hmW] = 1; queue[qTail++] = cur + hmW;
-                    }
+                if (x > 0 && !visited[cur - 1] && hm[base + cur - 1] >= thr) {
+                    visited[cur - 1] = 1; queue[qTail++] = cur - 1;
                 }
-
-                if (compSize > bestSize || (compSize === bestSize && compPeak > bestPeak)) {
-                    bestSize = compSize;
-                    bestPeak = compPeak;
-                    bestCx = sumW > 1e-6 ? sumX / sumW : 0;
-                    bestCy = sumW > 1e-6 ? sumY / sumW : 0;
+                if (x < hmW - 1 && !visited[cur + 1] && hm[base + cur + 1] >= thr) {
+                    visited[cur + 1] = 1; queue[qTail++] = cur + 1;
+                }
+                if (y > 0 && !visited[cur - hmW] && hm[base + cur - hmW] >= thr) {
+                    visited[cur - hmW] = 1; queue[qTail++] = cur - hmW;
+                }
+                if (y < hmH - 1 && !visited[cur + hmW] && hm[base + cur + hmW] >= thr) {
+                    visited[cur + hmW] = 1; queue[qTail++] = cur + hmW;
                 }
             }
 
-            if (bestSize === 0 || bestPeak < thr) return null;
+            const cx = sumW > 1e-6 ? sumX / sumW : (peakIdx % hmW);
+            const cy = sumW > 1e-6 ? sumY / sumW : Math.floor(peakIdx / hmW);
             raw.push({
-                x: Math.max(0.005, Math.min(0.995, (bestCx + 0.5) / hmW)),
-                y: Math.max(0.005, Math.min(0.995, (bestCy + 0.5) / hmH))
+                x: Math.max(0.005, Math.min(0.995, (cx + 0.5) / hmW)),
+                y: Math.max(0.005, Math.min(0.995, (cy + 0.5) / hmH))
             });
-            confSum += bestPeak;
+            confSum += chMax;
         }
 
-        // Order clockwise [TL, TR, BR, BL]
+        const avgConf = confSum * 0.25;
+        if (avgConf < this.MIN_AVG_PEAK) return null;
+
+        const ordered = this._orderAndValidate(raw);
+        if (!ordered) return null;
+        return { quad: ordered, confidence: avgConf };
+    }
+
+    static _orderAndValidate(raw) {
         const bySum = [...raw].sort((a, b) => (a.x + a.y) - (b.x + b.y));
         const byDiff = [...raw].sort((a, b) => (a.y - a.x) - (b.y - b.x));
         const ordered = [bySum[0], byDiff[0], bySum[3], byDiff[3]];
 
-        // Geometry sanity checks
         let area = 0;
         for (let i = 0; i < 4; i++) {
             const p1 = ordered[i], p2 = ordered[(i + 1) % 4];
             area += p1.x * p2.y - p2.x * p1.y;
         }
         area = Math.abs(area) * 0.5;
-        if (area < 0.06 || area > 0.99) return null;
+        if (area < 0.04 || area > 0.995) return null;
 
         const avgW = (Math.hypot(ordered[1].x - ordered[0].x, ordered[1].y - ordered[0].y) +
                       Math.hypot(ordered[2].x - ordered[3].x, ordered[2].y - ordered[3].y)) * 0.5;
         const avgH = (Math.hypot(ordered[3].x - ordered[0].x, ordered[3].y - ordered[0].y) +
                       Math.hypot(ordered[2].x - ordered[1].x, ordered[2].y - ordered[1].y)) * 0.5;
-        if (avgW < 0.16 || avgH < 0.16) return null;
+        if (avgW < 0.14 || avgH < 0.14) return null;
 
         for (let i = 0; i < 4; i++) {
             const prev = ordered[(i + 3) % 4], cur = ordered[i], next = ordered[(i + 1) % 4];
@@ -215,15 +266,13 @@ class AiDocDetector {
             if (la < 1e-3 || lb < 1e-3) return null;
             const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
             const ang = Math.acos(cos) * (180 / Math.PI);
-            if (ang < 36 || ang > 144) return null;
+            if (ang < 30 || ang > 150) return null;
         }
-
-        return { quad: ordered, confidence: confSum * 0.25 };
+        return ordered;
     }
 }
 
 window.AiDocDetector = AiDocDetector;
-// Begin preloading the 4.77MB neural document model immediately in the background
 if (typeof window !== 'undefined') {
     window.addEventListener('load', () => {
         if (window.AiDocDetector) window.AiDocDetector.init();
