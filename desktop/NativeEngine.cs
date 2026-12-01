@@ -677,7 +677,145 @@ public static class NativeEngine
     }
 
     /// <summary>
-    /// Applies one of 7 document filters plus user brightness (-50..+50) and contrast (-50..+50) adjustments.
+    /// camlab Pro Shadow & Uneven Lighting Removal via Downscaled Illumination Division.
+    /// Estimates smooth paper lighting (max-sampled dilation + box blur) and divides each channel
+    /// so shadows disappear and paper becomes clean white while text & stamps stay crisp.
+    /// </summary>
+    public static Bitmap RemoveDocumentShadows(Bitmap src, float strength = 0.88f)
+    {
+        int w = src.Width, h = src.Height;
+        if (w < 16 || h < 16) return new Bitmap(src);
+
+        using var src32 = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var gs = Graphics.FromImage(src32)) gs.DrawImage(src, 0, 0, w, h);
+        byte[] buf = ExtractBgraBytes(src32, out int stride);
+
+        float sc = Math.Min(1f, 140f / Math.Max(w, h));
+        int sw = Math.Max(16, (int)Math.Round(w * sc));
+        int sh = Math.Max(16, (int)Math.Round(h * sc));
+        float[] bgB = new float[sw * sh];
+        float[] bgG = new float[sw * sh];
+        float[] bgR = new float[sw * sh];
+
+        for (int sy = 0; sy < sh; sy++)
+        {
+            int y0 = (sy * h) / sh;
+            int y1 = Math.Min(h - 1, ((sy + 1) * h) / sh);
+            int stepY = Math.Max(1, (y1 - y0) / 3);
+            for (int sx = 0; sx < sw; sx++)
+            {
+                int x0 = (sx * w) / sw;
+                int x1 = Math.Min(w - 1, ((sx + 1) * w) / sw);
+                int stepX = Math.Max(1, (x1 - x0) / 3);
+                byte mb = 0, mg = 0, mr = 0;
+                for (int y = y0; y <= y1; y += stepY)
+                {
+                    int row = y * stride;
+                    for (int x = x0; x <= x1; x += stepX)
+                    {
+                        int off = row + x * 4;
+                        if (buf[off] > mb) mb = buf[off];
+                        if (buf[off + 1] > mg) mg = buf[off + 1];
+                        if (buf[off + 2] > mr) mr = buf[off + 2];
+                    }
+                }
+                int idx = sy * sw + sx;
+                bgB[idx] = mb; bgG[idx] = mg; bgR[idx] = mr;
+            }
+        }
+
+        static void DilateAndBlur(float[] ch, int cw, int chH)
+        {
+            float[] t1 = new float[cw * chH];
+            float[] t2 = new float[cw * chH];
+            for (int y = 0; y < chH; y++)
+            {
+                int row = y * cw;
+                for (int x = 0; x < cw; x++)
+                {
+                    float m = 0f;
+                    int x0 = Math.Max(0, x - 4), x1 = Math.Min(cw - 1, x + 4);
+                    for (int k = x0; k <= x1; k++) if (ch[row + k] > m) m = ch[row + k];
+                    t1[row + x] = m;
+                }
+            }
+            for (int y = 0; y < chH; y++)
+            {
+                int y0 = Math.Max(0, y - 4), y1 = Math.Min(chH - 1, y + 4);
+                for (int x = 0; x < cw; x++)
+                {
+                    float m = 0f;
+                    for (int k = y0; k <= y1; k++) if (t1[k * cw + x] > m) m = t1[k * cw + x];
+                    t2[y * cw + x] = m;
+                }
+            }
+            for (int y = 0; y < chH; y++)
+            {
+                int row = y * cw;
+                for (int x = 0; x < cw; x++)
+                {
+                    float sum = 0f; int cnt = 0;
+                    int x0 = Math.Max(0, x - 6), x1 = Math.Min(cw - 1, x + 6);
+                    for (int k = x0; k <= x1; k++) { sum += t2[row + k]; cnt++; }
+                    t1[row + x] = sum / cnt;
+                }
+            }
+            for (int y = 0; y < chH; y++)
+            {
+                int y0 = Math.Max(0, y - 6), y1 = Math.Min(chH - 1, y + 6);
+                for (int x = 0; x < cw; x++)
+                {
+                    float sum = 0f; int cnt = 0;
+                    for (int k = y0; k <= y1; k++) { sum += t1[k * cw + x]; cnt++; }
+                    ch[y * cw + x] = Math.Max(42f, sum / cnt);
+                }
+            }
+        }
+
+        DilateAndBlur(bgB, sw, sh);
+        DilateAndBlur(bgG, sw, sh);
+        DilateAndBlur(bgR, sw, sh);
+
+        float invStr = 1f - strength;
+        for (int y = 0; y < h; y++)
+        {
+            float fy = (float)y * (sh - 1) / Math.Max(1, h - 1);
+            int y0 = (int)Math.Floor(fy);
+            int y1 = Math.Min(sh - 1, y0 + 1);
+            float wy = fy - y0;
+            int row0 = y0 * sw, row1 = y1 * sw;
+            int dstRow = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                float fx = (float)x * (sw - 1) / Math.Max(1, w - 1);
+                int x0 = (int)Math.Floor(fx);
+                int x1 = Math.Min(sw - 1, x0 + 1);
+                float wx = fx - x0;
+
+                float w00 = (1f - wx) * (1f - wy), w10 = wx * (1f - wy), w01 = (1f - wx) * wy, w11 = wx * wy;
+                int i00 = row0 + x0, i10 = row0 + x1, i01 = row1 + x0, i11 = row1 + x1;
+                float bb = bgB[i00] * w00 + bgB[i10] * w10 + bgB[i01] * w01 + bgB[i11] * w11;
+                float bg = bgG[i00] * w00 + bgG[i10] * w10 + bgG[i01] * w01 + bgG[i11] * w11;
+                float br = bgR[i00] * w00 + bgR[i10] * w10 + bgR[i01] * w01 + bgR[i11] * w11;
+
+                int off = dstRow + x * 4;
+                float nb = Math.Min(255f, (buf[off] / bb) * 255f);
+                float ng = Math.Min(255f, (buf[off + 1] / bg) * 255f);
+                float nr = Math.Min(255f, (buf[off + 2] / br) * 255f);
+
+                buf[off] = (byte)Math.Clamp((int)Math.Round(nb * strength + buf[off] * invStr), 0, 255);
+                buf[off + 1] = (byte)Math.Clamp((int)Math.Round(ng * strength + buf[off + 1] * invStr), 0, 255);
+                buf[off + 2] = (byte)Math.Clamp((int)Math.Round(nr * strength + buf[off + 2] * invStr), 0, 255);
+            }
+        }
+
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        WriteBgraBytes(outBmp, buf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Applies one of 7 document filters (with camlab Pro shadow removal) plus brightness & contrast adjustments.
     /// Modes: 0=Original, 1=Auto, 2=Magic Color, 3=Gray, 4=B&W, 5=B&W2, 6=Lighten.
     /// </summary>
     public static Bitmap ApplyDocFilterWithAdjust(Bitmap src, int mode, int brightnessDelta, int contrastDelta)
@@ -685,28 +823,41 @@ public static class NativeEngine
         if (mode == 0 && brightnessDelta == 0 && contrastDelta == 0)
             return new Bitmap(src);
 
-        var outBmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+        Bitmap? shadowClean = mode switch
+        {
+            1 => RemoveDocumentShadows(src, 0.72f),
+            2 => RemoveDocumentShadows(src, 0.92f),
+            3 => RemoveDocumentShadows(src, 0.65f),
+            4 => RemoveDocumentShadows(src, 0.90f),
+            5 => RemoveDocumentShadows(src, 0.94f),
+            6 => RemoveDocumentShadows(src, 0.62f),
+            _ => null
+        };
+        Bitmap workSrc = shadowClean ?? src;
+        try
+        {
+        var outBmp = new Bitmap(workSrc.Width, workSrc.Height, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(outBmp);
         using var ia = new ImageAttributes();
 
         float baseContrast = mode switch
         {
-            1 => 1.24f, // Auto
-            2 => 1.38f, // Magic Color
-            3 => 1.15f, // Gray
-            4 => 1.72f, // B&W
-            5 => 2.15f, // B&W 2
-            6 => 1.16f, // Lighten
+            1 => 1.18f, // Auto
+            2 => 1.28f, // Magic Color
+            3 => 1.14f, // Gray
+            4 => 1.75f, // B&W
+            5 => 2.25f, // B&W 2
+            6 => 1.12f, // Lighten
             _ => 1.00f  // Original
         };
         float baseBright = mode switch
         {
-            1 => 0.05f,
-            2 => 0.07f,
+            1 => 0.03f,
+            2 => 0.02f,
             3 => 0.02f,
-            4 => 0.08f,
-            5 => 0.10f,
-            6 => 0.17f,
+            4 => 0.02f,
+            5 => 0.04f,
+            6 => 0.12f,
             _ => 0.00f
         };
 
@@ -729,8 +880,8 @@ public static class NativeEngine
         }
         else if (mode == 2)
         {
-            // Magic Color: gentle saturation boost + crisp contrast
-            float s = 1.22f;
+            // Magic Color: gentle saturation boost + crisp contrast on shadow-free paper
+            float s = 1.24f;
             float sr = (1f - s) * 0.30f;
             float sg = (1f - s) * 0.59f;
             float sb = (1f - s) * 0.11f;
@@ -756,29 +907,38 @@ public static class NativeEngine
         }
 
         ia.SetColorMatrix(cm);
-        g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+        g.DrawImage(workSrc, new Rectangle(0, 0, workSrc.Width, workSrc.Height), 0, 0, workSrc.Width, workSrc.Height, GraphicsUnit.Pixel, ia);
         return outBmp;
+        }
+        finally
+        {
+            shadowClean?.Dispose();
+        }
     }
 
     /// <summary>
-    /// Detects a normalized 4-corner document quad [TL, TR, BR, BL] in [0..1] coordinates.
+    /// camlab Pro Multi-Candidate Document Quad Detector in pure C#:
+    /// Uses Multi-Channel (Dilated Gray + Chroma/Saturation) Sobel Edge Fusion + 3 Independent Generators:
+    ///   1) Clean-Paper-Seeded RGB FloodFill (tol=24/72, 36/105) with True 4-Corner Perspective Extremes
+    ///   2) Robust 4-Border Median Line Fitting & Perspective Intersection (handles shadows/skew)
+    ///   3) Border-Background Contrast Connected Component (handles colored cards/certificates)
+    /// Scores all candidates by 4-side edge support, inside/outside contrast, corner angles & area.
     /// </summary>
     public static PointF[] DetectDocumentQuad(Bitmap src)
     {
-        int w = src.Width, h = src.Height;
-        if (w < 60 || h < 60)
+        PointF[] DefaultQuad() => new[]
         {
-            return new[]
-            {
-                new PointF(0.04f, 0.04f),
-                new PointF(0.96f, 0.04f),
-                new PointF(0.96f, 0.96f),
-                new PointF(0.04f, 0.96f)
-            };
-        }
+            new PointF(0.05f, 0.05f),
+            new PointF(0.95f, 0.05f),
+            new PointF(0.95f, 0.95f),
+            new PointF(0.05f, 0.95f)
+        };
 
-        int sw = Math.Min(260, w);
-        int sh = Math.Max(40, (int)Math.Round(h * ((double)sw / w)));
+        int w = src.Width, h = src.Height;
+        if (w < 60 || h < 60) return DefaultQuad();
+
+        int sw = Math.Min(280, w);
+        int sh = Math.Max(48, (int)Math.Round(h * ((double)sw / w)));
         using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
         using (var gs = Graphics.FromImage(small))
         {
@@ -787,89 +947,383 @@ public static class NativeEngine
         }
 
         byte[] buf = ExtractBgraBytes(small, out int stride);
+        int nPx = sw * sh;
+        byte[] gray = new byte[nPx];
+        byte[] chroma = new byte[nPx];
+        for (int y = 0; y < sh; y++)
+        {
+            int row = y * stride;
+            int gRow = y * sw;
+            for (int x = 0; x < sw; x++)
+            {
+                int off = row + x * 4;
+                byte b = buf[off], g = buf[off + 1], r = buf[off + 2];
+                gray[gRow + x] = (byte)((77 * r + 150 * g + 29 * b) >> 8);
+                byte mx = Math.Max(r, Math.Max(g, b));
+                byte mn = Math.Min(r, Math.Min(g, b));
+                chroma[gRow + x] = (byte)(mx - mn);
+            }
+        }
+
+        // Separable 5x5 morphological dilation to erase interior dark printed text
+        byte[] dilTmp = new byte[nPx];
+        byte[] dilated = new byte[nPx];
+        for (int y = 0; y < sh; y++)
+        {
+            int row = y * sw;
+            for (int x = 0; x < sw; x++)
+            {
+                byte m = 0;
+                int x0 = Math.Max(0, x - 2), x1 = Math.Min(sw - 1, x + 2);
+                for (int k = x0; k <= x1; k++) if (gray[row + k] > m) m = gray[row + k];
+                dilTmp[row + x] = m;
+            }
+        }
+        for (int y = 0; y < sh; y++)
+        {
+            int y0 = Math.Max(0, y - 2), y1 = Math.Min(sh - 1, y + 2);
+            for (int x = 0; x < sw; x++)
+            {
+                byte m = 0;
+                for (int k = y0; k <= y1; k++) if (dilTmp[k * sw + x] > m) m = dilTmp[k * sw + x];
+                dilated[y * sw + x] = m;
+            }
+        }
+
+        // Multi-channel edge map (Dilated Gray + Chroma + Raw Gray)
+        byte[] edges = new byte[nPx];
+        int maxGrad = 0;
+        for (int y = 1; y < sh - 1; y++)
+        {
+            for (int x = 1; x < sw - 1; x++)
+            {
+                int idx = y * sw + x;
+                int gx = Math.Abs(dilated[idx + 1] - dilated[idx - 1]);
+                int gy = Math.Abs(dilated[idx + sw] - dilated[idx - sw]);
+                int cgx = Math.Abs(chroma[idx + 1] - chroma[idx - 1]);
+                int cgy = Math.Abs(chroma[idx + sw] - chroma[idx - sw]);
+                int rgx = Math.Abs(gray[idx + 1] - gray[idx - 1]) >> 1;
+                int rgy = Math.Abs(gray[idx + sw] - gray[idx - sw]) >> 1;
+                int mag = Math.Min(255, Math.Max(gx + gy, cgx + cgy) + ((rgx + rgy) >> 1));
+                edges[idx] = (byte)mag;
+                if (mag > maxGrad) maxGrad = mag;
+            }
+        }
+
+        static double PolyArea(PointF[] pts)
+        {
+            double a = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                var p1 = pts[i];
+                var p2 = pts[(i + 1) % 4];
+                a += p1.X * p2.Y - p2.X * p1.Y;
+            }
+            return Math.Abs(a) * 0.5;
+        }
+
+        static double CornerAngle(PointF prev, PointF cur, PointF next)
+        {
+            double ax = prev.X - cur.X, ay = prev.Y - cur.Y;
+            double bx = next.X - cur.X, by = next.Y - cur.Y;
+            double la = Math.Sqrt(ax * ax + ay * ay), lb = Math.Sqrt(bx * bx + by * by);
+            if (la < 1e-3 || lb < 1e-3) return 0;
+            double cos = Math.Clamp((ax * bx + ay * by) / (la * lb), -1.0, 1.0);
+            return Math.Acos(cos) * (180.0 / Math.PI);
+        }
+
+        static PointF? Intersect2D(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4)
+        {
+            double denom = (double)(x1 - x2) * (y3 - y4) - (double)(y1 - y2) * (x3 - x4);
+            if (Math.Abs(denom) < 1e-4) return null;
+            double px = (((double)x1 * y2 - (double)y1 * x2) * (x3 - x4) - (x1 - x2) * ((double)x3 * y4 - (double)y3 * x4)) / denom;
+            double py = (((double)x1 * y2 - (double)y1 * x2) * (y3 - y4) - (y1 - y2) * ((double)x3 * y4 - (double)y3 * x4)) / denom;
+            return new PointF((float)px, (float)py);
+        }
+
+        double ScoreQuad(PointF[] pts, double rectangularity)
+        {
+            double qArea = PolyArea(pts);
+            if (qArea < nPx * 0.12 || qArea > nPx * 0.95) return -1;
+            double avgW = (Math.Sqrt(Math.Pow(pts[1].X - pts[0].X, 2) + Math.Pow(pts[1].Y - pts[0].Y, 2)) +
+                           Math.Sqrt(Math.Pow(pts[2].X - pts[3].X, 2) + Math.Pow(pts[2].Y - pts[3].Y, 2))) * 0.5;
+            double avgH = (Math.Sqrt(Math.Pow(pts[3].X - pts[0].X, 2) + Math.Pow(pts[3].Y - pts[0].Y, 2)) +
+                           Math.Sqrt(Math.Pow(pts[2].X - pts[1].X, 2) + Math.Pow(pts[2].Y - pts[1].Y, 2))) * 0.5;
+            if (avgW < sw * 0.22 || avgH < sh * 0.22) return -1;
+            double aspect = avgW / Math.Max(1.0, avgH);
+            if (aspect < 0.35 || aspect > 2.8) return -1;
+
+            double angPen = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                double ang = CornerAngle(pts[(i + 3) % 4], pts[i], pts[(i + 1) % 4]);
+                if (ang < 52 || ang > 128) return -1;
+                angPen += Math.Abs(90.0 - ang) / 38.0;
+            }
+            double angleScore = Math.Max(0.0, 1.0 - angPen / 4.0);
+
+            double qcx = (pts[0].X + pts[1].X + pts[2].X + pts[3].X) * 0.25;
+            double qcy = (pts[0].Y + pts[1].Y + pts[2].Y + pts[3].Y) * 0.25;
+            double edgeSum = 0, contrastSum = 0;
+            int strongSides = 0;
+            const int samples = 20;
+
+            for (int side = 0; side < 4; side++)
+            {
+                var p0 = pts[side];
+                var p1 = pts[(side + 1) % 4];
+                double dxE = p1.X - p0.X, dyE = p1.Y - p0.Y;
+                double lenE = Math.Max(1.0, Math.Sqrt(dxE * dxE + dyE * dyE));
+                double nx = dyE / lenE, ny = -dxE / lenE;
+                double mx = (p0.X + p1.X) * 0.5, my = (p0.Y + p1.Y) * 0.5;
+                if ((mx + nx - qcx) * (mx - qcx) + (my + ny - qcy) * (my - qcy) < 0)
+                {
+                    nx = -nx; ny = -ny;
+                }
+
+                double sGrad = 0, sDiff = 0;
+                for (int s = 1; s < samples; s++)
+                {
+                    double t = (double)s / samples;
+                    int px = Math.Clamp((int)Math.Round(p0.X + dxE * t), 1, sw - 2);
+                    int py = Math.Clamp((int)Math.Round(p0.Y + dyE * t), 1, sh - 2);
+                    int maxG = 0;
+                    for (int oy = -1; oy <= 1; oy++)
+                    {
+                        int rOff = (py + oy) * sw;
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            int gVal = edges[rOff + px + ox];
+                            if (gVal > maxG) maxG = gVal;
+                        }
+                    }
+                    sGrad += maxG;
+
+                    int ix = Math.Clamp((int)Math.Round(px - nx * 4.0), 0, sw - 1);
+                    int iy = Math.Clamp((int)Math.Round(py - ny * 4.0), 0, sh - 1);
+                    int ox2 = Math.Clamp((int)Math.Round(px + nx * 4.0), 0, sw - 1);
+                    int oy2 = Math.Clamp((int)Math.Round(py + ny * 4.0), 0, sh - 1);
+                    int iOff = iy * stride + ix * 4;
+                    int oOff = oy2 * stride + ox2 * 4;
+                    int cDiff = Math.Abs(buf[iOff] - buf[oOff]) + Math.Abs(buf[iOff + 1] - buf[oOff + 1]) + Math.Abs(buf[iOff + 2] - buf[oOff + 2]);
+                    sDiff += Math.Min(180, cDiff);
+                }
+
+                double avgG = sGrad / (samples - 1);
+                double avgC = sDiff / (samples - 1);
+                if (avgG >= 20.0 || avgC >= 40.0) strongSides++;
+                edgeSum += Math.Min(1.0, avgG / 68.0);
+                contrastSum += Math.Min(1.0, avgC / 92.0);
+            }
+            if (strongSides < 2) return -1;
+
+            double centerDist = Math.Sqrt(Math.Pow(qcx / sw - 0.5, 2) + Math.Pow(qcy / sh - 0.5, 2));
+            double centerScore = Math.Max(0.0, 1.0 - centerDist * 1.5);
+            double areaFrac = qArea / nPx;
+            double areaScore = (areaFrac >= 0.20 && areaFrac <= 0.88) ? 1.0 : 0.72;
+            return (edgeSum / 4.0) * 0.45 + (contrastSum / 4.0) * 0.25 + Math.Min(1.0, rectangularity) * 0.12 + angleScore * 0.10 + (centerScore * 0.5 + areaScore * 0.5) * 0.08;
+        }
+
+        PointF[]? bestQuad = null;
+        double bestScore = 0.30;
+        void TryCandidate(PointF[] pts, double rect, double boost = 1.0)
+        {
+            double sc = ScoreQuad(pts, rect) * boost;
+            if (sc > bestScore)
+            {
+                bestScore = sc;
+                bestQuad = pts;
+            }
+        }
+
+        // --- ENGINE 1: Clean-Paper-Seeded RGB FloodFill with True 4-Corner Perspective Extremes ---
+        int seedX = sw / 2, seedY = sh / 2, bestLum = -1;
+        int sx0 = (int)(sw * 0.35), sx1 = (int)(sw * 0.65);
+        int sy0 = (int)(sh * 0.35), sy1 = (int)(sh * 0.65);
+        for (int y = sy0; y <= sy1; y += 2)
+        {
+            for (int x = sx0; x <= sx1; x += 2)
+            {
+                int l = dilated[y * sw + x];
+                if (l > bestLum) { bestLum = l; seedX = x; seedY = y; }
+            }
+        }
+        int seedIdx = seedY * sw + seedX;
+        byte seedLum = dilated[seedIdx];
+        int sOff = seedY * stride + seedX * 4;
+        byte seedB = buf[sOff], seedG = buf[sOff + 1], seedR = buf[sOff + 2];
+
+        foreach (var (lumTol, colTol) in new[] { (24, 72), (36, 105) })
+        {
+            var visited = new byte[nPx];
+            var queue = new int[nPx];
+            int qHead = 0, qTail = 0;
+            queue[qTail++] = seedIdx;
+            visited[seedIdx] = 1;
+
+            int bestTlSum = int.MaxValue, bestBrSum = int.MinValue;
+            int bestTrDiff = int.MinValue, bestBlDiff = int.MaxValue;
+            PointF tl = new(seedX, seedY), tr = new(seedX, seedY), br = new(seedX, seedY), bl = new(seedX, seedY);
+            int pHits = 0;
+
+            while (qHead < qTail)
+            {
+                int cur = queue[qHead++];
+                int x = cur % sw;
+                int y = cur / sw;
+                pHits++;
+                int s = x + y, df = x - y;
+                if (s < bestTlSum) { bestTlSum = s; tl = new PointF(x, y); }
+                if (s > bestBrSum) { bestBrSum = s; br = new PointF(x, y); }
+                if (df > bestTrDiff) { bestTrDiff = df; tr = new PointF(x, y); }
+                if (df < bestBlDiff) { bestBlDiff = df; bl = new PointF(x, y); }
+
+                if (x > 0) CheckNb(cur - 1, x - 1, y);
+                if (x < sw - 1) CheckNb(cur + 1, x + 1, y);
+                if (y > 0) CheckNb(cur - sw, x, y - 1);
+                if (y < sh - 1) CheckNb(cur + sw, x, y + 1);
+            }
+
+            void CheckNb(int n, int nx, int ny)
+            {
+                if (visited[n] != 0) return;
+                if (Math.Abs(dilated[n] - seedLum) >= lumTol) return;
+                int noff = ny * stride + nx * 4;
+                int cdiff = Math.Abs(buf[noff] - seedB) + Math.Abs(buf[noff + 1] - seedG) + Math.Abs(buf[noff + 2] - seedR);
+                if (cdiff < colTol)
+                {
+                    visited[n] = 1;
+                    queue[qTail++] = n;
+                }
+            }
+
+            double ratio = (double)pHits / nPx;
+            if (ratio >= 0.12 && ratio <= 0.94)
+            {
+                var qPts = new[] { tl, tr, br, bl };
+                double qArea = Math.Max(1.0, PolyArea(qPts));
+                double rect = Math.Min(1.0, pHits / qArea);
+                if (rect >= 0.68) TryCandidate(qPts, rect, 1.03);
+            }
+        }
+
+        // --- ENGINE 2: Robust 4-Border Median Line Fitting & Perspective Intersection ---
+        int edgeThresh = Math.Max(16, (int)(maxGrad * 0.16));
+        (float x1, float y1, float x2, float y2)? FitHoriz(int y0, int y1)
+        {
+            var leftPts = new List<PointF>();
+            var rightPts = new List<PointF>();
+            for (int x = (int)(sw * 0.14); x <= (int)(sw * 0.86); x += 4)
+            {
+                int bestY = -1, bestG = edgeThresh;
+                for (int y = y0; y <= y1; y++)
+                {
+                    int g = edges[y * sw + x];
+                    if (g > bestG) { bestG = g; bestY = y; }
+                }
+                if (bestY >= 0)
+                {
+                    if (x < sw / 2) leftPts.Add(new PointF(x, bestY));
+                    else rightPts.Add(new PointF(x, bestY));
+                }
+            }
+            if (leftPts.Count < 3 || rightPts.Count < 3) return null;
+            leftPts.Sort((a, b) => a.Y.CompareTo(b.Y));
+            rightPts.Sort((a, b) => a.Y.CompareTo(b.Y));
+            var pA = leftPts[leftPts.Count / 2];
+            var pB = rightPts[rightPts.Count / 2];
+            return (pA.X, pA.Y, pB.X, pB.Y);
+        }
+
+        (float x1, float y1, float x2, float y2)? FitVert(int x0, int x1)
+        {
+            var topPts = new List<PointF>();
+            var botPts = new List<PointF>();
+            for (int y = (int)(sh * 0.14); y <= (int)(sh * 0.86); y += 4)
+            {
+                int bestX = -1, bestG = edgeThresh;
+                for (int x = x0; x <= x1; x++)
+                {
+                    int g = edges[y * sw + x];
+                    if (g > bestG) { bestG = g; bestX = x; }
+                }
+                if (bestX >= 0)
+                {
+                    if (y < sh / 2) topPts.Add(new PointF(bestX, y));
+                    else botPts.Add(new PointF(bestX, y));
+                }
+            }
+            if (topPts.Count < 3 || botPts.Count < 3) return null;
+            topPts.Sort((a, b) => a.X.CompareTo(b.X));
+            botPts.Sort((a, b) => a.X.CompareTo(b.X));
+            var pA = topPts[topPts.Count / 2];
+            var pB = botPts[botPts.Count / 2];
+            return (pA.X, pA.Y, pB.X, pB.Y);
+        }
+
+        var lT = FitHoriz((int)(sh * 0.02), (int)(sh * 0.44));
+        var lB = FitHoriz((int)(sh * 0.56), (int)(sh * 0.97));
+        var lL = FitVert((int)(sw * 0.02), (int)(sw * 0.44));
+        var lR = FitVert((int)(sw * 0.56), (int)(sw * 0.97));
+        if (lT.HasValue && lB.HasValue && lL.HasValue && lR.HasValue)
+        {
+            var tl = Intersect2D(lT.Value.x1, lT.Value.y1, lT.Value.x2, lT.Value.y2, lL.Value.x1, lL.Value.y1, lL.Value.x2, lL.Value.y2);
+            var tr = Intersect2D(lT.Value.x1, lT.Value.y1, lT.Value.x2, lT.Value.y2, lR.Value.x1, lR.Value.y1, lR.Value.x2, lR.Value.y2);
+            var br = Intersect2D(lB.Value.x1, lB.Value.y1, lB.Value.x2, lB.Value.y2, lR.Value.x1, lR.Value.y1, lR.Value.x2, lR.Value.y2);
+            var bl = Intersect2D(lB.Value.x1, lB.Value.y1, lB.Value.x2, lB.Value.y2, lL.Value.x1, lL.Value.y1, lL.Value.x2, lL.Value.y2);
+            if (tl.HasValue && tr.HasValue && br.HasValue && bl.HasValue)
+            {
+                PointF ClampP(PointF p) => new(Math.Clamp(p.X, 1f, sw - 2f), Math.Clamp(p.Y, 1f, sh - 2f));
+                TryCandidate(new[] { ClampP(tl.Value), ClampP(tr.Value), ClampP(br.Value), ClampP(bl.Value) }, 0.92, 1.05);
+            }
+        }
+
+        // --- ENGINE 3: Border-Background Contrast Connected Fallback (colored cards/certificates) ---
         long sumB = 0, sumG = 0, sumR = 0, cnt = 0;
         for (int x = 0; x < sw; x += 2)
         {
-            int oTop = x * 4;
-            int oBot = (sh - 1) * stride + x * 4;
-            sumB += buf[oTop] + buf[oBot];
-            sumG += buf[oTop + 1] + buf[oBot + 1];
-            sumR += buf[oTop + 2] + buf[oBot + 2];
-            cnt += 2;
+            int oTop = x * 4, oBot = (sh - 1) * stride + x * 4;
+            sumB += buf[oTop] + buf[oBot]; sumG += buf[oTop + 1] + buf[oBot + 1]; sumR += buf[oTop + 2] + buf[oBot + 2]; cnt += 2;
         }
         for (int y = 0; y < sh; y += 2)
         {
-            int oL = y * stride;
-            int oR = y * stride + (sw - 1) * 4;
-            sumB += buf[oL] + buf[oR];
-            sumG += buf[oL + 1] + buf[oR + 1];
-            sumR += buf[oL + 2] + buf[oR + 2];
-            cnt += 2;
+            int oL = y * stride, oR = y * stride + (sw - 1) * 4;
+            sumB += buf[oL] + buf[oR]; sumG += buf[oL + 1] + buf[oR + 1]; sumR += buf[oL + 2] + buf[oR + 2]; cnt += 2;
         }
-        double bgB = (double)sumB / Math.Max(1, cnt);
-        double bgG = (double)sumG / Math.Max(1, cnt);
-        double bgR = (double)sumR / Math.Max(1, cnt);
-
-        // Find extreme corners via sum (x+y) and diff (x-y) on foreground pixels
-        int bestTl = int.MaxValue, bestBr = int.MinValue;
-        int bestTr = int.MinValue, bestBl = int.MaxValue;
-        Point tl = new(0, 0), tr = new(sw - 1, 0), br = new(sw - 1, sh - 1), bl = new(0, sh - 1);
-        int hits = 0;
-
+        double bgB2 = (double)sumB / Math.Max(1, cnt), bgG2 = (double)sumG / Math.Max(1, cnt), bgR2 = (double)sumR / Math.Max(1, cnt);
+        int bTl = int.MaxValue, bBr = int.MinValue, bTr = int.MinValue, bBl = int.MaxValue, fgHits = 0;
+        PointF cTl = new(0, 0), cTr = new(sw - 1, 0), cBr = new(sw - 1, sh - 1), cBl = new(0, sh - 1);
         for (int y = 2; y < sh - 2; y++)
         {
             for (int x = 2; x < sw - 2; x++)
             {
                 int off = y * stride + x * 4;
-                double d = Math.Abs(buf[off] - bgB) + Math.Abs(buf[off + 1] - bgG) + Math.Abs(buf[off + 2] - bgR);
-                int lum = (299 * buf[off + 2] + 587 * buf[off + 1] + 114 * buf[off]) / 1000;
-                if (d > 48 || lum > 188)
+                double diff = Math.Abs(buf[off] - bgB2) + Math.Abs(buf[off + 1] - bgG2) + Math.Abs(buf[off + 2] - bgR2);
+                if (diff > 54)
                 {
-                    hits++;
-                    int sum = x + y;
-                    int diff = x - y;
-                    if (sum < bestTl) { bestTl = sum; tl = new Point(x, y); }
-                    if (sum > bestBr) { bestBr = sum; br = new Point(x, y); }
-                    if (diff > bestTr) { bestTr = diff; tr = new Point(x, y); }
-                    if (diff < bestBl) { bestBl = diff; bl = new Point(x, y); }
+                    fgHits++;
+                    int s = x + y, df = x - y;
+                    if (s < bTl) { bTl = s; cTl = new PointF(x, y); }
+                    if (s > bBr) { bBr = s; cBr = new PointF(x, y); }
+                    if (df > bTr) { bTr = df; cTr = new PointF(x, y); }
+                    if (df < bBl) { bBl = df; cBl = new PointF(x, y); }
                 }
             }
         }
-
-        if (hits < (sw * sh) / 14)
+        if (fgHits > nPx / 10)
         {
-            return new[]
-            {
-                new PointF(0.05f, 0.05f),
-                new PointF(0.95f, 0.05f),
-                new PointF(0.95f, 0.95f),
-                new PointF(0.05f, 0.95f)
-            };
+            var fgPts = new[] { cTl, cTr, cBr, cBl };
+            double qArea = Math.Max(1.0, PolyArea(fgPts));
+            TryCandidate(fgPts, Math.Min(1.0, fgHits / qArea), 0.95);
         }
 
-        PointF Norm(Point p) => new(
-            Math.Clamp((float)p.X / (sw - 1), 0.01f, 0.99f),
-            Math.Clamp((float)p.Y / (sh - 1), 0.01f, 0.99f));
+        if (bestQuad == null) return DefaultQuad();
 
-        var quad = new[] { Norm(tl), Norm(tr), Norm(br), Norm(bl) };
+        PointF Norm(PointF p) => new(
+            Math.Clamp(p.X / (sw - 1), 0.01f, 0.99f),
+            Math.Clamp(p.Y / (sh - 1), 0.01f, 0.99f));
 
-        // Validate minimum area (avoid degenerate collapsed quads)
-        float minX = Math.Min(quad[0].X, quad[3].X);
-        float maxX = Math.Max(quad[1].X, quad[2].X);
-        float minY = Math.Min(quad[0].Y, quad[1].Y);
-        float maxY = Math.Max(quad[2].Y, quad[3].Y);
-        if ((maxX - minX) < 0.25f || (maxY - minY) < 0.25f)
-        {
-            return new[]
-            {
-                new PointF(0.05f, 0.05f),
-                new PointF(0.95f, 0.05f),
-                new PointF(0.95f, 0.95f),
-                new PointF(0.05f, 0.95f)
-            };
-        }
-
-        return quad;
+        return new[] { Norm(bestQuad[0]), Norm(bestQuad[1]), Norm(bestQuad[2]), Norm(bestQuad[3]) };
     }
 
     /// <summary>
@@ -900,8 +1354,13 @@ public static class NativeEngine
         double leftH = Dist(sx[0], sy[0], sx[3], sy[3]);
         double rightH = Dist(sx[1], sy[1], sx[2], sy[2]);
 
-        int dstW = Math.Clamp((int)Math.Round((topW + botW) * 0.5), 64, 2400);
-        int dstH = Math.Clamp((int)Math.Round((leftH + rightH) * 0.5), 64, 2400);
+        double maxW = Math.Max(topW, botW), minW = Math.Max(1.0, Math.Min(topW, botW));
+        double maxH = Math.Max(leftH, rightH), minH = Math.Max(1.0, Math.Min(leftH, rightH));
+        double widthSkew = Math.Min(1.45, Math.Sqrt(maxW / minW));
+        double heightSkew = Math.Min(1.45, Math.Sqrt(maxH / minH));
+
+        int dstW = Math.Clamp((int)Math.Round(maxW * heightSkew), 64, 2400);
+        int dstH = Math.Clamp((int)Math.Round(maxH * widthSkew), 64, 2400);
 
         // Destination rectangle corners (TL, TR, BR, BL) -> Source quad corners (inverse mapping)
         double[] dx = { 0, dstW - 1, dstW - 1, 0 };

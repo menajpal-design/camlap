@@ -53,6 +53,7 @@ public class DocScannerActivity extends AppCompatActivity {
     public static final String EXTRA_AUTO_GALLERY = "auto_gallery";
     public static final String EXTRA_AUTO_PDF = "auto_pdf_import";
     public static final String EXTRA_INITIAL_URIS = "initial_uris";
+    public static final String EXTRA_INITIAL_QUADS = "initial_quads";
     public static final String EXTRA_SCAN_MODE = "scan_mode";
     public static final String EXTRA_AUTO_ACTION = "auto_action";
 
@@ -141,17 +142,19 @@ public class DocScannerActivity extends AppCompatActivity {
                 String mode = d.getStringExtra(InAppCameraActivity.EXTRA_SCAN_MODE);
                 boolean isBook = "book".equals(mode);
                 ArrayList<String> batch = d.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_URIS);
+                ArrayList<String> batchQuads = d.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_QUADS);
                 if (batch != null && !batch.isEmpty()) {
-                    loadBatchUriPages(batch, isBook);
+                    loadBatchUriPages(batch, batchQuads, isBook);
                 } else if (d.getData() != null) {
-                    loadUriPage(d.getData(), isBook);
+                    String singleQuad = d.getStringExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD);
+                    loadUriPage(d.getData(), NativeImageUtils.parseQuad(singleQuad), isBook);
                 }
             }
         });
 
         galleryLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
             if (uri != null) {
-                loadUriPage(uri, false);
+                loadUriPage(uri, null, false);
             }
         });
 
@@ -230,6 +233,7 @@ public class DocScannerActivity extends AppCompatActivity {
         pendingAutoAction = launch.getStringExtra(EXTRA_AUTO_ACTION);
         String docIdExtra = launch.getStringExtra(EXTRA_DOC_ID);
         ArrayList<String> initialUris = launch.getStringArrayListExtra(EXTRA_INITIAL_URIS);
+        ArrayList<String> initialQuads = launch.getStringArrayListExtra(EXTRA_INITIAL_QUADS);
 
         if (docIdExtra != null && !docIdExtra.isEmpty()) {
             loadExistingDocument(docIdExtra);
@@ -237,7 +241,7 @@ public class DocScannerActivity extends AppCompatActivity {
             currentDocTitle = DocumentStore.defaultTitle(this);
             tvTitle.setText(currentDocTitle + " ✏️");
             if (initialUris != null && !initialUris.isEmpty()) {
-                loadBatchUriPages(initialUris, "book".equals(preferredScanMode));
+                loadBatchUriPages(initialUris, initialQuads, "book".equals(preferredScanMode));
             } else if (launch.getBooleanExtra(EXTRA_AUTO_CAMERA, false)) {
                 checkCameraAndLaunch();
             } else if (launch.getBooleanExtra(EXTRA_AUTO_GALLERY, false)) {
@@ -765,13 +769,16 @@ public class DocScannerActivity extends AppCompatActivity {
         cameraLauncher.launch(intent);
     }
 
-    private void loadBatchUriPages(List<String> uriStrings, boolean bookSplit) {
+    private void loadBatchUriPages(List<String> uriStrings, List<String> quadStrings, boolean bookSplit) {
         executor.execute(() -> {
             int added = 0;
-            for (String s : uriStrings) {
+            for (int i = 0; i < uriStrings.size(); i++) {
+                String s = uriStrings.get(i);
                 Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, Uri.parse(s), 1600);
                 if (bmp == null) continue;
-                Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDoc(bmp) : bmp;
+                PointF[] hintQuad = (quadStrings != null && i < quadStrings.size())
+                        ? NativeImageUtils.parseQuad(quadStrings.get(i)) : null;
+                Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDocWithHint(bmp, hintQuad) : bmp;
                 if (bookSplit) {
                     Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
                     for (Bitmap h : halves) {
@@ -805,11 +812,11 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
-    private void loadUriPage(Uri uri, boolean bookSplit) {
+    private void loadUriPage(Uri uri, PointF[] hintQuad, boolean bookSplit) {
         executor.execute(() -> {
             Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 1600);
             if (bmp == null) return;
-            Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDoc(bmp) : bmp;
+            Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDocWithHint(bmp, hintQuad) : bmp;
             if (bookSplit) {
                 Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
                 runOnUiThread(() -> {

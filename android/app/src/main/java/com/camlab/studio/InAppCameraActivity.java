@@ -49,6 +49,8 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     public static final String EXTRA_SCAN_MODE = "scan_mode";
     public static final String EXTRA_BATCH_URIS = "batch_uris";
+    public static final String EXTRA_BATCH_QUADS = "batch_quads";
+    public static final String EXTRA_SINGLE_QUAD = "single_quad";
 
     private PreviewView viewFinder;
     private LiveQuadOverlayView liveQuadOverlay;
@@ -68,6 +70,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     private final Map<String, TextView> modeViews = new LinkedHashMap<>();
     private final Map<String, String> modeLabels = new LinkedHashMap<>();
     private final ArrayList<String> capturedUris = new ArrayList<>();
+    private final ArrayList<String> capturedQuads = new ArrayList<>();
     private long captureCooldownUntil = 0L;
 
     private ImageCapture imageCapture;
@@ -132,6 +135,7 @@ public class InAppCameraActivity extends AppCompatActivity {
             if (uri == null) return;
             if (batchEnabled) {
                 capturedUris.add(uri.toString());
+                capturedQuads.add("");
                 updateBatchUi();
                 Toast.makeText(this, "✅ পেজ " + capturedUris.size() + " যুক্ত হয়েছে!", Toast.LENGTH_SHORT).show();
             } else {
@@ -282,6 +286,9 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void triggerFocusAt(float x, float y) {
+        if (liveQuadOverlay != null && x > 0f && y > 0f) {
+            liveQuadOverlay.showFocusPoint(x, y);
+        }
         if (boundCamera == null || viewFinder == null) return;
         try {
             androidx.camera.core.MeteringPointFactory factory = viewFinder.getMeteringPointFactory();
@@ -299,6 +306,7 @@ public class InAppCameraActivity extends AppCompatActivity {
         if (!capturedUris.isEmpty()) {
             data.setData(Uri.parse(capturedUris.get(0)));
             data.putStringArrayListExtra(EXTRA_BATCH_URIS, capturedUris);
+            data.putStringArrayListExtra(EXTRA_BATCH_QUADS, capturedQuads);
             data.putExtra(EXTRA_SCAN_MODE, scanMode);
             data.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             setResult(RESULT_OK, data);
@@ -491,6 +499,7 @@ public class InAppCameraActivity extends AppCompatActivity {
             return;
         }
         isCapturing = true;
+        final String lockedQuadStr = NativeImageUtils.serializeQuad(prevQuad);
         btnShutter.setEnabled(false);
         btnShutter.setAlpha(0.55f);
         tvHint.setText("⏳ ক্যাপচার হচ্ছে...");
@@ -512,6 +521,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                         );
                         if (batchEnabled && supportsBatchForMode(scanMode)) {
                             capturedUris.add(fileUri.toString());
+                            capturedQuads.add(lockedQuadStr);
                             isCapturing = false;
                             steadyCount = 0;
                             captureCooldownUntil = System.currentTimeMillis() + 350L;
@@ -525,6 +535,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                         Intent data = new Intent();
                         data.setData(fileUri);
                         data.putExtra(EXTRA_SCAN_MODE, scanMode);
+                        data.putExtra(EXTRA_SINGLE_QUAD, lockedQuadStr);
                         data.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         setResult(RESULT_OK, data);
                         finish();

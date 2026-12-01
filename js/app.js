@@ -1947,6 +1947,7 @@ let prevFrameGray = null;
 let lastCapturedGray = null;
 let captureCooldownUntil = 0;
 let latestDetectedCorners = null;
+let webMissedFrames = 0;
 let editingPageIndex = null;
 
 function syncAutoCaptureUI() {
@@ -2517,11 +2518,20 @@ function startCameraDetectionLoop() {
             }
 
             if (analysis.detected) {
-                latestDetectedCorners = analysis.corners;
+                webMissedFrames = 0;
+                if (latestDetectedCorners && latestDetectedCorners.length === analysis.corners.length) {
+                    latestDetectedCorners = analysis.corners.map((pt, idx) => ({
+                        x: Math.round(latestDetectedCorners[idx].x * 0.45 + pt.x * 0.55),
+                        y: Math.round(latestDetectedCorners[idx].y * 0.45 + pt.y * 0.55),
+                        id: pt.id
+                    }));
+                } else {
+                    latestDetectedCorners = analysis.corners;
+                }
 
                 // Prevent re-capturing the exact same unmoved page right after an auto-capture
                 if (lastCapturedGray && analysis.diffFromLastCapture < 9.5) {
-                    drawLiveCameraQuad(analysis.corners, false);
+                    drawLiveCameraQuad(latestDetectedCorners, false);
                     if (liveFrame) liveFrame.classList.remove('detected');
                     if (statusText) {
                         statusText.textContent = `✓ এই পেজটি স্ক্যান হয়েছে — পরের পৃষ্ঠা উল্টান বা কমপ্লিট চাপুন`;
@@ -2538,7 +2548,7 @@ function startCameraDetectionLoop() {
                     consecutiveDetections = Math.max(1, consecutiveDetections - 1);
                 }
 
-                drawLiveCameraQuad(analysis.corners, consecutiveDetections >= 2);
+                drawLiveCameraQuad(latestDetectedCorners, consecutiveDetections >= 2);
                 if (liveFrame) liveFrame.classList.add('detected');
 
                 const modeLabel = mode === 'book' ? 'বইয়ের ২ পৃষ্ঠা' : 'ডকুমেন্ট সীমানা';
@@ -2546,10 +2556,15 @@ function startCameraDetectionLoop() {
                     statusText.textContent = `${modeLabel} শনাক্ত হয়েছে — ছবি তুলতে শাটার বাটনে চাপুন`;
                 }
             } else {
-                latestDetectedCorners = null;
-                consecutiveDetections = Math.max(0, consecutiveDetections - 1);
-                if (liveFrame) liveFrame.classList.remove('detected');
-                drawLiveCameraQuad(null);
+                webMissedFrames++;
+                if (webMissedFrames >= 3) {
+                    latestDetectedCorners = null;
+                    consecutiveDetections = 0;
+                    if (liveFrame) liveFrame.classList.remove('detected');
+                    drawLiveCameraQuad(null);
+                } else if (latestDetectedCorners) {
+                    drawLiveCameraQuad(latestDetectedCorners, false);
+                }
 
                 // If user removed the old page, clear lastCapturedGray so next page is ready
                 if (lastCapturedGray && analysis.diffFromLastCapture > 11) {
@@ -2578,6 +2593,7 @@ function stopCameraDetectionLoop() {
         cameraDetectTimer = null;
     }
     consecutiveDetections = 0;
+    webMissedFrames = 0;
     latestDetectedCorners = null;
 }
 

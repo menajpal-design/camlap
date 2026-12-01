@@ -269,6 +269,17 @@ public class MainActivity extends AppCompatActivity {
         } else {
             Intent intent = new Intent(this, DocScannerActivity.class);
             intent.putStringArrayListExtra(DocScannerActivity.EXTRA_INITIAL_URIS, uris);
+            ArrayList<String> quads = data.getStringArrayListExtra(InAppCameraActivity.EXTRA_BATCH_QUADS);
+            if (quads == null || quads.isEmpty()) {
+                String sq = data.getStringExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD);
+                if (sq != null && !sq.isEmpty()) {
+                    quads = new ArrayList<>();
+                    quads.add(sq);
+                }
+            }
+            if (quads != null && !quads.isEmpty()) {
+                intent.putStringArrayListExtra(DocScannerActivity.EXTRA_INITIAL_QUADS, quads);
+            }
             intent.putExtra(DocScannerActivity.EXTRA_SCAN_MODE, mode);
             startActivity(intent);
         }

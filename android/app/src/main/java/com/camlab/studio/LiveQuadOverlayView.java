@@ -19,11 +19,15 @@ public class LiveQuadOverlayView extends View {
     private int frameH = 0;
     private boolean isLocked = false;
     private boolean showGrid = true;
+    private float focusX = -1f;
+    private float focusY = -1f;
+    private long focusShowUntilMs = 0L;
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cornerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path quadPath = new Path();
 
     public LiveQuadOverlayView(Context context) {
@@ -50,6 +54,18 @@ public class LiveQuadOverlayView extends View {
         gridPaint.setStyle(Paint.Style.STROKE);
         gridPaint.setStrokeWidth(1.5f);
         gridPaint.setColor(Color.argb(70, 255, 255, 255));
+
+        focusPaint.setStyle(Paint.Style.STROKE);
+        focusPaint.setStrokeWidth(4.5f);
+        focusPaint.setColor(Color.parseColor("#00E6B8"));
+    }
+
+    public void showFocusPoint(float x, float y) {
+        this.focusX = x;
+        this.focusY = y;
+        this.focusShowUntilMs = System.currentTimeMillis() + 1100L;
+        postInvalidate();
+        postDelayed(this::invalidate, 1150L);
     }
 
     public void setShowGrid(boolean show) {
@@ -123,6 +139,15 @@ public class LiveQuadOverlayView extends View {
             for (PointF pt : normalizedQuad) {
                 canvas.drawCircle(offX + pt.x * dispW, offY + pt.y * dispH, isLocked ? 15f : 11f, cornerPaint);
             }
+        }
+
+        if (focusX >= 0f && focusY >= 0f && System.currentTimeMillis() < focusShowUntilMs) {
+            float r = 46f;
+            canvas.drawCircle(focusX, focusY, r, focusPaint);
+            canvas.drawLine(focusX - r - 10f, focusY, focusX - r + 10f, focusY, focusPaint);
+            canvas.drawLine(focusX + r - 10f, focusY, focusX + r + 10f, focusY, focusPaint);
+            canvas.drawLine(focusX, focusY - r - 10f, focusX, focusY - r + 10f, focusPaint);
+            canvas.drawLine(focusX, focusY + r - 10f, focusX, focusY + r + 10f, focusPaint);
         }
     }
 }

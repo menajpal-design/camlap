@@ -5,15 +5,18 @@
 
 class ImageProcessor {
     /**
-     * Automatic Document & Book Corner Detection (Perspective Quad + Paper Segmentation)
-     * Uses 5x5 morphological closing (to suppress interior text strokes) + directional
-     * boundary gradient peak detection across 8 zones to find true perspective corners [TL, TR, BR, BL].
+     * camlab Pro Automatic Document & Book Corner Detection:
+     * Multi-Channel (Gray + Chroma/Saturation) Sobel Edge Fusion + 3 Independent Perspective Generators:
+     *   1) 8-Zone Directional Boundary Scan
+     *   2) Robust 4-Border Line Fitting & Perspective Intersection (handles shadows/broken edges)
+     *   3) Clean-Paper-Seeded RGB FloodFill with True 4-Corner Perspective Extremes (handles tilted A4/books)
+     * Every candidate is scored by 4-side edge support, interior/exterior RGB contrast, corner angles, and area.
      */
     static detectDocumentCorners(sourceImage, withMeta = false) {
         const w = sourceImage.width || 640;
         const h = sourceImage.height || 480;
 
-        // Downscale to working canvas for fast, accurate contour finding
+        // Downscale to working canvas for fast, accurate contour & line finding
         const scale = Math.min(320 / w, 240 / h, 1.0);
         const dw = Math.max(64, Math.round(w * scale));
         const dh = Math.max(48, Math.round(h * scale));
@@ -28,35 +31,46 @@ class ImageProcessor {
         const d = imgData.data;
         const numPixels = dw * dh;
 
-        // 1. Extract raw grayscale luminance and color channels
+        // 1. Extract grayscale luminance & chroma/saturation (reveals white paper on light wooden/colored desks)
         const gray = new Uint8Array(numPixels);
+        const chroma = new Uint8Array(numPixels);
         for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-            gray[j] = (77 * d[i] + 150 * d[i + 1] + 29 * d[i + 2]) >> 8;
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            gray[j] = (77 * r + 150 * g + 29 * b) >> 8;
+            const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            chroma[j] = mx - mn;
         }
 
-        // 2. 5x5 Morphological Dilation (Local Max) to erase dark ink/text lines inside book/page
+        // 2. Separable 5x5 Morphological Dilation on Luminance (fast O(N) — erases dark printed text lines)
+        const dilTmp = new Uint8Array(numPixels);
         const dilated = new Uint8Array(numPixels);
         for (let y = 0; y < dh; y++) {
-            const y0 = Math.max(0, y - 2);
-            const y1 = Math.min(dh - 1, y + 2);
+            const row = y * dw;
             for (let x = 0; x < dw; x++) {
-                const x0 = Math.max(0, x - 2);
-                const x1 = Math.min(dw - 1, x + 2);
-                let maxVal = 0;
-                for (let ny = y0; ny <= y1; ny++) {
-                    const rowOffset = ny * dw;
-                    for (let nx = x0; nx <= x1; nx++) {
-                        const v = gray[rowOffset + nx];
-                        if (v > maxVal) maxVal = v;
-                    }
+                let m = 0;
+                const x0 = Math.max(0, x - 2), x1 = Math.min(dw - 1, x + 2);
+                for (let nx = x0; nx <= x1; nx++) {
+                    const v = gray[row + nx];
+                    if (v > m) m = v;
                 }
-                dilated[y * dw + x] = maxVal;
+                dilTmp[row + x] = m;
+            }
+        }
+        for (let y = 0; y < dh; y++) {
+            const y0 = Math.max(0, y - 2), y1 = Math.min(dh - 1, y + 2);
+            for (let x = 0; x < dw; x++) {
+                let m = 0;
+                for (let ny = y0; ny <= y1; ny++) {
+                    const v = dilTmp[ny * dw + x];
+                    if (v > m) m = v;
+                }
+                dilated[y * dw + x] = m;
             }
         }
 
-        // 3. Measure Center Paper Luminance vs Outer Border Luminance & Interior Text Contrast
-        let centerSum = 0, centerCount = 0;
-        let textEdgeCount = 0;
+        // 3. Measure Center Paper Luminance & Interior Text Density
+        let centerSum = 0, centerCount = 0, textEdgeCount = 0;
         const cx0 = Math.round(dw * 0.28), cx1 = Math.round(dw * 0.72);
         const cy0 = Math.round(dh * 0.28), cy1 = Math.round(dh * 0.72);
         for (let y = cy0; y <= cy1; y++) {
@@ -73,34 +87,131 @@ class ImageProcessor {
         const centerPaperLum = centerCount > 0 ? centerSum / centerCount : 180;
         const textDensity = centerCount > 0 ? textEdgeCount / centerCount : 0;
 
-        // 4. Compute Directional Boundary Gradients on the dilated (text-free) surface
-        const gradX = new Int16Array(numPixels);
-        const gradY = new Int16Array(numPixels);
+        // 4. Compute Multi-Channel (Dilated Gray + Chroma/Saturation + Raw RGB) Sobel Edges
         const edges = new Uint8Array(numPixels);
         let maxGrad = 0;
-
         for (let y = 1; y < dh - 1; y++) {
             for (let x = 1; x < dw - 1; x++) {
                 const idx = y * dw + x;
-                // Gradient on dilated surface (captures true paper boundary, ignores thin text)
-                const gx = dilated[idx + 1] - dilated[idx - 1];
-                const gy = dilated[idx + dw] - dilated[idx - dw];
-                // Also blend raw gradient for low-contrast colored documents
-                const rgx = (gray[idx + 1] - gray[idx - 1]) >> 1;
-                const rgy = (gray[idx + dw] - gray[idx - dw]) >> 1;
-
-                gradX[idx] = gx;
-                gradY[idx] = gy;
-                const mag = Math.min(255, Math.abs(gx) + Math.abs(gy) + ((Math.abs(rgx) + Math.abs(rgy)) >> 1));
+                const gx = Math.abs(dilated[idx + 1] - dilated[idx - 1]);
+                const gy = Math.abs(dilated[idx + dw] - dilated[idx - dw]);
+                const cgx = Math.abs(chroma[idx + 1] - chroma[idx - 1]);
+                const cgy = Math.abs(chroma[idx + dw] - chroma[idx - dw]);
+                const rgx = Math.abs(gray[idx + 1] - gray[idx - 1]) >> 1;
+                const rgy = Math.abs(gray[idx + dw] - gray[idx - dw]) >> 1;
+                const mag = Math.min(255, Math.max(gx + gy, cgx + cgy) + ((rgx + rgy) >> 1));
                 edges[idx] = mag;
                 if (mag > maxGrad) maxGrad = mag;
             }
         }
 
-        const edgeThreshold = Math.max(18, Math.round(maxGrad * 0.18));
+        // Helper geometry & scoring utilities (operates in working [dw x dh] space)
+        const polyArea = (pts) => {
+            let a = 0;
+            for (let i = 0; i < 4; i++) {
+                const p1 = pts[i], p2 = pts[(i + 1) % 4];
+                a += p1.x * p2.y - p2.x * p1.y;
+            }
+            return Math.abs(a) * 0.5;
+        };
+
+        const cornerAngle = (prev, cur, next) => {
+            const ax = prev.x - cur.x, ay = prev.y - cur.y;
+            const bx = next.x - cur.x, by = next.y - cur.y;
+            const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+            if (la < 1e-3 || lb < 1e-3) return 0;
+            const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+            return Math.acos(cos) * (180 / Math.PI);
+        };
+
+        const intersect2D = (x1, y1, x2, y2, x3, y3, x4, y4) => {
+            const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+            if (Math.abs(denom) < 1e-4) return null;
+            return {
+                x: ((x1 * y2 - y1 * x2) * (x3 - x4) - (x1 - x2) * (x3 * y4 - y3 * x4)) / denom,
+                y: ((x1 * y2 - y1 * x2) * (y3 - y4) - (y1 - y2) * (x3 * y4 - y3 * x4)) / denom
+            };
+        };
+
+        const scoreQuad = (pts, rectangularity = 0.88) => {
+            const qArea = polyArea(pts);
+            if (qArea < numPixels * 0.12 || qArea > numPixels * 0.95) return -1;
+            const avgW = (Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) * 0.5;
+            const avgH = (Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) * 0.5;
+            if (avgW < dw * 0.22 || avgH < dh * 0.22) return -1;
+            const aspect = avgW / Math.max(1, avgH);
+            if (aspect < 0.35 || aspect > 2.8) return -1;
+
+            let angPen = 0;
+            for (let i = 0; i < 4; i++) {
+                const ang = cornerAngle(pts[(i + 3) % 4], pts[i], pts[(i + 1) % 4]);
+                if (ang < 52 || ang > 128) return -1;
+                angPen += Math.abs(90 - ang) / 38;
+            }
+            const angleScore = Math.max(0, 1 - angPen / 4);
+
+            const qcx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) * 0.25;
+            const qcy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) * 0.25;
+            let edgeSum = 0, contrastSum = 0, strongSides = 0;
+            const samples = 20;
+
+            for (let side = 0; side < 4; side++) {
+                const p0 = pts[side], p1 = pts[(side + 1) % 4];
+                const dxE = p1.x - p0.x, dyE = p1.y - p0.y;
+                const lenE = Math.max(1, Math.hypot(dxE, dyE));
+                let nx = dyE / lenE, ny = -dxE / lenE;
+                const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
+                if ((mx + nx - qcx) * (mx - qcx) + (my + ny - qcy) * (my - qcy) < 0) {
+                    nx = -nx; ny = -ny;
+                }
+                let sGrad = 0, sDiff = 0;
+                for (let s = 1; s < samples; s++) {
+                    const t = s / samples;
+                    const px = Math.max(1, Math.min(dw - 2, Math.round(p0.x + dxE * t)));
+                    const py = Math.max(1, Math.min(dh - 2, Math.round(p0.y + dyE * t)));
+                    let maxG = 0;
+                    for (let oy = -1; oy <= 1; oy++) {
+                        const row = (py + oy) * dw;
+                        for (let ox = -1; ox <= 1; ox++) {
+                            const g = edges[row + px + ox];
+                            if (g > maxG) maxG = g;
+                        }
+                    }
+                    sGrad += maxG;
+
+                    const ix = Math.max(0, Math.min(dw - 1, Math.round(px - nx * 4)));
+                    const iy = Math.max(0, Math.min(dh - 1, Math.round(py - ny * 4)));
+                    const ox = Math.max(0, Math.min(dw - 1, Math.round(px + nx * 4)));
+                    const oy = Math.max(0, Math.min(dh - 1, Math.round(py + ny * 4)));
+                    const iP = (iy * dw + ix) * 4, oP = (oy * dw + ox) * 4;
+                    const cDiff = Math.abs(d[iP] - d[oP]) + Math.abs(d[iP + 1] - d[oP + 1]) + Math.abs(d[iP + 2] - d[oP + 2]);
+                    sDiff += Math.min(180, cDiff);
+                }
+                const avgG = sGrad / (samples - 1);
+                const avgC = sDiff / (samples - 1);
+                if (avgG >= 20 || avgC >= 40) strongSides++;
+                edgeSum += Math.min(1, avgG / 68);
+                contrastSum += Math.min(1, avgC / 92);
+            }
+            if (strongSides < 2) return -1;
+
+            const centerDist = Math.hypot(qcx / dw - 0.5, qcy / dh - 0.5);
+            const centerScore = Math.max(0, 1 - centerDist * 1.5);
+            const areaFrac = qArea / numPixels;
+            const areaScore = (areaFrac >= 0.20 && areaFrac <= 0.88) ? 1.0 : 0.72;
+            return (edgeSum / 4) * 0.45 + (contrastSum / 4) * 0.25 + Math.min(1, rectangularity) * 0.12 + angleScore * 0.10 + (centerScore * 0.5 + areaScore * 0.5) * 0.08;
+        };
+
+        const candidates = [];
+        const addCandidate = (pts, rect = 0.88, boost = 1.0) => {
+            const sc = scoreQuad(pts, rect);
+            if (sc > 0.30) candidates.push({ pts, score: sc * boost });
+        };
+
+        // --- ENGINE 1: 8-Zone Directional Boundary Scan ---
+        const edgeThreshold = Math.max(16, Math.round(maxGrad * 0.16));
         const lumSimThreshold = Math.max(22, centerPaperLum * 0.22);
 
-        // Helper: scan horizontal segment at y to score boundary transition
         const scoreHorizBand = (y, xStart, xEnd, dirY) => {
             let score = 0;
             const span = Math.max(1, xEnd - xStart);
@@ -110,14 +221,11 @@ class ImageProcessor {
                 const outsideY = Math.min(dh - 1, Math.max(0, y - dirY * 3));
                 const inSim = Math.abs(dilated[insideY * dw + x] - centerPaperLum) < lumSimThreshold ? 1.4 : 0.6;
                 const outDiff = Math.abs(dilated[outsideY * dw + x] - centerPaperLum) > lumSimThreshold * 0.8 ? 1.5 : 0.5;
-                if (edges[idx] > edgeThreshold) {
-                    score += edges[idx] * inSim * outDiff;
-                }
+                if (edges[idx] > edgeThreshold) score += edges[idx] * inSim * outDiff;
             }
             return score / span;
         };
 
-        // Helper: scan vertical segment at x to score boundary transition
         const scoreVertBand = (x, yStart, yEnd, dirX) => {
             let score = 0;
             const span = Math.max(1, yEnd - yStart);
@@ -127,90 +235,200 @@ class ImageProcessor {
                 const outsideX = Math.min(dw - 1, Math.max(0, x - dirX * 3));
                 const inSim = Math.abs(dilated[y * dw + insideX] - centerPaperLum) < lumSimThreshold ? 1.4 : 0.6;
                 const outDiff = Math.abs(dilated[y * dw + outsideX] - centerPaperLum) > lumSimThreshold * 0.8 ? 1.5 : 0.5;
-                if (edges[idx] > edgeThreshold) {
-                    score += edges[idx] * inSim * outDiff;
-                }
+                if (edges[idx] > edgeThreshold) score += edges[idx] * inSim * outDiff;
             }
             return score / span;
         };
 
-        // 5. Locate 8 Perspective Boundary Segments (allows slanted/skewed books & pages)
         const findPeakY = (yStart, yEnd, step, x0, x1, dirY, fallbackY) => {
-            let bestY = fallbackY;
-            let bestScore = 5; // responsive threshold for real-world desk lighting
+            let bestY = fallbackY, bestScore = 5;
             for (let y = yStart; step > 0 ? y <= yEnd : y >= yEnd; y += step) {
                 const s = scoreHorizBand(y, x0, x1, dirY);
-                if (s > bestScore) {
-                    bestScore = s;
-                    bestY = y;
-                }
+                if (s > bestScore) { bestScore = s; bestY = y; }
             }
             return { pos: bestY, found: bestScore > 5 };
         };
 
         const findPeakX = (xStart, xEnd, step, y0, y1, dirX, fallbackX) => {
-            let bestX = fallbackX;
-            let bestScore = 5;
+            let bestX = fallbackX, bestScore = 5;
             for (let x = xStart; step > 0 ? x <= xEnd : x >= xEnd; x += step) {
                 const s = scoreVertBand(x, y0, y1, dirX);
-                if (s > bestScore) {
-                    bestScore = s;
-                    bestX = x;
-                }
+                if (s > bestScore) { bestScore = s; bestX = x; }
             }
             return { pos: bestX, found: bestScore > 5 };
         };
 
-        const topL = findPeakY(Math.round(dh * 0.03), Math.round(dh * 0.42), 1, Math.round(dw * 0.16), Math.round(dw * 0.48), 1, Math.round(dh * 0.06));
-        const topR = findPeakY(Math.round(dh * 0.03), Math.round(dh * 0.42), 1, Math.round(dw * 0.52), Math.round(dw * 0.84), 1, Math.round(dh * 0.06));
-
-        const btmL = findPeakY(Math.round(dh * 0.97), Math.round(dh * 0.58), -1, Math.round(dw * 0.16), Math.round(dw * 0.48), -1, Math.round(dh * 0.94));
-        const btmR = findPeakY(Math.round(dh * 0.97), Math.round(dh * 0.58), -1, Math.round(dw * 0.52), Math.round(dw * 0.84), -1, Math.round(dh * 0.94));
-
-        const lftT = findPeakX(Math.round(dw * 0.03), Math.round(dw * 0.42), 1, Math.round(dh * 0.16), Math.round(dh * 0.48), 1, Math.round(dw * 0.06));
-        const lftB = findPeakX(Math.round(dw * 0.03), Math.round(dw * 0.42), 1, Math.round(dh * 0.52), Math.round(dh * 0.84), 1, Math.round(dw * 0.06));
-
-        const rgtT = findPeakX(Math.round(dw * 0.97), Math.round(dw * 0.58), -1, Math.round(dh * 0.16), Math.round(dh * 0.48), -1, Math.round(dw * 0.94));
-        const rgtB = findPeakX(Math.round(dw * 0.97), Math.round(dw * 0.58), -1, Math.round(dh * 0.52), Math.round(dh * 0.84), -1, Math.round(dw * 0.94));
-
-        // Limit extreme slant unless supported by strong edges
-        const maxTiltY = dh * 0.14;
-        if (Math.abs(topL.pos - topR.pos) > maxTiltY) {
-            const avg = Math.round((topL.pos + topR.pos) / 2);
-            topL.pos = avg; topR.pos = avg;
-        }
-        if (Math.abs(btmL.pos - btmR.pos) > maxTiltY) {
-            const avg = Math.round((btmL.pos + btmR.pos) / 2);
-            btmL.pos = avg; btmR.pos = avg;
-        }
-        const maxTiltX = dw * 0.14;
-        if (Math.abs(lftT.pos - lftB.pos) > maxTiltX) {
-            const avg = Math.round((lftT.pos + lftB.pos) / 2);
-            lftT.pos = avg; lftB.pos = avg;
-        }
-        if (Math.abs(rgtT.pos - rgtB.pos) > maxTiltX) {
-            const avg = Math.round((rgtT.pos + rgtB.pos) / 2);
-            rgtT.pos = avg; rgtB.pos = avg;
-        }
+        const topL = findPeakY(Math.round(dh * 0.03), Math.round(dh * 0.44), 1, Math.round(dw * 0.16), Math.round(dw * 0.48), 1, Math.round(dh * 0.06));
+        const topR = findPeakY(Math.round(dh * 0.03), Math.round(dh * 0.44), 1, Math.round(dw * 0.52), Math.round(dw * 0.84), 1, Math.round(dh * 0.06));
+        const btmL = findPeakY(Math.round(dh * 0.97), Math.round(dh * 0.56), -1, Math.round(dw * 0.16), Math.round(dw * 0.48), -1, Math.round(dh * 0.94));
+        const btmR = findPeakY(Math.round(dh * 0.97), Math.round(dh * 0.56), -1, Math.round(dw * 0.52), Math.round(dw * 0.84), -1, Math.round(dh * 0.94));
+        const lftT = findPeakX(Math.round(dw * 0.03), Math.round(dw * 0.44), 1, Math.round(dh * 0.16), Math.round(dh * 0.48), 1, Math.round(dw * 0.06));
+        const lftB = findPeakX(Math.round(dw * 0.03), Math.round(dw * 0.44), 1, Math.round(dh * 0.52), Math.round(dh * 0.84), 1, Math.round(dw * 0.06));
+        const rgtT = findPeakX(Math.round(dw * 0.97), Math.round(dw * 0.56), -1, Math.round(dh * 0.16), Math.round(dh * 0.48), -1, Math.round(dw * 0.94));
+        const rgtB = findPeakX(Math.round(dw * 0.97), Math.round(dw * 0.56), -1, Math.round(dh * 0.52), Math.round(dh * 0.84), -1, Math.round(dw * 0.94));
 
         const sidesFound = (topL.found || topR.found ? 1 : 0) +
                            (btmL.found || btmR.found ? 1 : 0) +
                            (lftT.found || lftB.found ? 1 : 0) +
                            (rgtT.found || rgtB.found ? 1 : 0);
 
-        // Scale detected coordinates back to original resolution (with slight inward trim to avoid desk borders)
-        const invScale = 1.0 / scale;
-        const insetX = w * 0.004;
-        const insetY = h * 0.004;
+        const e1Pts = [
+            { x: lftT.pos, y: topL.pos },
+            { x: rgtT.pos, y: topR.pos },
+            { x: rgtB.pos, y: btmR.pos },
+            { x: lftB.pos, y: btmL.pos }
+        ];
+        if (sidesFound >= 2) addCandidate(e1Pts, 0.88, 1.0);
 
-        const tlX = Math.max(0, Math.min(w, lftT.pos * invScale + insetX));
-        const tlY = Math.max(0, Math.min(h, topL.pos * invScale + insetY));
-        const trX = Math.max(0, Math.min(w, rgtT.pos * invScale - insetX));
-        const trY = Math.max(0, Math.min(h, topR.pos * invScale + insetY));
-        const brX = Math.max(0, Math.min(w, rgtB.pos * invScale - insetX));
-        const brY = Math.max(0, Math.min(h, btmR.pos * invScale - insetY));
-        const blX = Math.max(0, Math.min(w, lftB.pos * invScale + insetX));
-        const blY = Math.max(0, Math.min(h, btmL.pos * invScale - insetY));
+        // --- ENGINE 2: Robust 4-Border Line Fitting & Exact Perspective Intersection ---
+        const fitHorizEdge = (y0, y1) => {
+            const leftPts = [], rightPts = [];
+            for (let x = Math.round(dw * 0.14); x <= Math.round(dw * 0.86); x += 4) {
+                let bestY = -1, bestG = edgeThreshold;
+                for (let y = y0; y <= y1; y++) {
+                    const g = edges[y * dw + x];
+                    if (g > bestG) { bestG = g; bestY = y; }
+                }
+                if (bestY >= 0) {
+                    if (x < dw * 0.5) leftPts.push({ x, y: bestY });
+                    else rightPts.push({ x, y: bestY });
+                }
+            }
+            if (leftPts.length < 3 || rightPts.length < 3) return null;
+            leftPts.sort((a, b) => a.y - b.y);
+            rightPts.sort((a, b) => a.y - b.y);
+            const pA = leftPts[Math.floor(leftPts.length / 2)];
+            const pB = rightPts[Math.floor(rightPts.length / 2)];
+            return [pA.x, pA.y, pB.x, pB.y];
+        };
+        const fitVertEdge = (x0, x1) => {
+            const topPts = [], botPts = [];
+            for (let y = Math.round(dh * 0.14); y <= Math.round(dh * 0.86); y += 4) {
+                let bestX = -1, bestG = edgeThreshold;
+                for (let x = x0; x <= x1; x++) {
+                    const g = edges[y * dw + x];
+                    if (g > bestG) { bestG = g; bestX = x; }
+                }
+                if (bestX >= 0) {
+                    if (y < dh * 0.5) topPts.push({ x: bestX, y });
+                    else botPts.push({ x: bestX, y });
+                }
+            }
+            if (topPts.length < 3 || botPts.length < 3) return null;
+            topPts.sort((a, b) => a.x - b.x);
+            botPts.sort((a, b) => a.x - b.x);
+            const pA = topPts[Math.floor(topPts.length / 2)];
+            const pB = botPts[Math.floor(botPts.length / 2)];
+            return [pA.x, pA.y, pB.x, pB.y];
+        };
+
+        const lineT = fitHorizEdge(Math.round(dh * 0.02), Math.round(dh * 0.44));
+        const lineB = fitHorizEdge(Math.round(dh * 0.56), Math.round(dh * 0.97));
+        const lineL = fitVertEdge(Math.round(dw * 0.02), Math.round(dw * 0.44));
+        const lineR = fitVertEdge(Math.round(dw * 0.56), Math.round(dw * 0.97));
+        if (lineT && lineB && lineL && lineR) {
+            const iTL = intersect2D(...lineT, ...lineL);
+            const iTR = intersect2D(...lineT, ...lineR);
+            const iBR = intersect2D(...lineB, ...lineR);
+            const iBL = intersect2D(...lineB, ...lineL);
+            if (iTL && iTR && iBR && iBL) {
+                const clampPt = (p) => ({ x: Math.max(1, Math.min(dw - 2, p.x)), y: Math.max(1, Math.min(dh - 2, p.y)) });
+                addCandidate([clampPt(iTL), clampPt(iTR), clampPt(iBR), clampPt(iBL)], 0.92, 1.04);
+            }
+        }
+
+        // --- ENGINE 3: Clean-Paper-Seeded RGB FloodFill with TRUE 4-Corner Perspective Extremes ---
+        let seedX = Math.floor(dw / 2), seedY = Math.floor(dh / 2), bestLum = -1;
+        const sx0 = Math.floor(dw * 0.35), sx1 = Math.floor(dw * 0.65);
+        const sy0 = Math.floor(dh * 0.35), sy1 = Math.floor(dh * 0.65);
+        for (let y = sy0; y <= sy1; y += 2) {
+            for (let x = sx0; x <= sx1; x += 2) {
+                const l = dilated[y * dw + x];
+                if (l > bestLum) { bestLum = l; seedX = x; seedY = y; }
+            }
+        }
+        const seedIdx = seedY * dw + seedX;
+        const seedLum = dilated[seedIdx];
+        const seedP = seedIdx * 4;
+        const seedR = d[seedP], seedG = d[seedP + 1], seedB = d[seedP + 2];
+
+        for (const [lumTol, colTol] of [[24, 70], [36, 102]]) {
+            const visited = new Uint8Array(numPixels);
+            const queue = new Int32Array(numPixels);
+            let qHead = 0, qTail = 0;
+            queue[qTail++] = seedIdx;
+            visited[seedIdx] = 1;
+
+            let bestTlSum = 1e9, bestBrSum = -1e9, bestTrDiff = -1e9, bestBlDiff = 1e9;
+            let tlP = { x: seedX, y: seedY }, trP = { x: seedX, y: seedY };
+            let brP = { x: seedX, y: seedY }, blP = { x: seedX, y: seedY };
+            let pHits = 0;
+
+            while (qHead < qTail) {
+                const cur = queue[qHead++];
+                const x = cur % dw;
+                const y = (cur - x) / dw;
+                pHits++;
+                const s = x + y, df = x - y;
+                if (s < bestTlSum) { bestTlSum = s; tlP = { x, y }; }
+                if (s > bestBrSum) { bestBrSum = s; brP = { x, y }; }
+                if (df > bestTrDiff) { bestTrDiff = df; trP = { x, y }; }
+                if (df < bestBlDiff) { bestBlDiff = df; blP = { x, y }; }
+
+                const nbs = [
+                    x > 0 ? cur - 1 : -1,
+                    x < dw - 1 ? cur + 1 : -1,
+                    y > 0 ? cur - dw : -1,
+                    y < dh - 1 ? cur + dw : -1
+                ];
+                for (let k = 0; k < 4; k++) {
+                    const n = nbs[k];
+                    if (n < 0 || visited[n]) continue;
+                    const lumDiff = Math.abs(dilated[n] - seedLum);
+                    const np = n * 4;
+                    const colDiff = Math.abs(d[np] - seedR) + Math.abs(d[np + 1] - seedG) + Math.abs(d[np + 2] - seedB);
+                    if (lumDiff < lumTol && colDiff < colTol) {
+                        visited[n] = 1;
+                        queue[qTail++] = n;
+                    }
+                }
+            }
+
+            const ratio = pHits / Math.max(1, numPixels);
+            if (ratio >= 0.12 && ratio <= 0.94) {
+                const qPts = [tlP, trP, brP, blP];
+                const qArea = Math.max(1, polyArea(qPts));
+                const rect = Math.min(1, pHits / qArea);
+                if (rect >= 0.68) {
+                    addCandidate(qPts, rect, 1.02);
+                }
+            }
+        }
+
+        // Select winning perspective quad
+        let bestCand = null;
+        for (const c of candidates) {
+            if (!bestCand || c.score > bestCand.score) bestCand = c;
+        }
+
+        const winPts = bestCand ? bestCand.pts : [
+            { x: dw * 0.06, y: dh * 0.06 },
+            { x: dw * 0.94, y: dh * 0.06 },
+            { x: dw * 0.94, y: dh * 0.94 },
+            { x: dw * 0.06, y: dh * 0.94 }
+        ];
+
+        const invScale = 1.0 / scale;
+        const insetX = w * 0.003;
+        const insetY = h * 0.003;
+        const tlX = Math.max(0, Math.min(w, winPts[0].x * invScale + insetX));
+        const tlY = Math.max(0, Math.min(h, winPts[0].y * invScale + insetY));
+        const trX = Math.max(0, Math.min(w, winPts[1].x * invScale - insetX));
+        const trY = Math.max(0, Math.min(h, winPts[1].y * invScale + insetY));
+        const brX = Math.max(0, Math.min(w, winPts[2].x * invScale - insetX));
+        const brY = Math.max(0, Math.min(h, winPts[2].y * invScale - insetY));
+        const blX = Math.max(0, Math.min(w, winPts[3].x * invScale + insetX));
+        const blY = Math.max(0, Math.min(h, winPts[3].y * invScale - insetY));
 
         const corners = [
             { x: Math.round(tlX), y: Math.round(tlY), id: 'tl' },
@@ -225,150 +443,9 @@ class ImageProcessor {
 
         if (!withMeta) return corners;
 
-        // Determine whether a real document/book is present in the frame
-        const quadW = ((trX - tlX) + (brX - blX)) / 2;
-        const quadH = ((blY - tlY) + (brY - trY)) / 2;
-        const validSize = quadW > w * 0.20 && quadH > h * 0.20;
-        const hasDocStructure = (sidesFound >= 2) ||
-                                (textDensity > 0.025 && centerPaperLum > 80);
-
-        // Camera previews often contain low-contrast pages where the directional
-        // paper/background test above is inconclusive. Use a second, conservative
-        // boundary-strength pass before falling back to the full frame.
-        let fallbackDetected = false;
-        if (!hasDocStructure) {
-            const rowScores = new Float32Array(dh);
-            const colScores = new Float32Array(dw);
-            const x0 = Math.round(dw * 0.10);
-            const x1 = Math.round(dw * 0.90);
-            const y0 = Math.round(dh * 0.10);
-            const y1 = Math.round(dh * 0.90);
-
-            for (let y = 1; y < dh - 1; y++) {
-                let score = 0;
-                for (let x = x0; x <= x1; x++) score += edges[y * dw + x];
-                rowScores[y] = score / Math.max(1, x1 - x0 + 1);
-            }
-            for (let x = 1; x < dw - 1; x++) {
-                let score = 0;
-                for (let y = y0; y <= y1; y++) score += edges[y * dw + x];
-                colScores[x] = score / Math.max(1, y1 - y0 + 1);
-            }
-
-            const peak = (values, start, end) => {
-                let best = start;
-                for (let i = start + 1; i <= end; i++) {
-                    if (values[i] > values[best]) best = i;
-                }
-                return best;
-            };
-
-            const fallbackTop = peak(rowScores, Math.round(dh * 0.03), Math.round(dh * 0.45));
-            const fallbackBottom = peak(rowScores, Math.round(dh * 0.55), Math.round(dh * 0.97));
-            const fallbackLeft = peak(colScores, Math.round(dw * 0.03), Math.round(dw * 0.45));
-            const fallbackRight = peak(colScores, Math.round(dw * 0.55), Math.round(dw * 0.97));
-            const minRowStrength = Math.max(7, maxGrad * 0.08);
-            const minColStrength = Math.max(7, maxGrad * 0.08);
-            const separated = fallbackBottom - fallbackTop > dh * 0.30 &&
-                              fallbackRight - fallbackLeft > dw * 0.30;
-
-            fallbackDetected = separated &&
-                rowScores[fallbackTop] >= minRowStrength &&
-                rowScores[fallbackBottom] >= minRowStrength &&
-                colScores[fallbackLeft] >= minColStrength &&
-                colScores[fallbackRight] >= minColStrength;
-
-            if (fallbackDetected) {
-                const fx0 = fallbackLeft * invScale;
-                const fx1 = fallbackRight * invScale;
-                const fy0 = fallbackTop * invScale;
-                const fy1 = fallbackBottom * invScale;
-                const fallbackCorners = [
-                    { x: Math.round(fx0), y: Math.round(fy0), id: 'tl' },
-                    { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy0), id: 't' },
-                    { x: Math.round(fx1), y: Math.round(fy0), id: 'tr' },
-                    { x: Math.round(fx1), y: Math.round((fy0 + fy1) / 2), id: 'r' },
-                    { x: Math.round(fx1), y: Math.round(fy1), id: 'br' },
-                    { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy1), id: 'b' },
-                    { x: Math.round(fx0), y: Math.round(fy1), id: 'bl' },
-                    { x: Math.round(fx0), y: Math.round((fy0 + fy1) / 2), id: 'l' }
-                ];
-                corners.splice(0, corners.length, ...fallbackCorners);
-            } else {
-                // Stage 3: Clean-Paper-Seeded BFS FloodFill (picks brightest non-ink paper pixel in center 30% + checks rectangularity)
-                let seedX = Math.floor(dw / 2), seedY = Math.floor(dh / 2), bestLum = -1;
-                const sx0 = Math.floor(dw * 0.35), sx1 = Math.floor(dw * 0.65);
-                const sy0 = Math.floor(dh * 0.35), sy1 = Math.floor(dh * 0.65);
-                for (let y = sy0; y <= sy1; y += 2) {
-                    for (let x = sx0; x <= sx1; x += 2) {
-                        const l = dilated[y * dw + x];
-                        if (l > bestLum) { bestLum = l; seedX = x; seedY = y; }
-                    }
-                }
-                const seedIdx = seedY * dw + seedX;
-                const seedLum = dilated[seedIdx];
-                const seedP = seedIdx * 4;
-                const seedR = d[seedP], seedG = d[seedP + 1], seedB = d[seedP + 2];
-
-                const visited = new Uint8Array(numPixels);
-                const queue = new Int32Array(numPixels);
-                let qHead = 0, qTail = 0;
-                queue[qTail++] = seedIdx;
-                visited[seedIdx] = 1;
-
-                let pMinX = seedX, pMaxX = seedX, pMinY = seedY, pMaxY = seedY, pHits = 0;
-                while (qHead < qTail) {
-                    const cur = queue[qHead++];
-                    const x = cur % dw;
-                    const y = (cur - x) / dw;
-                    pHits++;
-                    if (x < pMinX) pMinX = x;
-                    if (x > pMaxX) pMaxX = x;
-                    if (y < pMinY) pMinY = y;
-                    if (y > pMaxY) pMaxY = y;
-
-                    const nbs = [
-                        x > 0 ? cur - 1 : -1,
-                        x < dw - 1 ? cur + 1 : -1,
-                        y > 0 ? cur - dw : -1,
-                        y < dh - 1 ? cur + dw : -1
-                    ];
-                    for (let k = 0; k < 4; k++) {
-                        const n = nbs[k];
-                        if (n < 0 || visited[n]) continue;
-                        const lumDiff = Math.abs(dilated[n] - seedLum);
-                        const np = n * 4;
-                        const colDiff = Math.abs(d[np] - seedR) + Math.abs(d[np + 1] - seedG) + Math.abs(d[np + 2] - seedB);
-                        if (lumDiff < 28 && colDiff < 82) {
-                            visited[n] = 1;
-                            queue[qTail++] = n;
-                        }
-                    }
-                }
-                const ratio = pHits / Math.max(1, dw * dh);
-                const boxArea = Math.max(1, (pMaxX - pMinX + 1) * (pMaxY - pMinY + 1));
-                const rectangularity = pHits / boxArea;
-                if (ratio >= 0.14 && ratio <= 0.92 && rectangularity >= 0.68 && (pMaxX - pMinX) > dw * 0.24 && (pMaxY - pMinY) > dh * 0.24) {
-                    fallbackDetected = true;
-                    const fx0 = pMinX * invScale, fx1 = pMaxX * invScale;
-                    const fy0 = pMinY * invScale, fy1 = pMaxY * invScale;
-                    corners.splice(0, corners.length,
-                        { x: Math.round(fx0), y: Math.round(fy0), id: 'tl' },
-                        { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy0), id: 't' },
-                        { x: Math.round(fx1), y: Math.round(fy0), id: 'tr' },
-                        { x: Math.round(fx1), y: Math.round((fy0 + fy1) / 2), id: 'r' },
-                        { x: Math.round(fx1), y: Math.round(fy1), id: 'br' },
-                        { x: Math.round((fx0 + fx1) / 2), y: Math.round(fy1), id: 'b' },
-                        { x: Math.round(fx0), y: Math.round(fy1), id: 'bl' },
-                        { x: Math.round(fx0), y: Math.round((fy0 + fy1) / 2), id: 'l' }
-                    );
-                }
-            }
-        }
-
         return {
             corners,
-            detected: Boolean(validSize && (hasDocStructure || fallbackDetected)),
+            detected: Boolean(bestCand && bestCand.score > 0.34),
             sidesFound,
             textDensity,
             grayBuffer: gray
@@ -414,6 +491,119 @@ class ImageProcessor {
             diffFromLastCapture,
             grayBuffer: currGray
         };
+    }
+
+    /**
+     * camlab Pro Shadow & Uneven Lighting Removal via Downscaled Background Illumination Division.
+     * Estimates smooth paper illumination surface (dilate + box-blur) and divides each RGB channel
+     * so phone/lamp shadows vanish and paper turns clean white with crisp dark text & vivid colors.
+     */
+    static divideByIlluminationMap(imageData, strength = 0.88) {
+        const w = imageData.width, h = imageData.height;
+        if (w < 16 || h < 16) return imageData;
+        const d = imageData.data;
+
+        const sc = Math.min(1, 140 / Math.max(w, h));
+        const sw = Math.max(16, Math.round(w * sc));
+        const sh = Math.max(16, Math.round(h * sc));
+        const bgR = new Float32Array(sw * sh);
+        const bgG = new Float32Array(sw * sh);
+        const bgB = new Float32Array(sw * sh);
+
+        // Downsample with local max-sampling to ignore thin dark ink strokes
+        for (let sy = 0; sy < sh; sy++) {
+            const y0 = Math.floor((sy * h) / sh);
+            const y1 = Math.min(h - 1, Math.floor(((sy + 1) * h) / sh));
+            for (let sx = 0; sx < sw; sx++) {
+                const x0 = Math.floor((sx * w) / sw);
+                const x1 = Math.min(w - 1, Math.floor(((sx + 1) * w) / sw));
+                let mr = 0, mg = 0, mb = 0;
+                const stepY = Math.max(1, Math.floor((y1 - y0) / 3));
+                const stepX = Math.max(1, Math.floor((x1 - x0) / 3));
+                for (let y = y0; y <= y1; y += stepY) {
+                    for (let x = x0; x <= x1; x += stepX) {
+                        const p = (y * w + x) * 4;
+                        if (d[p] > mr) mr = d[p];
+                        if (d[p + 1] > mg) mg = d[p + 1];
+                        if (d[p + 2] > mb) mb = d[p + 2];
+                    }
+                }
+                const idx = sy * sw + sx;
+                bgR[idx] = mr; bgG[idx] = mg; bgB[idx] = mb;
+            }
+        }
+
+        // Separable morphological dilation (radius 5) + smoothing box blur (radius 6)
+        const dilateAndBlur = (ch) => {
+            const t1 = new Float32Array(sw * sh);
+            const t2 = new Float32Array(sw * sh);
+            for (let y = 0; y < sh; y++) {
+                const row = y * sw;
+                for (let x = 0; x < sw; x++) {
+                    let m = 0;
+                    const x0 = Math.max(0, x - 4), x1 = Math.min(sw - 1, x + 4);
+                    for (let k = x0; k <= x1; k++) if (ch[row + k] > m) m = ch[row + k];
+                    t1[row + x] = m;
+                }
+            }
+            for (let y = 0; y < sh; y++) {
+                const y0 = Math.max(0, y - 4), y1 = Math.min(sh - 1, y + 4);
+                for (let x = 0; x < sw; x++) {
+                    let m = 0;
+                    for (let k = y0; k <= y1; k++) if (t1[k * sw + x] > m) m = t1[k * sw + x];
+                    t2[y * sw + x] = m;
+                }
+            }
+            // Box blur pass
+            for (let y = 0; y < sh; y++) {
+                const row = y * sw;
+                for (let x = 0; x < sw; x++) {
+                    let sum = 0, cnt = 0;
+                    const x0 = Math.max(0, x - 6), x1 = Math.min(sw - 1, x + 6);
+                    for (let k = x0; k <= x1; k++) { sum += t2[row + k]; cnt++; }
+                    t1[row + x] = sum / cnt;
+                }
+            }
+            for (let y = 0; y < sh; y++) {
+                const y0 = Math.max(0, y - 6), y1 = Math.min(sh - 1, y + 6);
+                for (let x = 0; x < sw; x++) {
+                    let sum = 0, cnt = 0;
+                    for (let k = y0; k <= y1; k++) { sum += t1[k * sw + x]; cnt++; }
+                    ch[y * sw + x] = Math.max(42, sum / cnt);
+                }
+            }
+        };
+        dilateAndBlur(bgR);
+        dilateAndBlur(bgG);
+        dilateAndBlur(bgB);
+
+        // Divide original image by bilinearly upsampled background illumination
+        const invStr = 1 - strength;
+        for (let y = 0; y < h; y++) {
+            const fy = (y * (sh - 1)) / Math.max(1, h - 1);
+            const y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), wy = fy - y0;
+            const row0 = y0 * sw, row1 = y1 * sw;
+            for (let x = 0; x < w; x++) {
+                const fx = (x * (sw - 1)) / Math.max(1, w - 1);
+                const x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), wx = fx - x0;
+                const i00 = row0 + x0, i10 = row0 + x1, i01 = row1 + x0, i11 = row1 + x1;
+                const w00 = (1 - wx) * (1 - wy), w10 = wx * (1 - wy), w01 = (1 - wx) * wy, w11 = wx * wy;
+
+                const br = bgR[i00] * w00 + bgR[i10] * w10 + bgR[i01] * w01 + bgR[i11] * w11;
+                const bg = bgG[i00] * w00 + bgG[i10] * w10 + bgG[i01] * w01 + bgG[i11] * w11;
+                const bb = bgB[i00] * w00 + bgB[i10] * w10 + bgB[i01] * w01 + bgB[i11] * w11;
+
+                const p = (y * w + x) * 4;
+                const nr = Math.min(255, (d[p] / br) * 255);
+                const ng = Math.min(255, (d[p + 1] / bg) * 255);
+                const nb = Math.min(255, (d[p + 2] / bb) * 255);
+
+                d[p] = Math.round(nr * strength + d[p] * invStr);
+                d[p + 1] = Math.round(ng * strength + d[p + 1] * invStr);
+                d[p + 2] = Math.round(nb * strength + d[p + 2] * invStr);
+            }
+        }
+        return imageData;
     }
 
     /**
@@ -483,54 +673,50 @@ class ImageProcessor {
                 break;
 
             case 'auto':
-                // Auto Enhance: normalize lighting + crisp balanced contrast
-                ImageProcessor.autoBrightnessNormalize(imageData);
+                // Auto Enhance: shadow illumination division + crisp balanced contrast
+                ImageProcessor.divideByIlluminationMap(imageData, 0.72);
                 for (let i = 0; i < len; i += 4) {
-                    d[i] = Math.min(255, Math.max(0, 1.15 * (d[i] - 128) + 128 + brightness));
-                    d[i+1] = Math.min(255, Math.max(0, 1.15 * (d[i+1] - 128) + 128 + brightness));
-                    d[i+2] = Math.min(255, Math.max(0, 1.15 * (d[i+2] - 128) + 128 + brightness));
+                    d[i] = Math.min(255, Math.max(0, 1.18 * (d[i] - 128) + 128 + brightness));
+                    d[i+1] = Math.min(255, Math.max(0, 1.18 * (d[i+1] - 128) + 128 + brightness));
+                    d[i+2] = Math.min(255, Math.max(0, 1.18 * (d[i+2] - 128) + 128 + brightness));
                 }
                 break;
 
             case 'magic':
-                // Automatic Brightness & Lighting Normalization
-                ImageProcessor.autoBrightnessNormalize(imageData);
-
-                // Magic Color: Deepens dark ink, whitens paper, boosts saturation & contrast
+                // Signature camlab Magic Color: remove shadows -> pure white paper, sharp ink & vibrant colors
+                ImageProcessor.divideByIlluminationMap(imageData, 0.92);
                 for (let i = 0; i < len; i += 4) {
                     let r = d[i], g = d[i+1], b = d[i+2];
-
-                    // Adaptive whitening for paper background
-                    const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-                    if (luminance > 135) {
-                        // Whiten background
-                        r = Math.min(255, r * 1.25 + 15);
-                        g = Math.min(255, g * 1.25 + 15);
-                        b = Math.min(255, b * 1.25 + 15);
-                    } else {
-                        // Deepen text
-                        r = Math.max(0, r * 0.72 - 12);
-                        g = Math.max(0, g * 0.72 - 12);
-                        b = Math.max(0, b * 0.72 - 12);
+                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                    if (lum > 180) {
+                        // Whiten clean paper background to pure crisp white
+                        r = Math.min(255, r * 1.16 + 14);
+                        g = Math.min(255, g * 1.16 + 14);
+                        b = Math.min(255, b * 1.16 + 14);
+                    } else if (lum < 135) {
+                        // Deepen text & colored stamps
+                        r = Math.max(0, r * 0.78 - 8);
+                        g = Math.max(0, g * 0.78 - 8);
+                        b = Math.max(0, b * 0.78 - 8);
                     }
+                    // Gentle saturation & contrast boost
+                    const avg = (r + g + b) / 3;
+                    r = Math.min(255, Math.max(0, avg + (r - avg) * 1.22));
+                    g = Math.min(255, Math.max(0, avg + (g - avg) * 1.22));
+                    b = Math.min(255, Math.max(0, avg + (b - avg) * 1.22));
 
-                    // Boost contrast & vibrancy
-                    r = Math.min(255, Math.max(0, 1.35 * (r - 120) + 120 + brightness));
-                    g = Math.min(255, Math.max(0, 1.35 * (g - 120) + 120 + brightness));
-                    b = Math.min(255, Math.max(0, 1.35 * (b - 120) + 120 + brightness));
-
-                    d[i] = r;
-                    d[i+1] = g;
-                    d[i+2] = b;
+                    d[i] = Math.min(255, Math.max(0, 1.22 * (r - 124) + 124 + brightness));
+                    d[i+1] = Math.min(255, Math.max(0, 1.22 * (g - 124) + 124 + brightness));
+                    d[i+2] = Math.min(255, Math.max(0, 1.22 * (b - 124) + 124 + brightness));
                 }
                 break;
 
             case 'bw':
-                // B&W (Thresholding with adaptive look)
+                // Shadow-normalized B&W
+                ImageProcessor.divideByIlluminationMap(imageData, 0.90);
                 for (let i = 0; i < len; i += 4) {
                     const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-                    // Threshold at 128 + brightness adjustment
-                    const threshold = Math.max(40, Math.min(220, 130 - brightness * 0.5));
+                    const threshold = Math.max(60, Math.min(235, 168 - brightness * 0.5));
                     const val = lum > threshold ? 255 : 0;
                     d[i] = val;
                     d[i+1] = val;
@@ -539,15 +725,15 @@ class ImageProcessor {
                 break;
 
             case 'bw2':
-                // B&W 2 (Normalized high-clarity crisp text scan)
-                ImageProcessor.autoBrightnessNormalize(imageData);
+                // B&W 2 (Shadow-free crisp text scan with anti-aliased edges)
+                ImageProcessor.divideByIlluminationMap(imageData, 0.94);
                 for (let i = 0; i < len; i += 4) {
                     const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-                    const threshold = Math.max(50, Math.min(230, 152 - brightness * 0.6));
+                    const threshold = Math.max(70, Math.min(238, 178 - brightness * 0.6));
                     let val;
                     if (lum > threshold) val = 255;
-                    else if (lum < threshold - 35) val = 0;
-                    else val = Math.round(((lum - (threshold - 35)) / 35) * 255);
+                    else if (lum < threshold - 38) val = 0;
+                    else val = Math.round(((lum - (threshold - 38)) / 38) * 255);
                     d[i] = val;
                     d[i+1] = val;
                     d[i+2] = val;
