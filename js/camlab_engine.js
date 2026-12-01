@@ -264,7 +264,7 @@ class CamLabEngine {
                 let aiFound = false;
                 if (window.AiDocDetector && window.AiDocDetector.isReady()) {
                     try {
-                        const aiRes = await window.AiDocDetector.detectCorners(img);
+                        const aiRes = await window.AiDocDetector.detectCorners(img, true);
                         if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
                             this.cropPoints = aiRes.corners;
                             aiFound = true;
@@ -322,7 +322,7 @@ class CamLabEngine {
                     let corners8 = preDetectedCorners;
                     if ((!corners8 || corners8.length < 8) && window.AiDocDetector && window.AiDocDetector.isReady()) {
                         try {
-                            const aiRes = await window.AiDocDetector.detectCorners(img);
+                            const aiRes = await window.AiDocDetector.detectCorners(img, true);
                             if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
                                 corners8 = aiRes.corners;
                             }
@@ -704,7 +704,7 @@ class CamLabEngine {
                 let corners8 = preDetectedCorners;
                 if ((!corners8 || corners8.length < 8) && window.AiDocDetector && window.AiDocDetector.isReady()) {
                     try {
-                        const aiRes = await window.AiDocDetector.detectCorners(img);
+                        const aiRes = await window.AiDocDetector.detectCorners(img, true);
                         if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
                             corners8 = aiRes.corners;
                         }

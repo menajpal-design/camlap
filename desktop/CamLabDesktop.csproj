@@ -21,8 +21,10 @@
   <ItemGroup>
     <EmbeddedResource Include="camlab_icon.png" />
     <EmbeddedResource Include="camlab.ico" />
+    <EmbeddedResource Include="..\models\doc_aligner_fastvit_sa24.onnx" Condition="Exists('..\models\doc_aligner_fastvit_sa24.onnx')" LogicalName="CamLabDesktop.doc_aligner_fastvit_sa24.onnx" />
     <EmbeddedResource Include="..\models\doc_aligner_fastvit_t8.onnx" LogicalName="CamLabDesktop.doc_aligner_fastvit_t8.onnx" />
     <EmbeddedResource Include="..\models\doc_aligner_point_lcnet050.onnx" LogicalName="CamLabDesktop.doc_aligner_point_lcnet050.onnx" />
+    <EmbeddedResource Include="..\models\u2net.onnx" Condition="Exists('..\models\u2net.onnx')" LogicalName="CamLabDesktop.u2net.onnx" />
   </ItemGroup>
 </Project>
 

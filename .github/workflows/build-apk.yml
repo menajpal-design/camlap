@@ -36,6 +36,13 @@ jobs:
         with:
           gradle-version: '8.4'
 
+      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models (FastViT-SA24 83MB + U2-Net 176MB) for Offline APK
+        run: |
+          mkdir -p models
+          curl -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
+          curl -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
+          ls -lh models/
+
       - name: Build Native Android APK (Zero WebView)
         run: gradle -p android assembleDebug --no-daemon
 
@@ -59,6 +66,14 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models (FastViT-SA24 83MB + U2-Net 176MB) for Offline Desktop EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path models | Out-Null
+          curl.exe -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
+          curl.exe -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
+          Get-ChildItem models | Select-Object Name,Length
 
       - name: Build Standalone Native Windows Desktop EXE
         run: dotnet publish desktop/CamLabDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o desktop/publish

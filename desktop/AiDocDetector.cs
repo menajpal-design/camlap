@@ -14,16 +14,22 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace CamLabDesktop;
 
 /// <summary>
-/// Dual-Brain Offline Neural AI Document Corner Detector for camlab Desktop (Windows).
-/// Brain #1 (Primary): Apache-2.0 DocAligner FastViT-T8 BiFPN (13.2 MB Vision Transformer, 4-corner heatmaps)
-/// Brain #2 (Fallback): Apache-2.0 DocAligner LCNet-050 Point Regressor (4.9 MB direct 4-corner + has_obj)
-/// Embedded directly inside single-file camlab.exe — runs 100% locally via ONNX Runtime CPU.
+/// Quad-Brain Offline Neural AI Document Detector for camlab Desktop (Windows — 277 MB Local AI Brain):
+///   Brain #1 (83.1 MB):  Apache-2.0 DocAligner FastViT-SA24 BiFPN (Flagship 24-layer Self-Attention Transformer)
+///   Brain #2 (176.0 MB): Apache-2.0 U2-Net Deep Salient Document Segmentation (320x320 mask -> 4 corners)
+///   Brain #3 (13.2 MB):  Apache-2.0 DocAligner FastViT-T8 BiFPN
+///   Brain #4 (4.9 MB):   Apache-2.0 DocAligner LCNet-050 Point Regressor
+/// Streams embedded resources once to %LocalAppData%\camlab\ai_models\ so ONNX Runtime loads directly from disk.
 /// </summary>
 public static class AiDocDetector
 {
-    private const string HeatmapResource = "CamLabDesktop.doc_aligner_fastvit_t8.onnx";
+    private const string Sa24Resource = "CamLabDesktop.doc_aligner_fastvit_sa24.onnx";
+    private const string U2NetResource = "CamLabDesktop.u2net.onnx";
+    private const string T8Resource = "CamLabDesktop.doc_aligner_fastvit_t8.onnx";
     private const string PointResource = "CamLabDesktop.doc_aligner_point_lcnet050.onnx";
-    private const int InputSize = 256;
+
+    private const int DocInputSize = 256;
+    private const int U2InputSize = 320;
     private const float MinCornerPeak = 0.18f;
     private const float MinAvgPeak = 0.28f;
     private const float MinPointObjConf = 0.45f;
@@ -31,11 +37,14 @@ public static class AiDocDetector
     private static readonly object InitLock = new();
     private static readonly object InferLock = new();
 
-    private static volatile InferenceSession? _heatmapSession;
+    private static volatile InferenceSession? _sa24Session;
+    private static volatile InferenceSession? _u2netSession;
+    private static volatile InferenceSession? _t8Session;
     private static volatile InferenceSession? _pointSession;
     private static volatile bool _initStarted;
     private static volatile bool _initDone;
-    private static readonly float[] InputBuf = new float[3 * InputSize * InputSize];
+    private static readonly float[] InputBuf256 = new float[3 * DocInputSize * DocInputSize];
+    private static readonly float[] InputBuf320 = new float[3 * U2InputSize * U2InputSize];
 
     public sealed class AiQuadResult
     {
@@ -50,7 +59,7 @@ public static class AiDocDetector
         }
     }
 
-    public static bool IsReady => _heatmapSession != null || _pointSession != null;
+    public static bool IsReady => _sa24Session != null || _t8Session != null || _pointSession != null || _u2netSession != null;
 
     public static void WarmUpAsync()
     {
@@ -59,14 +68,55 @@ public static class AiDocDetector
         Task.Run(EnsureLoaded);
     }
 
-    private static byte[]? LoadResourceBytes(string resourceName)
+    private static string? ExtractEmbeddedToCache(string resourceName, string fileName)
     {
-        var asm = Assembly.GetExecutingAssembly();
-        using var stream = asm.GetManifestResourceStream(resourceName);
-        if (stream == null) return null;
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            using var stream = asm.GetManifestResourceStream(resourceName);
+            if (stream == null) return null;
+
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "camlab", "ai_models");
+            Directory.CreateDirectory(dir);
+            string outPath = Path.Combine(dir, fileName);
+
+            if (File.Exists(outPath) && new FileInfo(outPath).Length == stream.Length)
+                return outPath;
+
+            string tmp = outPath + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+            {
+                stream.CopyTo(fs);
+            }
+            if (File.Exists(outPath)) File.Delete(outPath);
+            File.Move(tmp, outPath);
+            return outPath;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static InferenceSession? CreateSession(string resourceName, string fileName)
+    {
+        try
+        {
+            string? path = ExtractEmbeddedToCache(resourceName, fileName);
+            if (path == null || !File.Exists(path)) return null;
+            var opts = new SessionOptions
+            {
+                IntraOpNumThreads = 2,
+                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+            };
+            return new InferenceSession(path, opts);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static bool EnsureLoaded()
@@ -77,42 +127,10 @@ public static class AiDocDetector
             if (_initDone && IsReady) return true;
             try
             {
-                if (_pointSession == null)
-                {
-                    try
-                    {
-                        byte[]? ptBytes = LoadResourceBytes(PointResource);
-                        if (ptBytes != null)
-                        {
-                            var opts = new SessionOptions
-                            {
-                                IntraOpNumThreads = 2,
-                                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-                            };
-                            _pointSession = new InferenceSession(ptBytes, opts);
-                        }
-                    }
-                    catch { _pointSession = null; }
-                }
-
-                if (_heatmapSession == null)
-                {
-                    try
-                    {
-                        byte[]? hmBytes = LoadResourceBytes(HeatmapResource);
-                        if (hmBytes != null)
-                        {
-                            var opts = new SessionOptions
-                            {
-                                IntraOpNumThreads = 2,
-                                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-                            };
-                            _heatmapSession = new InferenceSession(hmBytes, opts);
-                        }
-                    }
-                    catch { _heatmapSession = null; }
-                }
-
+                _sa24Session ??= CreateSession(Sa24Resource, "doc_aligner_fastvit_sa24.onnx");
+                _t8Session ??= CreateSession(T8Resource, "doc_aligner_fastvit_t8.onnx");
+                _pointSession ??= CreateSession(PointResource, "doc_aligner_point_lcnet050.onnx");
+                _u2netSession ??= CreateSession(U2NetResource, "u2net.onnx");
                 _initDone = true;
                 return IsReady;
             }
@@ -138,116 +156,70 @@ public static class AiDocDetector
             if (!IsReady) return null;
             try
             {
-                using var resized = new Bitmap(InputSize, InputSize, PixelFormat.Format32bppArgb);
+                using var resized = new Bitmap(DocInputSize, DocInputSize, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(resized))
                 {
                     g.InterpolationMode = InterpolationMode.Bilinear;
-                    g.DrawImage(src, 0, 0, InputSize, InputSize);
+                    g.DrawImage(src, 0, 0, DocInputSize, DocInputSize);
                 }
 
-                var rect = new Rectangle(0, 0, InputSize, InputSize);
+                var rect = new Rectangle(0, 0, DocInputSize, DocInputSize);
                 var bd = resized.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                byte[] bgra = new byte[Math.Abs(bd.Stride) * InputSize];
+                byte[] bgra = new byte[Math.Abs(bd.Stride) * DocInputSize];
                 int stride = bd.Stride;
-                try
-                {
-                    Marshal.Copy(bd.Scan0, bgra, 0, bgra.Length);
-                }
-                finally
-                {
-                    resized.UnlockBits(bd);
-                }
+                try { Marshal.Copy(bd.Scan0, bgra, 0, bgra.Length); }
+                finally { resized.UnlockBits(bd); }
 
-                // DocAligner expects BGR float32 [0..1] CHW layout [1, 3, 256, 256]
-                const int plane = InputSize * InputSize;
+                const int plane = DocInputSize * DocInputSize;
                 const float inv255 = 1f / 255f;
-                for (int y = 0; y < InputSize; y++)
+                for (int y = 0; y < DocInputSize; y++)
                 {
-                    int rowOff = y * stride;
-                    int pRow = y * InputSize;
-                    for (int x = 0; x < InputSize; x++)
+                    int rowOff = y * stride, pRow = y * DocInputSize;
+                    for (int x = 0; x < DocInputSize; x++)
                     {
-                        int off = rowOff + x * 4;
-                        int idx = pRow + x;
-                        InputBuf[idx] = bgra[off] * inv255;                 // B
-                        InputBuf[plane + idx] = bgra[off + 1] * inv255;     // G
-                        InputBuf[plane * 2 + idx] = bgra[off + 2] * inv255; // R
+                        int off = rowOff + x * 4, idx = pRow + x;
+                        InputBuf256[idx] = bgra[off] * inv255;                 // B
+                        InputBuf256[plane + idx] = bgra[off + 1] * inv255;     // G
+                        InputBuf256[plane * 2 + idx] = bgra[off + 2] * inv255; // R
                     }
                 }
 
-                var tensor = new DenseTensor<float>(InputBuf, new[] { 1, 3, InputSize, InputSize });
+                var tensor = new DenseTensor<float>(InputBuf256, new[] { 1, 3, DocInputSize, DocInputSize });
                 var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("img", tensor) };
 
-                // Brain #1: FastViT-T8 Vision Transformer Heatmap
-                AiQuadResult? hmRes = null;
-                if (_heatmapSession != null)
+                AiQuadResult? best = null;
+                static AiQuadResult? Pick(AiQuadResult? a, AiQuadResult? b) =>
+                    a == null ? b : (b == null ? a : (b.Confidence > a.Confidence ? b : a));
+
+                // Brain #1: 83.1 MB Flagship FastViT-SA24 Vision Transformer
+                if (_sa24Session != null)
                 {
-                    try
-                    {
-                        using var res = _heatmapSession.Run(inputs);
-                        var first = res.FirstOrDefault();
-                        if (first != null)
-                        {
-                            var outT = first.AsTensor<float>();
-                            var dims = outT.Dimensions;
-                            if (dims.Length == 4 && dims[1] >= 4)
-                            {
-                                float[] hm = outT is DenseTensor<float> d ? d.Buffer.ToArray() : outT.ToArray();
-                                hmRes = DecodeHeatmaps(hm, dims[3], dims[2]);
-                            }
-                        }
-                    }
-                    catch { hmRes = null; }
+                    var r = RunHeatmap(_sa24Session, inputs, "FastViT-SA24");
+                    if (r != null && r.Confidence >= 0.36f) return r;
+                    best = Pick(best, r);
                 }
 
-                if (hmRes != null && hmRes.Confidence >= 0.40f)
+                // Brain #3: FastViT-T8
+                if (_t8Session != null)
                 {
-                    return hmRes;
+                    var r = RunHeatmap(_t8Session, inputs, "FastViT-T8");
+                    if (r != null && r.Confidence >= 0.45f) return r;
+                    best = Pick(best, r);
                 }
 
-                // Brain #2: LCNet-050 Direct Point Regressor
-                AiQuadResult? ptRes = null;
+                // Brain #4: LCNet-050 Direct Point Regressor
                 if (_pointSession != null)
                 {
-                    try
-                    {
-                        using var res = _pointSession.Run(inputs);
-                        var ptVal = res.FirstOrDefault(v => v.Name == "points") ?? res.FirstOrDefault();
-                        var objVal = res.FirstOrDefault(v => v.Name == "has_obj") ?? (res.Count >= 2 ? res.ElementAt(1) : null);
-                        float hasObj = 1.0f;
-                        if (objVal != null)
-                        {
-                            var ot = objVal.AsTensor<float>();
-                            var oa = ot is DenseTensor<float> d ? d.Buffer.ToArray() : ot.ToArray();
-                            if (oa.Length >= 1) hasObj = oa[0];
-                        }
-                        if (hasObj >= MinPointObjConf && ptVal != null)
-                        {
-                            var pt = ptVal.AsTensor<float>();
-                            var pa = pt is DenseTensor<float> d ? d.Buffer.ToArray() : pt.ToArray();
-                            if (pa.Length >= 8)
-                            {
-                                var raw = new PointF[4];
-                                for (int i = 0; i < 4; i++)
-                                {
-                                    raw[i] = new PointF(
-                                        Math.Clamp(pa[i * 2], 0.005f, 0.995f),
-                                        Math.Clamp(pa[i * 2 + 1], 0.005f, 0.995f));
-                                }
-                                var ordered = OrderClockwise(raw);
-                                if (IsValidQuad(ordered))
-                                {
-                                    ptRes = new AiQuadResult(ordered, hasObj, "PointAI");
-                                }
-                            }
-                        }
-                    }
-                    catch { ptRes = null; }
+                    best = Pick(best, RunPoint(_pointSession, inputs));
                 }
 
-                if (hmRes != null && ptRes != null)
-                    return hmRes.Confidence >= ptRes.Confidence * 0.85f ? hmRes : ptRes;
-                return hmRes ?? ptRes;
+                // Brain #2: 176 MB U2-Net Deep Salient Document Segmentation Backup
+                if ((best == null || best.Confidence < 0.36f) && _u2netSession != null)
+                {
+                    best = Pick(best, RunU2Net(_u2netSession, src));
+                }
+
+                return best;
             }
             catch
             {
@@ -256,7 +228,147 @@ public static class AiDocDetector
         }
     }
 
-    private static AiQuadResult? DecodeHeatmaps(float[] hm, int hmW, int hmH)
+    private static AiQuadResult? RunHeatmap(InferenceSession sess, List<NamedOnnxValue> inputs, string tag)
+    {
+        try
+        {
+            using var res = sess.Run(inputs);
+            var first = res.FirstOrDefault();
+            if (first == null) return null;
+            var outT = first.AsTensor<float>();
+            var dims = outT.Dimensions;
+            if (dims.Length != 4 || dims[1] < 4) return null;
+            float[] hm = outT is DenseTensor<float> d ? d.Buffer.ToArray() : outT.ToArray();
+            return DecodeHeatmaps(hm, dims[3], dims[2], tag);
+        }
+        catch { return null; }
+    }
+
+    private static AiQuadResult? RunPoint(InferenceSession sess, List<NamedOnnxValue> inputs)
+    {
+        try
+        {
+            using var res = sess.Run(inputs);
+            var ptVal = res.FirstOrDefault(v => v.Name == "points") ?? res.FirstOrDefault();
+            var objVal = res.FirstOrDefault(v => v.Name == "has_obj") ?? (res.Count >= 2 ? res.ElementAt(1) : null);
+            float hasObj = 1.0f;
+            if (objVal != null)
+            {
+                var ot = objVal.AsTensor<float>();
+                var oa = ot is DenseTensor<float> d ? d.Buffer.ToArray() : ot.ToArray();
+                if (oa.Length >= 1) hasObj = oa[0];
+            }
+            if (hasObj < MinPointObjConf || ptVal == null) return null;
+            var pt = ptVal.AsTensor<float>();
+            var pa = pt is DenseTensor<float> pd ? pd.Buffer.ToArray() : pt.ToArray();
+            if (pa.Length < 8) return null;
+            var raw = new PointF[4];
+            for (int i = 0; i < 4; i++)
+            {
+                raw[i] = new PointF(Math.Clamp(pa[i * 2], 0.005f, 0.995f), Math.Clamp(pa[i * 2 + 1], 0.005f, 0.995f));
+            }
+            var ordered = OrderClockwise(raw);
+            return IsValidQuad(ordered) ? new AiQuadResult(ordered, hasObj, "PointAI") : null;
+        }
+        catch { return null; }
+    }
+
+    private static AiQuadResult? RunU2Net(InferenceSession sess, Bitmap src)
+    {
+        try
+        {
+            using var resized = new Bitmap(U2InputSize, U2InputSize, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(resized))
+            {
+                g.InterpolationMode = InterpolationMode.Bilinear;
+                g.DrawImage(src, 0, 0, U2InputSize, U2InputSize);
+            }
+            var rect = new Rectangle(0, 0, U2InputSize, U2InputSize);
+            var bd = resized.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            byte[] bgra = new byte[Math.Abs(bd.Stride) * U2InputSize];
+            int stride = bd.Stride;
+            try { Marshal.Copy(bd.Scan0, bgra, 0, bgra.Length); }
+            finally { resized.UnlockBits(bd); }
+
+            const int plane = U2InputSize * U2InputSize;
+            const float inv255 = 1f / 255f;
+            for (int y = 0; y < U2InputSize; y++)
+            {
+                int rowOff = y * stride, pRow = y * U2InputSize;
+                for (int x = 0; x < U2InputSize; x++)
+                {
+                    int off = rowOff + x * 4, idx = pRow + x;
+                    float r = bgra[off + 2] * inv255, g = bgra[off + 1] * inv255, b = bgra[off] * inv255;
+                    InputBuf320[idx] = (r - 0.485f) / 0.229f;
+                    InputBuf320[plane + idx] = (g - 0.456f) / 0.224f;
+                    InputBuf320[plane * 2 + idx] = (b - 0.406f) / 0.225f;
+                }
+            }
+
+            string inName = sess.InputMetadata.Keys.First();
+            var t = new DenseTensor<float>(InputBuf320, new[] { 1, 3, U2InputSize, U2InputSize });
+            using var res = sess.Run(new[] { NamedOnnxValue.CreateFromTensor(inName, t) });
+            var first = res.FirstOrDefault();
+            if (first == null) return null;
+            var outT = first.AsTensor<float>();
+            var dims = outT.Dimensions;
+            if (dims.Length < 3) return null;
+            int mh = dims[dims.Length - 2], mw = dims[dims.Length - 1];
+            int mPlane = mh * mw;
+            float[] mask = outT is DenseTensor<float> d ? d.Buffer.ToArray() : outT.ToArray();
+            if (mask.Length < mPlane) return null;
+
+            float mn = float.MaxValue, mx = float.MinValue;
+            for (int i = 0; i < mPlane; i++) { if (mask[i] < mn) mn = mask[i]; if (mask[i] > mx) mx = mask[i]; }
+            float span = mx - mn;
+            if (span < 1e-4f) return null;
+
+            var visited = new bool[mPlane];
+            var queue = new int[mPlane];
+            int bestCount = 0;
+            PointF[]? bestPts = null;
+            for (int idx = 0; idx < mPlane; idx++)
+            {
+                if (visited[idx] || ((mask[idx] - mn) / span) < 0.48f) continue;
+                int qH = 0, qT = 0;
+                queue[qT++] = idx; visited[idx] = true;
+                int cnt = 0, bTl = int.MaxValue, bBr = int.MinValue, bTr = int.MinValue, bBl = int.MaxValue;
+                PointF tl = default, tr = default, br = default, bl = default;
+                while (qH < qT)
+                {
+                    int cur = queue[qH++];
+                    int x = cur % mw, y = cur / mw;
+                    cnt++;
+                    int s = x + y, df = x - y;
+                    if (s < bTl) { bTl = s; tl = new PointF(x, y); }
+                    if (s > bBr) { bBr = s; br = new PointF(x, y); }
+                    if (df > bTr) { bTr = df; tr = new PointF(x, y); }
+                    if (df < bBl) { bBl = df; bl = new PointF(x, y); }
+                    if (x > 0 && !visited[cur - 1] && ((mask[cur - 1] - mn) / span) >= 0.48f) { visited[cur - 1] = true; queue[qT++] = cur - 1; }
+                    if (x < mw - 1 && !visited[cur + 1] && ((mask[cur + 1] - mn) / span) >= 0.48f) { visited[cur + 1] = true; queue[qT++] = cur + 1; }
+                    if (y > 0 && !visited[cur - mw] && ((mask[cur - mw] - mn) / span) >= 0.48f) { visited[cur - mw] = true; queue[qT++] = cur - mw; }
+                    if (y < mh - 1 && !visited[cur + mw] && ((mask[cur + mw] - mn) / span) >= 0.48f) { visited[cur + mw] = true; queue[qT++] = cur + mw; }
+                }
+                if (cnt > bestCount)
+                {
+                    bestCount = cnt;
+                    bestPts = new[]
+                    {
+                        new PointF(Math.Clamp(tl.X / mw, 0.005f, 0.995f), Math.Clamp(tl.Y / mh, 0.005f, 0.995f)),
+                        new PointF(Math.Clamp(tr.X / mw, 0.005f, 0.995f), Math.Clamp(tr.Y / mh, 0.005f, 0.995f)),
+                        new PointF(Math.Clamp(br.X / mw, 0.005f, 0.995f), Math.Clamp(br.Y / mh, 0.005f, 0.995f)),
+                        new PointF(Math.Clamp(bl.X / mw, 0.005f, 0.995f), Math.Clamp(bl.Y / mh, 0.005f, 0.995f))
+                    };
+                }
+            }
+            if (bestPts == null || bestCount < mPlane * 0.08) return null;
+            var ordered = OrderClockwise(bestPts);
+            return IsValidQuad(ordered) ? new AiQuadResult(ordered, 0.58f, "U2-Net") : null;
+        }
+        catch { return null; }
+    }
+
+    private static AiQuadResult? DecodeHeatmaps(float[] hm, int hmW, int hmH, string tag)
     {
         int plane = hmW * hmH;
         if (plane <= 0 || hm.Length < plane * 4) return null;
@@ -289,12 +401,8 @@ public static class AiDocDetector
             {
                 int cur = queue[qHead++];
                 float val = hm[baseOff + cur];
-                int x = cur % hmW;
-                int y = cur / hmW;
-                sumX += x * (double)val;
-                sumY += y * (double)val;
-                sumW += val;
-
+                int x = cur % hmW, y = cur / hmW;
+                sumX += x * (double)val; sumY += y * (double)val; sumW += val;
                 if (x > 0 && !visited[cur - 1] && hm[baseOff + cur - 1] >= thr) { visited[cur - 1] = true; queue[qTail++] = cur - 1; }
                 if (x < hmW - 1 && !visited[cur + 1] && hm[baseOff + cur + 1] >= thr) { visited[cur + 1] = true; queue[qTail++] = cur + 1; }
                 if (y > 0 && !visited[cur - hmW] && hm[baseOff + cur - hmW] >= thr) { visited[cur - hmW] = true; queue[qTail++] = cur - hmW; }
@@ -314,7 +422,7 @@ public static class AiDocDetector
 
         var ordered = OrderClockwise(raw);
         if (!IsValidQuad(ordered)) return null;
-        return new AiQuadResult(ordered, avgConf, "FastViT");
+        return new AiQuadResult(ordered, avgConf, tag);
     }
 
     private static PointF[] OrderClockwise(PointF[] pts)

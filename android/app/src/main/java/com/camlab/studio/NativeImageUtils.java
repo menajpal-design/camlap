@@ -1109,14 +1109,18 @@ public final class NativeImageUtils {
      *    Clean-Seed RGB FloodFill, and Otsu scored by Sobel gradient + inside/outside contrast.
      */
     public static PointF[] detectDocumentQuadLive(Bitmap frame) {
-        return detectBestDocumentQuad(frame, null);
+        return detectBestDocumentQuad(frame, null, false);
     }
 
     public static PointF[] detectBestDocumentQuad(Bitmap frame, PointF[] liveHintQuad) {
+        return detectBestDocumentQuad(frame, liveHintQuad, true);
+    }
+
+    public static PointF[] detectBestDocumentQuad(Bitmap frame, PointF[] liveHintQuad, boolean highAccuracy) {
         if (frame == null) return liveHintQuad;
 
-        // Stage 0 (Primary): Offline Dual-Brain Neural AI Corner Detection (FastViT-T8 + LCNet-050 Point ONNX)
-        AiDocumentDetector.AiQuadResult aiRes = AiDocumentDetector.detectQuad(frame);
+        // Stage 0 (Primary): Offline Quad-Brain Neural AI (FastViT-SA24 83MB + U2-Net 176MB + FastViT-T8 + PointAI)
+        AiDocumentDetector.AiQuadResult aiRes = AiDocumentDetector.detectQuad(frame, highAccuracy);
         if (aiRes != null && aiRes.quad != null && aiRes.confidence >= 0.36f) {
             return aiRes.quad;
         }

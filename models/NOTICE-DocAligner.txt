@@ -1,9 +1,9 @@
-DocAligner Dual-Brain Document Corner Detection Models:
-1. doc_aligner_fastvit_t8.onnx (fastvit_t8_h_e_bifpn_256_fp32.onnx) — Heatmap Vision Transformer
-2. doc_aligner_point_lcnet050.onnx (lcnet050_p_multi_decoder_l3_d64_256_fp32.onnx) — Direct 4-Corner Point Regressor
-
-Source: https://github.com/DocsaidLab/DocAligner
-Copyright DocsaidLab
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+camlab Quad-Brain Offline Neural AI Document Detection Models (277.2 MB Total):
+1. doc_aligner_fastvit_sa24.onnx (83.1 MB) — DocAligner FastViT-SA24 BiFPN Flagship Vision Transformer
+   Source: https://github.com/DocsaidLab/DocAligner | License: Apache-2.0
+2. u2net.onnx (176.0 MB) — U2-Net Deep Salient Document Segmentation Model (bundled in APK & EXE CI builds, cached offline in Web)
+   Source: https://github.com/xuebinqin/U-2-Net | License: Apache-2.0
+3. doc_aligner_fastvit_t8.onnx (13.2 MB) — DocAligner FastViT-T8 Live Vision Transformer
+   Source: https://github.com/DocsaidLab/DocAligner | License: Apache-2.0
+4. doc_aligner_point_lcnet050.onnx (4.9 MB) — DocAligner LCNet-050 Multi-Decoder Direct 4-Corner Point Regressor
+   Source: https://github.com/DocsaidLab/DocAligner | License: Apache-2.0
