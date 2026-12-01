@@ -1189,7 +1189,7 @@ public sealed partial class MainForm : Form
         var btnRestoreOld = CreateOutlineButton("🖼️ ছবি রিস্টোর", 122);
         btnRestoreOld.Click += (s, e) => RestoreOldPhotoCurrentDoc();
         var btnReaderDoc = CreateOutlineButton("📖 রিডারে পড়ুন", 122);
-        btnReaderDoc.Click += (s, e) => OpenDocumentReaderDialog(_docProcessedPages.Count > 0 ? _docProcessedPages : _docRawPages, _editingDoc?.Title ?? "ডকুমেন্ট");
+        btnReaderDoc.Click += (s, e) => OpenDocumentReaderDialog(_docFilteredPages.Count > 0 ? _docFilteredPages : _docRawPages, string.IsNullOrWhiteSpace(_txtDocTitle?.Text) ? "ডকুমেন্ট" : _txtDocTitle.Text);
         _btnDocPinLock = CreateOutlineButton("🔒 পিন লক", 122);
         _btnDocPinLock.Click += (s, e) => ToggleCurrentEditingDocPinLock();
         aiEditRow.Controls.AddRange(new Control[] { btnEraseHw, btnMoire, btnHdRestore, btnRmWatermark, btnRestoreOld, btnReaderDoc, _btnDocPinLock });
@@ -1881,7 +1881,7 @@ public sealed partial class MainForm : Form
 
         AddGroup("✨ এডিটিং ও AI", new (string, string, Action)[]
         {
-            ("📖", "ডকুমেন্ট রিডার", () => OpenDocumentReaderDialog(_docProcessedPages.Count > 0 ? _docProcessedPages : null, _editingDoc?.Title ?? "ডকুমেন্ট রিডার")),
+            ("📖", "ডকুমেন্ট রিডার", () => OpenDocumentReaderDialog(_docFilteredPages.Count > 0 ? _docFilteredPages : null, string.IsNullOrWhiteSpace(_txtDocTitle?.Text) ? "ডকুমেন্ট রিডার" : _txtDocTitle.Text)),
             ("📝", "হাতের লেখা মোছা", () => ImportAndApplyAiTool("হাতের লেখা মোছা", "CleanPaper", NativeEngine.EraseHandwriting)),
             ("🧼", "ওয়াটারমার্ক রিমুভ", () => ImportAndApplyAiTool("ওয়াটারমার্ক রিমুভ", "NoWatermark", NativeEngine.RemoveWatermark)),
             ("🖼️", "ছবি রিস্টোর", () => ImportAndApplyAiTool("ছবি রিস্টোর", "Restored", NativeEngine.RestoreOldPhoto)),
