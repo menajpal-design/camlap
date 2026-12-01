@@ -1249,7 +1249,7 @@ body {
     width: 100%;
     background: var(--cs-bg-dark);
     border: 1px solid var(--cs-border-dark);
-    color: #fff;
+    color: var(--cs-text-white);
     padding: 8px 10px;
     border-radius: var(--cs-radius-sm);
     font-size: 0.85rem;
@@ -1478,7 +1478,7 @@ body {
     height: 220px;
     background: var(--cs-bg-dark);
     border: 1px solid var(--cs-border-dark);
-    color: #fff;
+    color: var(--cs-text-white);
     border-radius: var(--cs-radius-sm);
     padding: 12px;
     font-family: monospace;
@@ -4981,4 +4981,331 @@ body.in-select-mode .cs-tabbar {
 
 .cs-switch input:checked + .cs-switch-slider::before {
     transform: translateX(20px);
+}
+
+/* ==========================================================================
+   V6.81 PARITY MODULES: MODALS, MOSAIC REDACT, PIN LOCK, RECEIPT, QR, HTML->PDF
+   ========================================================================== */
+
+/* Shared Modal Overlay & Card (Count, Receipt, HTML->PDF, PIN) */
+.cs-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2600;
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.cs-modal-card {
+    background: var(--cs-card-dark);
+    border: 1px solid var(--cs-border-dark);
+    border-radius: var(--cs-radius-lg);
+    width: 100%;
+    max-width: 640px;
+    padding: 18px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow-y: auto;
+    color: var(--cs-text-white);
+}
+
+/* Module 3: Direct Document Markup & Mosaic Redaction Brush */
+.cs-mosaic-mode-btn {
+    padding: 5px 10px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    border-style: dashed;
+}
+
+.cs-mosaic-mode-btn.active {
+    background: var(--cs-teal) !important;
+    color: #FFFFFF !important;
+    border-color: var(--cs-teal) !important;
+    border-style: solid;
+    box-shadow: 0 2px 8px var(--cs-teal-glow);
+}
+
+.cs-doc-markup-stage {
+    background: #0F172A;
+    border: 1px solid var(--cs-border-dark);
+    border-radius: var(--cs-radius-sm);
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 240px;
+    max-height: 390px;
+    overflow: hidden;
+}
+
+.cs-doc-markup-canvas {
+    max-width: 100%;
+    max-height: 370px;
+    object-fit: contain;
+    border-radius: 4px;
+    cursor: crosshair;
+    touch-action: none;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* Module 4: Document PIN Lock Badge & Blurred Private Thumbnail */
+.cs-lock-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: #DC2626;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    padding: 1px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.cs-thumb-locked img {
+    filter: blur(8px) brightness(0.8);
+    transform: scale(1.08);
+}
+
+.cs-thumb-lock-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.32);
+    font-size: 1.5rem;
+    pointer-events: none;
+}
+
+.cs-row-thumb {
+    position: relative;
+}
+
+.cs-row-thumb .cs-thumb-lock-overlay {
+    font-size: 1.05rem;
+}
+
+.cs-pin-input {
+    text-align: center;
+    font-size: 1.45rem !important;
+    letter-spacing: 0.45em;
+    font-weight: 800;
+    padding: 10px 14px !important;
+}
+
+/* Module 5: Receipt / Invoice Expense Tracker */
+.cs-receipt-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: rgba(0, 168, 132, 0.1);
+    border: 1px solid rgba(0, 168, 132, 0.35);
+    border-radius: var(--cs-radius-md);
+    padding: 12px 14px;
+}
+
+.cs-receipt-total-val {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--cs-teal);
+    margin-top: 2px;
+}
+
+.cs-receipt-input-box {
+    background: var(--cs-card-sub);
+    border: 1px solid var(--cs-border-dark);
+    border-radius: var(--cs-radius-md);
+    padding: 12px;
+}
+
+.cs-receipt-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+}
+
+@media (max-width: 560px) {
+    .cs-receipt-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.cs-receipt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.cs-receipt-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--cs-bg-dark);
+    border: 1px solid var(--cs-border-dark);
+    border-radius: var(--cs-radius-sm);
+}
+
+.cs-receipt-item-main {
+    min-width: 0;
+    flex: 1;
+}
+
+.cs-receipt-item-title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--cs-text-white);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cs-receipt-item-meta {
+    font-size: 0.74rem;
+    color: var(--cs-text-dim);
+    margin-top: 2px;
+}
+
+.cs-receipt-item-amt {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--cs-teal);
+    white-space: nowrap;
+}
+
+/* Module 7: QR Code History */
+.cs-qr-history-box {
+    margin-top: 14px;
+    border-top: 1px dashed var(--cs-border-dark);
+    padding-top: 12px;
+}
+
+.cs-qr-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.cs-qr-history-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cs-qr-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 190px;
+    overflow-y: auto;
+}
+
+.cs-qr-history-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--cs-bg-dark);
+    border: 1px solid var(--cs-border-dark);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+}
+
+.cs-qr-history-item:hover {
+    border-color: var(--cs-teal);
+}
+
+.cs-qr-history-text {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--cs-text-white);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cs-qr-history-meta {
+    font-size: 0.7rem;
+    color: var(--cs-text-dim);
+    margin-top: 2px;
+}
+
+.cs-qr-history-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* Module 8: HTML/Text -> PDF Preview, Doc Prefix & Cache Clean */
+.cs-htmlpdf-preview {
+    background: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid var(--cs-border-dark);
+    border-radius: var(--cs-radius-sm);
+    padding: 12px 14px;
+    max-height: 165px;
+    overflow-y: auto;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    user-select: text;
+}
+
+.cs-htmlpdf-preview h1,
+.cs-htmlpdf-preview h2,
+.cs-htmlpdf-preview h3 {
+    margin: 4px 0 6px;
+    color: #0F172A;
+}
+
+.cs-htmlpdf-preview table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0;
+}
+
+.cs-htmlpdf-preview th,
+.cs-htmlpdf-preview td {
+    border: 1px solid #CBD5E1;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+}
+
+.cs-me-cache-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--cs-border-subtle);
+}
+
+.cs-setting-prefix-input {
+    width: 146px !important;
+    padding: 5px 10px !important;
+    font-size: 0.82rem !important;
+    text-align: right;
 }

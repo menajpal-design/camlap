@@ -13,6 +13,7 @@ import android.graphics.PointF;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -31,8 +32,10 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,12 +54,14 @@ public class DocScannerActivity extends AppCompatActivity {
     public static final String EXTRA_AUTO_PDF = "auto_pdf_import";
     public static final String EXTRA_INITIAL_URIS = "initial_uris";
     public static final String EXTRA_SCAN_MODE = "scan_mode";
+    public static final String EXTRA_AUTO_ACTION = "auto_action";
 
     private String currentDocId = null;
     private String currentDocTitle = "";
     private String currentDocFolder = "";
     private List<String> currentDocTags = new ArrayList<>();
     private String preferredScanMode = "doc";
+    private String pendingAutoAction = null;
     private boolean autoCropPref = true;
     private boolean dirty = false;
 
@@ -176,6 +181,9 @@ public class DocScannerActivity extends AppCompatActivity {
         findViewById(R.id.btn_doc_adjust).setOnClickListener(v -> {
             adjustPanel.setVisibility(adjustPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
         });
+        findViewById(R.id.btn_doc_erase_hw).setOnClickListener(v -> eraseHandwritingOnCurrentPage());
+        findViewById(R.id.btn_doc_moire).setOnClickListener(v -> removeMoireOnCurrentPage());
+        findViewById(R.id.btn_doc_hd_restore).setOnClickListener(v -> hdRestoreCurrentPage());
         findViewById(R.id.btn_doc_book_split).setOnClickListener(v -> splitCurrentBookPage());
         findViewById(R.id.btn_doc_eraser).setOnClickListener(v -> eraseSmudgesOnCurrentPage());
         findViewById(R.id.btn_doc_del_page).setOnClickListener(v -> deleteCurrentPage());
@@ -219,13 +227,14 @@ public class DocScannerActivity extends AppCompatActivity {
         if (modeExtra != null && !modeExtra.isEmpty()) {
             preferredScanMode = modeExtra;
         }
+        pendingAutoAction = launch.getStringExtra(EXTRA_AUTO_ACTION);
         String docIdExtra = launch.getStringExtra(EXTRA_DOC_ID);
         ArrayList<String> initialUris = launch.getStringArrayListExtra(EXTRA_INITIAL_URIS);
 
         if (docIdExtra != null && !docIdExtra.isEmpty()) {
             loadExistingDocument(docIdExtra);
         } else {
-            currentDocTitle = DocumentStore.defaultTitle();
+            currentDocTitle = DocumentStore.defaultTitle(this);
             tvTitle.setText(currentDocTitle + " ✏️");
             if (initialUris != null && !initialUris.isEmpty()) {
                 loadBatchUriPages(initialUris, "book".equals(preferredScanMode));
@@ -278,7 +287,7 @@ public class DocScannerActivity extends AppCompatActivity {
             return;
         }
         final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
-        final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle() : currentDocTitle;
+        final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle;
         executor.execute(() -> {
             if (currentDocId == null) {
                 DocumentStore.DocItem created = DocumentStore.createDoc(
@@ -298,7 +307,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private void saveAndFinish() {
         if (dirty && !filteredPages.isEmpty()) {
             final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
-            final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle() : currentDocTitle;
+            final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle;
             if (currentDocId == null) {
                 DocumentStore.DocItem created = DocumentStore.createDoc(
                         this, title, currentDocFolder, currentDocTags, snapshot
@@ -362,7 +371,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 .setTitle("✍️ সিগনেচার ও স্ট্যাম্প")
                 .setItems(opts, (d, which) -> {
                     if (which == 0) {
-                        startActivity(new Intent(this, WatermarkActivity.class));
+                        openCurrentPageInWatermarkStudio();
                         return;
                     }
                     String label = which == 1 ? "VERIFIED" : (which == 2 ? "APPROVED" : (which == 3 ? "PAID" : "CONFIDENTIAL"));
@@ -406,17 +415,28 @@ public class DocScannerActivity extends AppCompatActivity {
 
     private void showMoreMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
+        DocumentStore.DocItem existing = currentDocId != null ? DocumentStore.getById(this, currentDocId) : null;
+        boolean isLocked = existing != null && existing.locked;
+
         pm.getMenu().add(0, 1, 0, "✏️ রিনেম করুন");
         pm.getMenu().add(0, 2, 1, "📁 ফোল্ডারে সরান");
         pm.getMenu().add(0, 3, 2, "🏷️ ট্যাগ যুক্ত করুন");
-        pm.getMenu().add(0, 4, 3, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
-        pm.getMenu().add(0, 5, 4, "🖨️ প্রিন্ট করুন");
-        pm.getMenu().add(0, 6, 5, "🗑️ ট্র্যাশে পাঠান");
+        pm.getMenu().add(0, 7, 3, "📝 হাতের লেখা মোছা");
+        pm.getMenu().add(0, 8, 4, "📺 মোয়ারে রিমুভ");
+        pm.getMenu().add(0, 9, 5, "✨ HD রিস্টোর");
+        pm.getMenu().add(0, 10, 6, isLocked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
+        pm.getMenu().add(0, 4, 7, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
+        pm.getMenu().add(0, 5, 8, "🖨️ প্রিন্ট করুন");
+        pm.getMenu().add(0, 6, 9, "🗑️ ট্র্যাশে পাঠান");
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == 1) promptRenameDocument();
             else if (id == 2) promptMoveFolder();
             else if (id == 3) promptTagsDialog();
+            else if (id == 7) eraseHandwritingOnCurrentPage();
+            else if (id == 8) removeMoireOnCurrentPage();
+            else if (id == 9) hdRestoreCurrentPage();
+            else if (id == 10) togglePinLockForCurrentDoc();
             else if (id == 4) startActivity(new Intent(this, PdfToolsActivity.class));
             else if (id == 5) printCurrentPage();
             else if (id == 6) {
@@ -432,6 +452,92 @@ public class DocScannerActivity extends AppCompatActivity {
             return true;
         });
         pm.show();
+    }
+
+    private void openCurrentPageInWatermarkStudio() {
+        if (filteredPages.isEmpty()) {
+            startActivity(new Intent(this, WatermarkActivity.class));
+            return;
+        }
+        final Bitmap pageBmp = filteredPages.get(currentPageIdx);
+        executor.execute(() -> {
+            Intent intent = new Intent(this, WatermarkActivity.class);
+            try {
+                File tmp = new File(getCacheDir(), "wm_edit_" + System.currentTimeMillis() + ".jpg");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    pageBmp.compress(Bitmap.CompressFormat.JPEG, 95, fos);
+                }
+                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", tmp);
+                intent.putExtra(WatermarkActivity.EXTRA_IMAGE_URI, uri.toString());
+            } catch (Exception ignored) {}
+            runOnUiThread(() -> startActivity(intent));
+        });
+    }
+
+    private void togglePinLockForCurrentDoc() {
+        if (currentDocId == null) {
+            if (filteredPages.isEmpty()) {
+                Toast.makeText(this, "আগে একটি পেজ যোগ করুন", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            DocumentStore.DocItem created = DocumentStore.createDoc(
+                    this,
+                    currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle,
+                    currentDocFolder,
+                    currentDocTags,
+                    new ArrayList<>(filteredPages)
+            );
+            currentDocId = created.id;
+            dirty = false;
+        }
+        DocumentStore.DocItem doc = DocumentStore.getById(this, currentDocId);
+        if (doc == null) return;
+        String masterPin = DocumentStore.getMasterPin(this);
+
+        if (doc.locked) {
+            EditText input = new EditText(this);
+            input.setHint("মাস্টার পিন দিন");
+            input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            new AlertDialog.Builder(this)
+                    .setTitle("🔓 ডকুমেন্ট আনলক করুন")
+                    .setView(input)
+                    .setPositiveButton("আনলক", (d, w) -> {
+                        String entered = input.getText().toString().trim();
+                        if (masterPin.isEmpty() || masterPin.equals(entered)) {
+                            DocumentStore.setDocLocked(this, doc.id, false);
+                            Toast.makeText(this, "🔓 ডকুমেন্ট আনলক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "❌ ভুল পিন!", Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        } else {
+            if (masterPin.isEmpty()) {
+                EditText input = new EditText(this);
+                input.setHint("৪–৬ ডিজিটের নতুন মাস্টার পিন লিখুন");
+                input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+                new AlertDialog.Builder(this)
+                        .setTitle("🔐 মাস্টার পিন সেট ও লক করুন")
+                        .setMessage("প্রথমবার লক করার জন্য একটি ৪–৬ ডিজিটের পিন সেট করুন:")
+                        .setView(input)
+                        .setPositiveButton("সেট ও লক", (d, w) -> {
+                            String pin = input.getText().toString().trim();
+                            if (pin.length() < 4 || pin.length() > 6) {
+                                Toast.makeText(this, "পিন ৪ থেকে ৬ ডিজিটের হতে হবে!", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            DocumentStore.setMasterPin(this, pin);
+                            DocumentStore.setDocLocked(this, doc.id, true);
+                            Toast.makeText(this, "🔒 পিন সেট ও ডকুমেন্ট লক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("বাতিল", null)
+                        .show();
+            } else {
+                DocumentStore.setDocLocked(this, doc.id, true);
+                Toast.makeText(this, "🔒 ডকুমেন্ট পিন লক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void promptMoveFolder() {
@@ -544,6 +650,85 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
+    private void eraseHandwritingOnCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট বা প্রশ্নপত্র নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "📝 হাতের লেখা মোছা হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = rawPages.get(idx);
+        executor.execute(() -> {
+            Bitmap cleaned = NativeImageUtils.eraseHandwriting(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, cleaned);
+                    filteredPages.set(idx, cleaned);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "📝 হাতের লেখা মোছা সম্পন্ন — পরিষ্কার প্রশ্নপত্র তৈরি!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void removeMoireOnCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি স্ক্রিন বা ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "📺 স্ক্রিন মোয়ারে রিমুভ হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = filteredPages.get(idx);
+        executor.execute(() -> {
+            Bitmap cleaned = NativeImageUtils.removeMoire(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, cleaned);
+                    filteredPages.set(idx, cleaned);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "📺 স্ক্রিন মোয়ারে রিমুভ সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void hdRestoreCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "✨ HD শার্প রিস্টোর হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = filteredPages.get(idx);
+        executor.execute(() -> {
+            Bitmap restored = NativeImageUtils.hdRestoreSharpen(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, restored);
+                    filteredPages.set(idx, restored);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "✨ HD শার্প রিস্টোর সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void runPendingAutoActionIfNeeded() {
+        if (pendingAutoAction == null || pendingAutoAction.isEmpty() || filteredPages.isEmpty()) return;
+        String action = pendingAutoAction;
+        pendingAutoAction = null;
+        if ("erase_hw".equals(action)) {
+            eraseHandwritingOnCurrentPage();
+        } else if ("moire".equals(action)) {
+            removeMoireOnCurrentPage();
+        } else if ("hd_restore".equals(action)) {
+            hdRestoreCurrentPage();
+        }
+    }
+
     private void importPdfUri(Uri uri) {
         Toast.makeText(this, "📄 PDF পেজ লোড হচ্ছে...", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
@@ -615,6 +800,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 refreshPreview();
                 saveToStore(false);
                 Toast.makeText(this, "✅ " + totalAdded + "টি পেজ যুক্ত ও সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show();
+                runPendingAutoActionIfNeeded();
             });
         });
     }
@@ -636,6 +822,7 @@ public class DocScannerActivity extends AppCompatActivity {
                     dirty = true;
                     refreshPreview();
                     saveToStore(false);
+                    runPendingAutoActionIfNeeded();
                 });
                 return;
             }
@@ -648,6 +835,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 dirty = true;
                 refreshPreview();
                 saveToStore(false);
+                runPendingAutoActionIfNeeded();
             });
         });
     }
@@ -698,7 +886,7 @@ public class DocScannerActivity extends AppCompatActivity {
         PointF[] detected = NativeImageUtils.detectDocumentQuadLive(workingSrc[0]);
         cropView.setImageAndCorners(workingSrc[0], detected);
 
-        // CamScanner Bottom Action Bar: Rotate Left | Rotate Right | Full/Auto | Next ->
+        // Interactive Crop Bottom Action Bar: Rotate Left | Rotate Right | Full/Auto | Next ->
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1078,7 +1266,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private void saveCurrentJpg() {
         if (filteredPages.isEmpty()) return;
         final Bitmap bmp = filteredPages.get(currentPageIdx);
-        final String name = "camlab_Page_" + System.currentTimeMillis() + ".jpg";
+        final String name = DocumentStore.getDocNamePrefix(this) + "Page_" + System.currentTimeMillis() + ".jpg";
         executor.execute(() -> {
             try {
                 File saved = NativePdfUtils.saveBitmapImage(this, bmp, name, Bitmap.CompressFormat.JPEG);
@@ -1096,7 +1284,7 @@ public class DocScannerActivity extends AppCompatActivity {
         if (filteredPages.isEmpty()) return;
         executor.execute(() -> {
             try {
-                String name = "camlab_LongImage_" + System.currentTimeMillis() + ".jpg";
+                String name = DocumentStore.getDocNamePrefix(this) + "LongImage_" + System.currentTimeMillis() + ".jpg";
                 File saved = NativePdfUtils.exportLongImage(this, new ArrayList<>(filteredPages), name);
                 runOnUiThread(() -> {
                     Toast.makeText(this, "✅ লং ইমেজ সেভ হয়েছে: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();

@@ -86,6 +86,7 @@ public sealed partial class MainForm
 
     // === 3. Watermark & Signature State ===
     private Bitmap? _wmRawBmp;
+    private Bitmap? _wmOriginalBackupBmp;
     private Bitmap? _wmProcessedBmp;
     private PictureBox _pbWmPreview = null!;
     private TextBox _txtWmText = null!;
@@ -95,6 +96,14 @@ public sealed partial class MainForm
     private TrackBar _tbWmFontSize = null!;
     private Label _lblWmOpacity = null!;
     private Label _lblWmFontSize = null!;
+    private ComboBox _cbWmDrawMode = null!;
+    private int _wmDrawMode = 0; // 0=None, 1=Pen, 2=Highlighter, 3=Mosaic Blur
+    private Color _wmDrawColor = Color.FromArgb(220, 38, 38);
+    private TrackBar _tbWmBrushSize = null!;
+    private Label _lblWmBrushSize = null!;
+    private bool _wmIsDrawing = false;
+    private Point _wmLastImgPt;
+    private List<Point>? _wmLiveHighlightPts;
     private PictureBox _pbSignaturePad = null!;
     private readonly List<List<PointF>> _sigStrokes = new();
     private List<PointF>? _currentStroke;
@@ -391,7 +400,7 @@ public sealed partial class MainForm
         btnSaveToDocs.Click += (s, e) =>
         {
             if (_a4SheetBmp == null) { MessageBox.Show("প্রথমে একটি ছবি ইমপোর্ট করুন!"); return; }
-            _store.SaveDocument(null, $"আইডি ফটো_{DateTime.Now:yyyyMMdd_HHmm}", null, new List<string> { "আইডি ফটো" },
+            _store.SaveDocument(null, _store.BuildDefaultDocTitle("আইডি_ফটো"), null, new List<string> { "আইডি ফটো" },
                 new[] { _a4SheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 });
             RefreshAllDocumentViews();
             MessageBox.Show("✅ আইডি ফটো শিট camlab লাইব্রেরিতে সংরক্ষিত হয়েছে!", "camlab");
@@ -601,7 +610,7 @@ public sealed partial class MainForm
         {
             if (_idSheetBmp == null) RefreshIdCardSheet();
             if (_idSheetBmp == null) return;
-            _store.SaveDocument(null, $"আইডি কার্ড_{DateTime.Now:yyyyMMdd_HHmm}", null, new List<string> { "আইডি কার্ড" },
+            _store.SaveDocument(null, _store.BuildDefaultDocTitle("আইডি_কার্ড"), null, new List<string> { "আইডি কার্ড" },
                 new[] { _idSheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 });
             RefreshAllDocumentViews();
             MessageBox.Show("✅ আইডি কার্ড camlab লাইব্রেরিতে সংরক্ষিত হয়েছে!", "camlab");
@@ -703,12 +712,60 @@ public sealed partial class MainForm
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
 
-        var previewCard = CreateCard("🖼️ ওয়াটারমার্ক ও সিগনেচার লাইভ প্রিভিউ");
+        var previewCard = CreateCard("🖼️ ওয়াটারমার্ক, ডুডল, মোজাইক ব্লার ও সিগনেচার প্রিভিউ (আঁকার মোড বেছে সরাসরি ড্র্যাগ করুন)");
         _pbWmPreview = new PictureBox
         {
             Dock = DockStyle.Fill,
             SizeMode = PictureBoxSizeMode.Zoom,
             BackColor = Color.FromArgb(241, 245, 249)
+        };
+        _pbWmPreview.MouseDown += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Left || _wmDrawMode == 0 || _wmRawBmp == null) return;
+            if (!TryMapPictureBoxToImagePoint(_pbWmPreview, _wmRawBmp, e.Location, out Point imgPt)) return;
+            _wmIsDrawing = true;
+            _wmLastImgPt = imgPt;
+            if (_wmDrawMode == 2)
+            {
+                _wmLiveHighlightPts = new List<Point> { imgPt };
+                UpdateWatermarkPreview();
+            }
+            else
+            {
+                ApplyWmDirectDrawStroke(imgPt, imgPt);
+                UpdateWatermarkPreview();
+            }
+        };
+        _pbWmPreview.MouseMove += (s, e) =>
+        {
+            if (!_wmIsDrawing || _wmDrawMode == 0 || _wmRawBmp == null) return;
+            if (!TryMapPictureBoxToImagePoint(_pbWmPreview, _wmRawBmp, e.Location, out Point imgPt)) return;
+            if (_wmDrawMode == 2)
+            {
+                if (_wmLiveHighlightPts != null && (Math.Abs(imgPt.X - _wmLastImgPt.X) >= 2 || Math.Abs(imgPt.Y - _wmLastImgPt.Y) >= 2))
+                {
+                    _wmLiveHighlightPts.Add(imgPt);
+                    _wmLastImgPt = imgPt;
+                    UpdateWatermarkPreview();
+                }
+            }
+            else
+            {
+                ApplyWmDirectDrawStroke(_wmLastImgPt, imgPt);
+                _wmLastImgPt = imgPt;
+                UpdateWatermarkPreview();
+            }
+        };
+        _pbWmPreview.MouseUp += (s, e) =>
+        {
+            if (!_wmIsDrawing) return;
+            _wmIsDrawing = false;
+            if (_wmDrawMode == 2 && _wmLiveHighlightPts != null && _wmRawBmp != null)
+            {
+                CommitHighlighterStroke(_wmRawBmp, _wmLiveHighlightPts);
+                _wmLiveHighlightPts = null;
+                UpdateWatermarkPreview();
+            }
         };
         previewCard.Controls.Add(_pbWmPreview);
 
@@ -720,11 +777,65 @@ public sealed partial class MainForm
         {
             using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
             if (ofd.ShowDialog() != DialogResult.OK) return;
+            using var loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, 2000);
             _wmRawBmp?.Dispose();
-            _wmRawBmp = NativeEngine.LoadBitmapOriented(ofd.FileName, 2000);
+            _wmRawBmp = EnsureArgb32(loaded);
+            _wmOriginalBackupBmp?.Dispose();
+            _wmOriginalBackupBmp = new Bitmap(_wmRawBmp);
             UpdateWatermarkPreview();
         };
         flow.Controls.Add(btnImp);
+
+        flow.Controls.Add(CreateFieldLabel("🖍️ সরাসরি অঙ্কন, হাইলাইটার ও মোজাইক ব্লার:"));
+        _cbWmDrawMode = new ComboBox { Width = 315, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cbWmDrawMode.Items.AddRange(new object[]
+        {
+            "কোনোটি নয়",
+            "✒️ কলম",
+            "🖍️ হাইলাইটার",
+            "🔲 মোজাইক ব্লার (গোপন ঢাকা)"
+        });
+        _cbWmDrawMode.SelectedIndex = 0;
+        _cbWmDrawMode.SelectedIndexChanged += (s, e) =>
+        {
+            _wmDrawMode = Math.Max(0, _cbWmDrawMode.SelectedIndex);
+            _pbWmPreview.Cursor = _wmDrawMode == 0 ? Cursors.Default : Cursors.Cross;
+        };
+        flow.Controls.Add(_cbWmDrawMode);
+
+        var drawColRow = new FlowLayoutPanel { Width = 315, AutoSize = true, Margin = new Padding(0, 4, 0, 2) };
+        void AddDrawColBtn(string label, Color c)
+        {
+            var b = CreateOutlineButton(label, 72);
+            b.Click += (s, e) => { _wmDrawColor = c; if (_wmDrawMode == 0) _cbWmDrawMode.SelectedIndex = 1; };
+            drawColRow.Controls.Add(b);
+        }
+        AddDrawColBtn("⬛ কালো", Color.FromArgb(15, 23, 42));
+        AddDrawColBtn("🔴 লাল", Color.FromArgb(220, 38, 38));
+        AddDrawColBtn("🔵 নীল", Color.FromArgb(29, 78, 216));
+        var btnResetDraw = CreateOutlineButton("↩️ রিসেট", 76);
+        btnResetDraw.Click += (s, e) =>
+        {
+            if (_wmOriginalBackupBmp == null) return;
+            _wmRawBmp?.Dispose();
+            _wmRawBmp = new Bitmap(_wmOriginalBackupBmp);
+            _wmLiveHighlightPts = null;
+            UpdateWatermarkPreview();
+        };
+        drawColRow.Controls.Add(btnResetDraw);
+        flow.Controls.Add(drawColRow);
+
+        _lblWmBrushSize = CreateFieldLabel("ব্রাশ / মোজাইক সাইজ: 18 px");
+        flow.Controls.Add(_lblWmBrushSize);
+        _tbWmBrushSize = new TrackBar { Width = 315, Minimum = 8, Maximum = 52, Value = 18, TickFrequency = 6 };
+        _tbWmBrushSize.Scroll += (s, e) => _lblWmBrushSize.Text = $"ব্রাশ / মোজাইক সাইজ: {_tbWmBrushSize.Value} px";
+        flow.Controls.Add(_tbWmBrushSize);
+
+        var btnAddTextBox = CreateAccentButton("🔤 টেক্সট বক্স যোগ", 315);
+        btnAddTextBox.BackColor = _tealDark;
+        btnAddTextBox.Margin = new Padding(0, 4, 0, 6);
+        btnAddTextBox.Click += (s, e) => AddTextBoxToWatermarkImage();
+        flow.Controls.Add(btnAddTextBox);
 
         flow.Controls.Add(CreateFieldLabel("✍️ ওয়াটারমার্কের টেক্সট:"));
         _txtWmText = new TextBox { Width = 315, Text = "CONFIDENTIAL • camlab", Font = new Font("Segoe UI", 10f) };
@@ -871,9 +982,224 @@ public sealed partial class MainForm
     private void LoadBitmapIntoWatermarkStudio(Bitmap bmp)
     {
         _wmRawBmp?.Dispose();
-        _wmRawBmp = new Bitmap(bmp);
+        _wmRawBmp = EnsureArgb32(bmp);
+        _wmOriginalBackupBmp?.Dispose();
+        _wmOriginalBackupBmp = new Bitmap(_wmRawBmp);
+        _wmLiveHighlightPts = null;
         UpdateWatermarkPreview();
-        NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, সিগনেচার ও সিল", showBack: true);
+        NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, ডুডল, মোজাইক ও সিগনেচার", showBack: true);
+    }
+
+    private void OpenWatermarkStudioWithDrawMode(int drawModeIndex)
+    {
+        if (_cbWmDrawMode != null && drawModeIndex >= 0 && drawModeIndex < _cbWmDrawMode.Items.Count)
+            _cbWmDrawMode.SelectedIndex = drawModeIndex;
+        NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, ডুডল, মোজাইক ও সিগনেচার", showBack: true);
+    }
+
+    private static Bitmap EnsureArgb32(Bitmap src)
+    {
+        var copy = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(copy);
+        g.DrawImage(src, 0, 0, src.Width, src.Height);
+        return copy;
+    }
+
+    private static bool TryMapPictureBoxToImagePoint(PictureBox pb, Bitmap img, Point mousePt, out Point imgPt)
+    {
+        imgPt = Point.Empty;
+        if (pb.ClientSize.Width <= 0 || pb.ClientSize.Height <= 0 || img.Width <= 0 || img.Height <= 0)
+            return false;
+
+        float scale = Math.Min((float)pb.ClientSize.Width / img.Width, (float)pb.ClientSize.Height / img.Height);
+        if (scale <= 0f) return false;
+
+        float dispW = img.Width * scale;
+        float dispH = img.Height * scale;
+        float offX = (pb.ClientSize.Width - dispW) * 0.5f;
+        float offY = (pb.ClientSize.Height - dispH) * 0.5f;
+
+        float ix = (mousePt.X - offX) / scale;
+        float iy = (mousePt.Y - offY) / scale;
+        if (ix < 0f || iy < 0f || ix >= img.Width || iy >= img.Height)
+            return false;
+
+        imgPt = new Point(
+            Math.Clamp((int)Math.Round(ix), 0, img.Width - 1),
+            Math.Clamp((int)Math.Round(iy), 0, img.Height - 1));
+        return true;
+    }
+
+    private void ApplyWmDirectDrawStroke(Point from, Point to)
+    {
+        if (_wmRawBmp == null) return;
+        float imgScale = Math.Max(0.8f, Math.Min(_wmRawBmp.Width, _wmRawBmp.Height) / 900f);
+
+        if (_wmDrawMode == 1)
+        {
+            float penW = Math.Max(3f, _tbWmBrushSize.Value * 0.42f * imgScale);
+            using var g = Graphics.FromImage(_wmRawBmp);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (from == to)
+            {
+                using var br = new SolidBrush(_wmDrawColor);
+                g.FillEllipse(br, from.X - penW * 0.5f, from.Y - penW * 0.5f, penW, penW);
+            }
+            else
+            {
+                using var pen = new Pen(_wmDrawColor, penW)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                };
+                g.DrawLine(pen, from, to);
+            }
+        }
+        else if (_wmDrawMode == 3)
+        {
+            int radius = Math.Max(14, (int)Math.Round(_tbWmBrushSize.Value * 1.15f * imgScale));
+            double dist = Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
+            int steps = Math.Max(1, (int)Math.Ceiling(dist / 7.0));
+            for (int i = 0; i <= steps; i++)
+            {
+                double t = steps == 0 ? 1.0 : (double)i / steps;
+                int px = (int)Math.Round(from.X + (to.X - from.X) * t);
+                int py = (int)Math.Round(from.Y + (to.Y - from.Y) * t);
+                NativeEngine.ApplyMosaicBrush(_wmRawBmp, new Point(px, py), radius, 14);
+            }
+        }
+    }
+
+    private void CommitHighlighterStroke(Bitmap target, List<Point> pts)
+    {
+        if (pts.Count == 0) return;
+        float imgScale = Math.Max(0.8f, Math.Min(target.Width, target.Height) / 900f);
+        float width = Math.Max(14f, _tbWmBrushSize.Value * 1.45f * imgScale);
+        using var g = Graphics.FromImage(target);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (pts.Count == 1)
+        {
+            using var br = new SolidBrush(Color.FromArgb(105, 250, 204, 21));
+            g.FillEllipse(br, pts[0].X - width * 0.5f, pts[0].Y - width * 0.5f, width, width);
+            return;
+        }
+        using var path = new GraphicsPath();
+        path.AddLines(pts.ToArray());
+        using var pen = new Pen(Color.FromArgb(105, 250, 204, 21), width)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+        g.DrawPath(pen, path);
+    }
+
+    private void AddTextBoxToWatermarkImage()
+    {
+        if (_wmRawBmp == null)
+        {
+            MessageBox.Show("প্রথমে একটি ছবি / ডকুমেন্ট ইমপোর্ট করুন!", "camlab");
+            return;
+        }
+
+        using var dlg = new Form
+        {
+            Text = "🔤 টেক্সট বক্স যোগ করুন",
+            Size = new Size(440, 320),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            Padding = new Padding(14),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+
+        var lbl = new Label { Dock = DockStyle.Top, Height = 24, Text = "ডকুমেন্টে বসানোর টেক্সট লিখুন:", Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        var txt = new TextBox { Dock = DockStyle.Top, Multiline = true, Height = 64, Font = new Font("Segoe UI", 10.5f), PlaceholderText = "যেমন: সত্যায়িত কপি / অফিস নোট" };
+
+        var optsRow1 = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 8, 0, 0), WrapContents = false };
+        optsRow1.Controls.Add(new Label { Text = "রং:", AutoSize = true, Padding = new Padding(0, 5, 4, 0) });
+        var cbCol = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
+        cbCol.Items.AddRange(new object[] { "⬛ কালো", "🔴 লাল", "🔵 নীল", "🟢 টিল" });
+        cbCol.SelectedIndex = 0;
+        optsRow1.Controls.Add(cbCol);
+
+        optsRow1.Controls.Add(new Label { Text = "সাইজ:", AutoSize = true, Padding = new Padding(12, 5, 4, 0) });
+        var cbSz = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
+        cbSz.Items.AddRange(new object[] { "ছোট (২৪)", "মাঝারি (৩৬)", "বড় (৫২)" });
+        cbSz.SelectedIndex = 1;
+        optsRow1.Controls.Add(cbSz);
+
+        var optsRow2 = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(0, 6, 0, 0), WrapContents = false };
+        optsRow2.Controls.Add(new Label { Text = "অবস্থান:", AutoSize = true, Padding = new Padding(0, 5, 4, 0) });
+        var cbPos = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+        cbPos.Items.AddRange(new object[] { "উপরে (Top)", "মাঝখানে (Center)", "নিচে (Bottom)" });
+        cbPos.SelectedIndex = 1;
+        optsRow2.Controls.Add(cbPos);
+
+        var chkBg = new CheckBox { Dock = DockStyle.Top, Height = 28, Text = "সাদা ব্যাকগ্রাউন্ড ও বর্ডার বক্স রাখুন", Checked = true };
+
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
+        var ok = CreateAccentButton("✓ স্ট্যাম্প করুন", 122);
+        ok.DialogResult = DialogResult.OK;
+        var cancel = CreateOutlineButton("বাতিল", 84);
+        cancel.DialogResult = DialogResult.Cancel;
+        bottom.Controls.AddRange(new Control[] { ok, cancel });
+
+        dlg.Controls.Add(chkBg);
+        dlg.Controls.Add(optsRow2);
+        dlg.Controls.Add(optsRow1);
+        dlg.Controls.Add(txt);
+        dlg.Controls.Add(lbl);
+        dlg.Controls.Add(bottom);
+        dlg.AcceptButton = ok;
+
+        if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(txt.Text)) return;
+
+        Color textCol = cbCol.SelectedIndex switch
+        {
+            1 => Color.FromArgb(220, 38, 38),
+            2 => Color.FromArgb(29, 78, 216),
+            3 => _tealDark,
+            _ => Color.FromArgb(15, 23, 42)
+        };
+        float basePx = cbSz.SelectedIndex switch { 0 => 24f, 2 => 52f, _ => 36f };
+        float imgScale = Math.Max(0.75f, Math.Min(_wmRawBmp.Width, _wmRawBmp.Height) / 900f);
+        float fontPx = Math.Max(16f, basePx * imgScale);
+
+        using var g = Graphics.FromImage(_wmRawBmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel);
+
+        float maxBoxW = _wmRawBmp.Width * 0.84f;
+        SizeF measured = g.MeasureString(txt.Text.Trim(), font, (int)Math.Max(120f, maxBoxW));
+        float padX = 18f * imgScale;
+        float padY = 12f * imgScale;
+        float boxW = Math.Min(maxBoxW, measured.Width + padX * 2f);
+        float boxH = measured.Height + padY * 2f;
+        float bx = (_wmRawBmp.Width - boxW) * 0.5f;
+        float by = cbPos.SelectedIndex switch
+        {
+            0 => Math.Max(20f, _wmRawBmp.Height * 0.08f),
+            2 => Math.Max(20f, _wmRawBmp.Height - boxH - _wmRawBmp.Height * 0.08f),
+            _ => (_wmRawBmp.Height - boxH) * 0.5f
+        };
+
+        var boxRect = new RectangleF(bx, by, boxW, boxH);
+        if (chkBg.Checked)
+        {
+            using var bgBrush = new SolidBrush(Color.FromArgb(235, 255, 255, 255));
+            using var borderPen = new Pen(textCol, Math.Max(2f, 2.5f * imgScale));
+            g.FillRectangle(bgBrush, boxRect);
+            g.DrawRectangle(borderPen, boxRect.X, boxRect.Y, boxRect.Width, boxRect.Height);
+        }
+
+        using var textBrush = new SolidBrush(textCol);
+        var textRect = new RectangleF(bx + padX, by + padY, boxW - padX * 2f, boxH - padY * 2f);
+        g.DrawString(txt.Text.Trim(), font, textBrush, textRect);
+        UpdateWatermarkPreview();
     }
 
     private void UpdateWatermarkPreview()
@@ -888,6 +1214,8 @@ public sealed partial class MainForm
             _tbWmFontSize.Value,
             _sigStrokes,
             Color.FromArgb(15, 23, 42));
+        if (_wmLiveHighlightPts != null && _wmLiveHighlightPts.Count > 0)
+            CommitHighlighterStroke(next, _wmLiveHighlightPts);
         _wmProcessedBmp?.Dispose();
         _wmProcessedBmp = next;
         _pbWmPreview.Image = _wmProcessedBmp;
@@ -902,7 +1230,9 @@ public sealed partial class MainForm
         var topBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 56,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 54),
             BackColor = Color.White,
             Padding = new Padding(8, 8, 8, 8)
         };
@@ -964,12 +1294,18 @@ public sealed partial class MainForm
         btnOcrQr.Click += (s, e) =>
         {
             string txt = string.IsNullOrWhiteSpace(_txtOcrResult.Text) ? _txtOcrSearch.Text : _txtOcrResult.Text;
+            if (string.IsNullOrWhiteSpace(txt)) txt = "https://camlab.app";
             var qr = NativeEngine.GenerateQrBitmap(txt, 600);
             _ocrSourceBmp?.Dispose();
             _ocrSourceBmp = qr;
             _pbOcrPreview.Image = _ocrSourceBmp;
+            QrHistoryStore.Add(_store.RootDir, txt.Trim());
+            _lblOcrStatus.Text = "✅ QR তৈরি ও হিস্ট্রিতে সংরক্ষিত!";
             SaveImageFile(qr, $"camlab_QR_{DateTime.Now:yyyyMMdd_HHmm}.png", ImageFormat.Png);
         };
+
+        var btnQrHistory = CreateOutlineButton("📜 QR হিস্ট্রি", 96);
+        btnQrHistory.Click += (s, e) => OpenQrHistoryDialog();
 
         _txtOcrSearch = new TextBox { Width = 130, PlaceholderText = "টেক্সটে খুঁজুন...", Font = new Font("Segoe UI", 9.5f), Margin = new Padding(6, 5, 4, 0) };
         var btnFind = CreateOutlineButton("🔍 খুঁজুন", 74);
@@ -989,7 +1325,7 @@ public sealed partial class MainForm
 
         _lblOcrStatus = new Label { Text = "অফলাইন OCR, Word, Excel ও QR", AutoSize = true, Padding = new Padding(6, 8, 0, 0), ForeColor = _teal };
 
-        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrCsv, btnOcrQr, _txtOcrSearch, btnFind, _lblOcrStatus });
+        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrCsv, btnOcrQr, btnQrHistory, _txtOcrSearch, btnFind, _lblOcrStatus });
 
         var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
@@ -1049,6 +1385,22 @@ public sealed partial class MainForm
         _txtOcrResult.Text = text;
         int words = string.IsNullOrWhiteSpace(text) ? 0 : text.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
         _lblOcrStatus.Text = $"✅ OCR সম্পন্ন ({words} শব্দ)";
+    }
+
+    private void OpenQrHistoryDialog()
+    {
+        using var dlg = new QrHistoryDialog(_store.RootDir);
+        if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedRegenerateText))
+        {
+            string txt = dlg.SelectedRegenerateText;
+            _txtOcrResult.Text = txt;
+            var qr = NativeEngine.GenerateQrBitmap(txt, 600);
+            _ocrSourceBmp?.Dispose();
+            _ocrSourceBmp = qr;
+            _pbOcrPreview.Image = _ocrSourceBmp;
+            _lblOcrStatus.Text = "✅ হিস্ট্রি থেকে QR কোড পুনরায় তৈরি হয়েছে!";
+            NavigateTo("studio_ocr", "🔤 OCR ও QR স্টুডিও", showBack: true);
+        }
     }
 
     // =========================================================================

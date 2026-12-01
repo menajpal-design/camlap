@@ -157,7 +157,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="6dp">
 
         <EditText
@@ -170,7 +171,8 @@
             android:textSize="13sp"
             android:textColor="#0F172A"
             android:background="@drawable/bg_btn_outline"
-            android:paddingHorizontal="10dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:imeOptions="actionSearch"
             android:inputType="text" />
 
@@ -178,48 +180,70 @@
             android:id="@+id/btn_ocr_highlight"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
-            android:paddingHorizontal="10dp"
-            android:layout_marginEnd="6dp"
-            android:text="🔍"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="🔍 খুঁজুন"
             android:textAllCaps="false"
-            android:textSize="16sp"
+            android:textSize="12sp"
             android:textColor="#00896C"
             android:background="@drawable/bg_btn_outline" />
+    </LinearLayout>
+
+    <!-- Translate & QR Tools + History Strip -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_ocr_translate"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:paddingHorizontal="10dp"
-            android:layout_marginEnd="6dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="0.9"
+            android:layout_marginEnd="4dp"
             android:text="🌐 অনুবাদ"
             android:textAllCaps="false"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textColor="#0F172A"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_ocr_qr"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:paddingHorizontal="10dp"
-            android:layout_marginEnd="6dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
             android:text="🏁 QR তৈরি"
             android:textAllCaps="false"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textColor="#0F172A"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_ocr_scan_qr"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:paddingHorizontal="10dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1.05"
+            android:layout_marginEnd="4dp"
             android:text="📷 QR স্ক্যান"
             android:textAllCaps="false"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textColor="#00896C"
             android:background="@drawable/bg_chip" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_ocr_qr_history"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1.05"
+            android:text="📜 QR হিস্ট্রি"
+            android:textAllCaps="false"
+            android:textSize="11sp"
+            android:textColor="#0F172A"
+            android:background="@drawable/bg_btn_outline" />
     </LinearLayout>
 
     <!-- Bottom Actions -->

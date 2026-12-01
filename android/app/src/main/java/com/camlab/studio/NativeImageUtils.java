@@ -1236,42 +1236,250 @@ public final class NativeImageUtils {
     }
 
     /**
-     * Offline Object Counter using OpenCV contour analysis (for Count camera mode).
+     * Offline Object Counter using OpenCV contour analysis (returns normalized [0..1] centroids).
      */
-    public static int countObjectsInBitmap(Bitmap src) {
-        if (src == null || !ensureOpenCV()) return 0;
-        try {
-            Mat rgba = new Mat();
-            Utils.bitmapToMat(src, rgba);
-            int w = rgba.width(), h = rgba.height();
-            double sc = Math.min(1.0, 500.0 / Math.max(w, h));
-            int sw = Math.max(64, (int) Math.round(w * sc));
-            int sh = Math.max(64, (int) Math.round(h * sc));
-            Mat small = new Mat();
-            Imgproc.resize(rgba, small, new Size(sw, sh));
-            Mat gray = new Mat();
-            Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY);
-            Imgproc.GaussianBlur(gray, gray, new Size(7, 7), 0);
-            Mat thresh = new Mat();
-            Imgproc.adaptiveThreshold(gray, thresh, 255, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 25, 8);
-            Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5));
-            Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_OPEN, kernel);
-            Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, kernel);
+    public static List<PointF> countObjectsInBitmap(Bitmap src) {
+        List<PointF> centroids = new ArrayList<>();
+        if (src == null) return centroids;
+        if (ensureOpenCV()) {
+            try {
+                Mat rgba = new Mat();
+                Utils.bitmapToMat(src, rgba);
+                int w = rgba.width(), h = rgba.height();
+                double sc = Math.min(1.0, 500.0 / Math.max(w, h));
+                int sw = Math.max(64, (int) Math.round(w * sc));
+                int sh = Math.max(64, (int) Math.round(h * sc));
+                Mat small = new Mat();
+                Imgproc.resize(rgba, small, new Size(sw, sh));
+                Mat gray = new Mat();
+                Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY);
+                Imgproc.GaussianBlur(gray, gray, new Size(7, 7), 0);
+                Mat thresh = new Mat();
+                Imgproc.adaptiveThreshold(gray, thresh, 255, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 25, 8);
+                Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5));
+                Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_OPEN, kernel);
+                Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, kernel);
 
-            List<MatOfPoint> contours = new ArrayList<>();
-            Imgproc.findContours(thresh, contours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-            double minArea = (sw * (double) sh) * 0.0025;
-            double maxArea = (sw * (double) sh) * 0.45;
-            int count = 0;
-            for (MatOfPoint cnt : contours) {
-                double area = Imgproc.contourArea(cnt);
-                if (area >= minArea && area <= maxArea) count++;
+                List<MatOfPoint> contours = new ArrayList<>();
+                Mat hierarchy = new Mat();
+                Imgproc.findContours(thresh, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                double minArea = (sw * (double) sh) * 0.0022;
+                double maxArea = (sw * (double) sh) * 0.45;
+                for (MatOfPoint cnt : contours) {
+                    double area = Imgproc.contourArea(cnt);
+                    if (area >= minArea && area <= maxArea) {
+                        org.opencv.core.Rect br = Imgproc.boundingRect(cnt);
+                        float nx = Math.max(0.02f, Math.min(0.98f, (br.x + br.width * 0.5f) / (float) sw));
+                        float ny = Math.max(0.02f, Math.min(0.98f, (br.y + br.height * 0.5f) / (float) sh));
+                        centroids.add(new PointF(nx, ny));
+                    }
+                    cnt.release();
+                }
+                rgba.release(); small.release(); gray.release(); thresh.release(); kernel.release(); hierarchy.release();
+                return centroids;
+            } catch (Exception ignored) {
+                centroids.clear();
             }
-            rgba.release(); small.release(); gray.release(); thresh.release(); kernel.release();
-            return count;
-        } catch (Exception e) {
-            return 0;
         }
+
+        // Pure-Java connected-component fallback when OpenCV is unavailable
+        try {
+            int sw = 120;
+            int sh = Math.max(48, Math.round(src.getHeight() * (120f / Math.max(1, src.getWidth()))));
+            Bitmap small = Bitmap.createScaledBitmap(src, sw, sh, true);
+            int[] px = new int[sw * sh];
+            small.getPixels(px, 0, sw, 0, 0, sw, sh);
+            small.recycle();
+
+            long lumSum = 0;
+            int[] lum = new int[sw * sh];
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                lum[i] = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000;
+                lumSum += lum[i];
+            }
+            int meanLum = (int) (lumSum / Math.max(1, px.length));
+            int threshVal = Math.max(40, meanLum - 22);
+
+            boolean[] visited = new boolean[sw * sh];
+            int minBlob = Math.max(6, (int) (sw * sh * 0.0025f));
+            int maxBlob = (int) (sw * sh * 0.40f);
+            ArrayDeque<Integer> q = new ArrayDeque<>();
+
+            for (int i = 0; i < px.length; i++) {
+                if (visited[i] || lum[i] >= threshVal) continue;
+                visited[i] = true;
+                q.clear();
+                q.add(i);
+                int count = 0;
+                long sx = 0, sy = 0;
+                while (!q.isEmpty()) {
+                    int idx = q.poll();
+                    int x = idx % sw, y = idx / sw;
+                    count++;
+                    sx += x;
+                    sy += y;
+                    int[] nb = new int[]{idx - 1, idx + 1, idx - sw, idx + sw};
+                    for (int n : nb) {
+                        if (n >= 0 && n < px.length && !visited[n] && lum[n] < threshVal) {
+                            if (Math.abs((n % sw) - x) <= 1) {
+                                visited[n] = true;
+                                q.add(n);
+                            }
+                        }
+                    }
+                }
+                if (count >= minBlob && count <= maxBlob) {
+                    float nx = Math.max(0.02f, Math.min(0.98f, (sx / (float) count) / sw));
+                    float ny = Math.max(0.02f, Math.min(0.98f, (sy / (float) count) / sh));
+                    centroids.add(new PointF(nx, ny));
+                }
+            }
+        } catch (Exception ignored) {}
+        return centroids;
+    }
+
+    /**
+     * Module 1: Erase Handwriting — removes blue/red/green ink pixels to pure white
+     * while darkening crisp black printed text to restore clean blank exam/question papers.
+     */
+    public static Bitmap eraseHandwriting(Bitmap src) {
+        if (src == null) return null;
+        int w = src.getWidth(), h = src.getHeight();
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+            int maxC = Math.max(r, Math.max(g, b));
+            int minC = Math.min(r, Math.min(g, b));
+            int sat = maxC - minC;
+            int hsvSat = maxC == 0 ? 0 : (sat * 255) / maxC;
+            int lum = (r * 299 + g * 587 + b * 114) / 1000;
+
+            boolean isColoredInk = sat > 45 || hsvSat > 68 || (b - r) > 22 || (r - b) > 24 || ((g - r) > 22 && (g - b) > 18);
+            if (isColoredInk) {
+                px[i] = Color.WHITE;
+            } else if (lum < 130 && sat < 35) {
+                // Darken printed black text cleanly
+                int nr = Math.max(0, (int) (r * 0.52f));
+                int ng = Math.max(0, (int) (g * 0.52f));
+                int nb = Math.max(0, (int) (b * 0.52f));
+                px[i] = Color.rgb(nr, ng, nb);
+            } else if (lum > 175) {
+                px[i] = Color.WHITE;
+            } else if (sat < 38) {
+                // Smooth anti-aliased print edges
+                int lift = Math.min(255, Math.round(lum * 1.15f));
+                px[i] = Color.rgb(lift, lift, lift);
+            } else {
+                px[i] = Color.WHITE;
+            }
+        }
+
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, w, 0, 0, w, h);
+        return out;
+    }
+
+    /**
+     * Module 2a: De-Moiré — suppresses rainbow color banding and screen scanlines
+     * using OpenCV YCrCb chroma smoothing + edge-preserving bilateral luminance filter.
+     */
+    public static Bitmap removeMoire(Bitmap src) {
+        if (src == null) return null;
+        if (ensureOpenCV()) {
+            try {
+                Mat rgba = new Mat();
+                Utils.bitmapToMat(src, rgba);
+                Mat rgb = new Mat();
+                Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+
+                Mat ycrcb = new Mat();
+                Imgproc.cvtColor(rgb, ycrcb, Imgproc.COLOR_RGB2YCrCb);
+                List<Mat> ch = new ArrayList<>();
+                Core.split(ycrcb, ch);
+
+                // Edge-preserving bilateral filter on luminance removes screen grid lines while keeping text sharp
+                Mat yFiltered = new Mat();
+                Imgproc.bilateralFilter(ch.get(0), yFiltered, 7, 45, 45);
+                Mat yBlur = new Mat();
+                Imgproc.GaussianBlur(yFiltered, yBlur, new Size(0, 0), 1.4);
+                Mat ySharp = new Mat();
+                Core.addWeighted(yFiltered, 1.22, yBlur, -0.22, 4, ySharp);
+
+                // Heavy chroma smoothing eliminates rainbow moire bands completely
+                Mat crSmooth = new Mat();
+                Mat cbSmooth = new Mat();
+                Imgproc.medianBlur(ch.get(1), crSmooth, 7);
+                Imgproc.GaussianBlur(crSmooth, crSmooth, new Size(9, 9), 0);
+                Imgproc.medianBlur(ch.get(2), cbSmooth, 7);
+                Imgproc.GaussianBlur(cbSmooth, cbSmooth, new Size(9, 9), 0);
+
+                List<Mat> mergedCh = Arrays.asList(ySharp, crSmooth, cbSmooth);
+                Mat outYcrcb = new Mat();
+                Core.merge(mergedCh, outYcrcb);
+                Mat outRgb = new Mat();
+                Imgproc.cvtColor(outYcrcb, outRgb, Imgproc.COLOR_YCrCb2RGB);
+                Mat outRgba = new Mat();
+                Imgproc.cvtColor(outRgb, outRgba, Imgproc.COLOR_RGB2RGBA);
+
+                Bitmap out = Bitmap.createBitmap(outRgba.cols(), outRgba.rows(), Bitmap.Config.ARGB_8888);
+                Utils.matToBitmap(outRgba, out);
+
+                rgba.release(); rgb.release(); ycrcb.release();
+                for (Mat m : ch) m.release();
+                yFiltered.release(); yBlur.release(); ySharp.release();
+                crSmooth.release(); cbSmooth.release(); outYcrcb.release();
+                outRgb.release(); outRgba.release();
+                return out;
+            } catch (Exception ignored) {}
+        }
+        return adjustBrightnessContrast(src, 4f, 1.08f);
+    }
+
+    /**
+     * Module 2b: HD Restore Sharpen — LAB local contrast enhancement + OpenCV Gaussian Unsharp Mask
+     * Core.addWeighted(rgb, 1.65, blurred, -0.65, 0) to restore crisp HD text & details.
+     */
+    public static Bitmap hdRestoreSharpen(Bitmap src) {
+        if (src == null) return null;
+        if (ensureOpenCV()) {
+            try {
+                Mat rgba = new Mat();
+                Utils.bitmapToMat(src, rgba);
+                Mat rgb = new Mat();
+                Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+
+                // Local contrast lift on L channel
+                Mat lab = new Mat();
+                Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab);
+                List<Mat> ch = new ArrayList<>();
+                Core.split(lab, ch);
+                Imgproc.createCLAHE(1.6, new Size(8, 8)).apply(ch.get(0), ch.get(0));
+                Core.merge(ch, lab);
+                Imgproc.cvtColor(lab, rgb, Imgproc.COLOR_Lab2RGB);
+
+                // Strong HD unsharp mask
+                Mat blurred = new Mat();
+                Imgproc.GaussianBlur(rgb, blurred, new Size(0, 0), 2.0);
+                Mat sharpened = new Mat();
+                Core.addWeighted(rgb, 1.65, blurred, -0.65, 0, sharpened);
+
+                Mat outRgba = new Mat();
+                Imgproc.cvtColor(sharpened, outRgba, Imgproc.COLOR_RGB2RGBA);
+
+                Bitmap out = Bitmap.createBitmap(outRgba.cols(), outRgba.rows(), Bitmap.Config.ARGB_8888);
+                Utils.matToBitmap(outRgba, out);
+
+                rgba.release(); rgb.release(); lab.release();
+                for (Mat m : ch) m.release();
+                blurred.release(); sharpened.release(); outRgba.release();
+                return out;
+            } catch (Exception ignored) {}
+        }
+        return adjustBrightnessContrast(src, 0f, 1.22f);
     }
 
     /**

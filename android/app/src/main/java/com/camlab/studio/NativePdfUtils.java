@@ -6,8 +6,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
 import android.os.Build;
@@ -21,6 +23,10 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.provider.MediaStore;
+import android.text.Html;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 
 import androidx.core.content.FileProvider;
 
@@ -225,6 +231,120 @@ public final class NativePdfUtils {
         return outFile;
     }
 
+    /**
+     * Module 8: Multi-page UTF-8 Text / HTML -> A4 PDF converter using Android PdfDocument + StaticLayout.
+     * Supports Bengali + English text cleanly across unlimited A4 pages.
+     */
+    public static File exportTextToPdf(Context ctx, String title, String bodyText, String fileName) throws Exception {
+        String safeTitle = (title == null || title.trim().isEmpty()) ? "camlab ডকুমেন্ট" : title.trim();
+        String rawBody = bodyText == null ? "" : bodyText.trim();
+        if (rawBody.contains("<") && rawBody.contains(">") && rawBody.matches("(?s).*<[a-zA-Z][^>]*>.*")) {
+            rawBody = Html.fromHtml(rawBody, Html.FROM_HTML_MODE_LEGACY).toString().trim();
+        }
+        if (rawBody.isEmpty()) {
+            rawBody = "(কোনো টেক্সট নেই)";
+        }
+
+        final int pageW = 595; // A4 width in PostScript pt (72 dpi)
+        final int pageH = 842; // A4 height in PostScript pt
+        final float marginX = 42f;
+        final float marginTop = 44f;
+        final float marginBottom = 46f;
+        final int textWidth = Math.round(pageW - marginX * 2f);
+
+        TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        titlePaint.setColor(Color.parseColor("#00896C"));
+        titlePaint.setTextSize(17f);
+        titlePaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+
+        Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dividerPaint.setColor(Color.parseColor("#CBD5E1"));
+        dividerPaint.setStrokeWidth(1.2f);
+
+        TextPaint bodyPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        bodyPaint.setColor(Color.parseColor("#0F172A"));
+        bodyPaint.setTextSize(11.5f);
+
+        Paint footerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        footerPaint.setColor(Color.parseColor("#64748B"));
+        footerPaint.setTextSize(9f);
+        footerPaint.setTextAlign(Paint.Align.RIGHT);
+
+        StaticLayout titleLayout = StaticLayout.Builder
+                .obtain(safeTitle, 0, safeTitle.length(), titlePaint, textWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(2f, 1.15f)
+                .build();
+
+        StaticLayout bodyLayout = StaticLayout.Builder
+                .obtain(rawBody, 0, rawBody.length(), bodyPaint, textWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(4f, 1.25f)
+                .build();
+
+        PdfDocument pdf = new PdfDocument();
+        int totalLines = bodyLayout.getLineCount();
+        int lineIdx = 0;
+        int pageNum = 1;
+
+        while (lineIdx < totalLines || pageNum == 1) {
+            PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create();
+            PdfDocument.Page page = pdf.startPage(info);
+            Canvas c = page.getCanvas();
+            c.drawColor(Color.WHITE);
+
+            float contentTop = marginTop;
+            if (pageNum == 1) {
+                c.save();
+                c.translate(marginX, contentTop);
+                titleLayout.draw(c);
+                c.restore();
+                contentTop += titleLayout.getHeight() + 8f;
+                c.drawLine(marginX, contentTop, pageW - marginX, contentTop, dividerPaint);
+                contentTop += 14f;
+            }
+
+            float availH = (pageH - marginBottom) - contentTop;
+            if (lineIdx < totalLines) {
+                int startY = bodyLayout.getLineTop(lineIdx);
+                int endLine = lineIdx;
+                while (endLine < totalLines) {
+                    int lineBottom = bodyLayout.getLineBottom(endLine);
+                    if (endLine > lineIdx && (lineBottom - startY) > availH) {
+                        break;
+                    }
+                    endLine++;
+                }
+                int endY = bodyLayout.getLineBottom(Math.max(lineIdx, endLine - 1));
+
+                c.save();
+                c.translate(marginX, contentTop - startY);
+                c.clipRect(0, startY, textWidth, endY);
+                bodyLayout.draw(c);
+                c.restore();
+
+                lineIdx = endLine;
+            }
+
+            c.drawText("camlab  •  Page " + pageNum, pageW - marginX, pageH - 20f, footerPaint);
+            pdf.finishPage(page);
+            pageNum++;
+            if (lineIdx >= totalLines) break;
+        }
+
+        String safeName = (fileName == null || fileName.trim().isEmpty())
+                ? ("camlab_Text_" + System.currentTimeMillis() + ".pdf")
+                : (fileName.endsWith(".pdf") ? fileName : fileName + ".pdf");
+        File outFile = new File(getExportsDir(ctx), safeName);
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            pdf.writeTo(fos);
+        }
+        pdf.close();
+
+        copyToPublicDownloads(ctx, outFile, safeName, "application/pdf");
+        return outFile;
+    }
+
     public static File saveBitmapImage(Context ctx, Bitmap bmp, String fileName, Bitmap.CompressFormat fmt) throws Exception {
         File outFile = new File(getExportsDir(ctx), fileName);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
@@ -291,8 +411,8 @@ public final class NativePdfUtils {
 
         pm.print(jobName, new PrintDocumentAdapter() {
             @Override
-            public void onLayout(PrintAttributes oldAttrs, PrintAttributes newAttrs, CancellationSignal cs, LayoutResultCallback cb, Bundle extras) {
-                if (cs.isCanceled()) {
+            public void onLayout(PrintAttributes oldAttrs, PrintAttributes newAttrs, CancellationSignal cancelSignal, LayoutResultCallback cb, Bundle extras) {
+                if (cancelSignal.isCanceled()) {
                     cb.onLayoutCancelled();
                     return;
                 }
@@ -304,7 +424,7 @@ public final class NativePdfUtils {
             }
 
             @Override
-            public void onWrite(PageRange[] pages, ParcelFileDescriptor dest, CancellationSignal cs, WriteResultCallback cb) {
+            public void onWrite(PageRange[] pages, ParcelFileDescriptor dest, CancellationSignal cancelSignal, WriteResultCallback cb) {
                 try {
                     PdfDocument doc = new PdfDocument();
                     PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, 1).create());

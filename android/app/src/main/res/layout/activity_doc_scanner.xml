@@ -359,83 +359,133 @@
             </LinearLayout>
         </HorizontalScrollView>
 
-        <!-- Page Edit Row: Crop, Rotate, Adjust, Book Split, Eraser, Delete -->
-        <LinearLayout
+        <!-- Page Edit Row: Crop, Rotate, Adjust, Erase HW, De-Moire, HD Sharpen, Book Split, Eraser, Delete -->
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:scrollbars="none"
             android:layout_marginBottom="8dp">
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_autocrop"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="✂️ ক্রপ"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="11sp" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_rotate"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_weight="0.95"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="⟲ ঘোরান"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="11sp" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_autocrop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="✂️ ক্রপ"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_adjust"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_weight="0.9"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="☀️ আলো"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="11sp" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_rotate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="⟲ ঘোরান"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_book_split"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_weight="1.05"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="📖 স্প্লিট"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="11sp" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_adjust"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="☀️ আলো"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_eraser"
-                android:layout_width="0dp"
-                android:layout_height="34dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="🧹 ইরেজার"
-                android:textAllCaps="false"
-                android:textColor="#0F172A"
-                android:textSize="11sp" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_erase_hw"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_chip"
+                    android:text="📝 লেখা মোছা"
+                    android:textAllCaps="false"
+                    android:textColor="#00896C"
+                    android:textSize="11sp" />
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_del_page"
-                android:layout_width="36dp"
-                android:layout_height="34dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="🗑️"
-                android:textAllCaps="false"
-                android:textColor="#EF4444"
-                android:textSize="12sp" />
-        </LinearLayout>
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_moire"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="📺 মোয়ারে"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_hd_restore"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="✨ HD শার্প"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_book_split"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="📖 স্প্লিট"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_eraser"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="5dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="🧹 ইরেজার"
+                    android:textAllCaps="false"
+                    android:textColor="#0F172A"
+                    android:textSize="11sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_doc_del_page"
+                    android:layout_width="38dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_btn_outline"
+                    android:text="🗑️"
+                    android:textAllCaps="false"
+                    android:textColor="#EF4444"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <!-- Document Detail Bottom Action Bar -->
         <LinearLayout

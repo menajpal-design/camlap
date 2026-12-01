@@ -628,32 +628,62 @@
                         <div style="display:flex; gap:8px; margin-top:10px;">
                             <button type="button" id="btn-smart-eraser-clean" class="cs-icon-btn" style="flex:1; justify-content:center; background:#f59e0b; color:#fff; border-color:#f59e0b; font-weight:700;">🧹 স্মার্ট ইরেজার (দাগ ও ছায়া পরিষ্কার)</button>
                         </div>
+                        <div class="cs-ai-clean-grid" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;">
+                            <button type="button" id="btn-erase-handwriting" class="cs-icon-btn" style="justify-content:center; font-size:0.76rem; padding:8px 6px;" title="প্রশ্নপত্র থেকে নীল/লাল/সবুজ হাতের লেখা মুছে সাদা করুন">📝 লেখা মোছা</button>
+                            <button type="button" id="btn-demoire-clean" class="cs-icon-btn" style="justify-content:center; font-size:0.76rem; padding:8px 6px;" title="মনিটর বা স্ক্রিনের ছবির মোয়ারে লাইন দূর করুন">📺 মোয়ারে</button>
+                            <button type="button" id="btn-hd-restore-clean" class="cs-icon-btn" style="justify-content:center; font-size:0.76rem; padding:8px 6px;" title="ঝাপসা ডকুমেন্ট HD শার্প করুন">✨ HD শার্প</button>
+                        </div>
                     </div>
                 </div>
 
                 <div class="cs-card-panel">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                        <h3 class="cs-panel-heading" style="margin-bottom:0;">✍️ সিগনেচার, অ্যানোটেশন ও ইরেজার প্যাড</h3>
-                        <button id="btn-clear-sig" class="cs-icon-btn" style="padding:4px 8px; font-size:0.75rem;">মুছে ফেলুন</button>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                        <h3 class="cs-panel-heading" style="margin-bottom:0;">✍️ সিগনেচার, মার্কআপ ও মোজাইক ব্লার</h3>
+                        <div class="cs-gender-toggle-group">
+                            <button type="button" id="btn-markup-tab-doc" class="cs-gender-btn active">🖼️ ডকুমেন্ট এডিট</button>
+                            <button type="button" id="btn-markup-tab-sig" class="cs-gender-btn">✍️ সিগনেচার প্যাড</button>
+                        </div>
                     </div>
 
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-                        <div style="display:flex; gap:8px; align-items:center;">
-                            <div class="color-dot pen-color-dot active" style="background:#000;" data-color="#000000" title="কালো কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#1e3a8a;" data-color="#1E3A8A" title="নীল কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#b91c1c;" data-color="#B91C1C" title="লাল কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#eab308;" data-color="#EAB308" title="হাইলাইটার"></div>
-                            <div class="color-dot pen-color-dot" style="background:#ffffff; border:2px dashed #64748b;" data-color="#FFFFFF" title="হোয়াইট ইরেজার ব্রাশ"></div>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <div class="color-dot pen-color-dot active" style="background:#000;" data-mode="pen" data-color="#000000" title="কালো কলম"></div>
+                            <div class="color-dot pen-color-dot" style="background:#1e3a8a;" data-mode="pen" data-color="#1E3A8A" title="নীল কলম"></div>
+                            <div class="color-dot pen-color-dot" style="background:#b91c1c;" data-mode="pen" data-color="#B91C1C" title="লাল কলম"></div>
+                            <div class="color-dot pen-color-dot" style="background:#eab308;" data-mode="highlighter" data-color="#EAB308" title="হাইলাইটার"></div>
+                            <div class="color-dot pen-color-dot" style="background:#ffffff; border:2px dashed #64748b;" data-mode="eraser" data-color="#FFFFFF" title="হোয়াইট ইরেজার ব্রাশ"></div>
+                            <button type="button" id="btn-mode-mosaic" class="cs-icon-btn cs-mosaic-mode-btn" data-mode="mosaic" title="মোজাইক ব্লার ব্রাশ (গোপন NID/ফোন/ব্যাংক নম্বর ঢাকুন)">🔲 মোজাইক ব্লার (গোপন ঢাকা)</button>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
                             <span style="font-size:0.75rem; color:var(--cs-text-dim);">ব্রাশ সাইজ:</span>
-                            <input type="range" id="sig-pen-size" min="1" max="24" value="3" style="width:70px; accent-color:var(--cs-teal);">
+                            <input type="range" id="sig-pen-size" min="1" max="24" value="6" style="width:70px; accent-color:var(--cs-teal);">
                         </div>
                     </div>
 
-                    <canvas id="signature-pad" width="450" height="200" class="cs-signature-canvas"></canvas>
+                    <!-- Direct Document Markup & Mosaic Redaction View -->
+                    <div id="doc-markup-wrap">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+                            <span style="font-size:0.74rem; color:var(--cs-text-dim);">💡 NID, ফোন বা ব্যাংক নম্বর ঢাকতে <strong>🔲 মোজাইক ব্লার</strong> বেছে ছবির ওপর ঘষুন।</span>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" id="btn-markup-reload" class="cs-icon-btn" style="padding:4px 8px; font-size:0.74rem;">🔄 লোড</button>
+                                <button type="button" id="btn-markup-undo" class="cs-icon-btn" style="padding:4px 8px; font-size:0.74rem;">↩️ আনডু</button>
+                                <button type="button" id="btn-markup-reset" class="cs-icon-btn" style="padding:4px 8px; font-size:0.74rem;">🧹 রিসেট</button>
+                            </div>
+                        </div>
+                        <div class="cs-doc-markup-stage">
+                            <canvas id="doc-markup-canvas" width="480" height="320" class="cs-doc-markup-canvas"></canvas>
+                        </div>
+                        <button type="button" id="btn-save-doc-markup" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); width:100%; justify-content:center; padding:10px; font-weight:700; margin-top:12px;">💾 মার্কআপ / মোজাইক ডকুমেন্টে সেভ করুন</button>
+                    </div>
 
-                    <button id="btn-stamp-signature" class="cs-icon-btn" style="background:#2563eb; color:#fff; border-color:#2563eb; width:100%; justify-content:center; padding:10px; font-weight:700; margin-top:14px;">🖋️ ডকুমেন্টে স্বাক্ষর / মার্কআপ স্ট্যাম্প করুন</button>
+                    <!-- Signature Drawing Pad View -->
+                    <div id="sig-pad-wrap" style="display:none;">
+                        <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+                            <button id="btn-clear-sig" class="cs-icon-btn" style="padding:4px 8px; font-size:0.75rem;">মুছে ফেলুন</button>
+                        </div>
+                        <canvas id="signature-pad" width="450" height="200" class="cs-signature-canvas"></canvas>
+                        <button id="btn-stamp-signature" class="cs-icon-btn" style="background:#2563eb; color:#fff; border-color:#2563eb; width:100%; justify-content:center; padding:10px; font-weight:700; margin-top:14px;">🖋️ ডকুমেন্টে স্বাক্ষর / মার্কআপ স্ট্যাম্প করুন</button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -694,6 +724,15 @@
                             <div style="margin-top:6px;">
                                 <button type="button" id="btn-save-qr-img" class="cs-icon-btn" style="margin:0 auto; font-size:0.78rem;">💾 QR কোড ডাউনলোড (.PNG)</button>
                             </div>
+                        </div>
+
+                        <!-- Module 7: QR Code Scan & Generate History -->
+                        <div class="cs-qr-history-box">
+                            <div class="cs-qr-history-header">
+                                <span class="cs-qr-history-title">🏁 QR হিস্ট্রি <span id="qr-history-count" class="cs-library-count">0</span></span>
+                                <button type="button" id="btn-clear-qr-history" class="cs-icon-btn cs-compact-btn danger" style="font-size:0.72rem; padding:3px 8px;">🗑️ ক্লিয়ার</button>
+                            </div>
+                            <div id="qr-history-list" class="cs-qr-history-list"></div>
                         </div>
                     </div>
                 </div>
@@ -794,6 +833,10 @@
                             <div class="cs-tool-icon q-cyan">🖼️</div>
                             <span class="cs-tool-name">লং ইমেজ</span>
                         </div>
+                        <div class="cs-tool-item" data-action="tool-html-pdf">
+                            <div class="cs-tool-icon q-teal">🌐</div>
+                            <span class="cs-tool-name">টেক্সট / HTML → PDF</span>
+                        </div>
                     </div>
                 </div>
 
@@ -840,10 +883,26 @@
                     </div>
                 </div>
 
-                <!-- Group 5: অন্যান্য -->
+                <!-- Group 5: এডিটিং ও AI / অন্যান্য -->
                 <div class="cs-tool-group-card">
-                    <div class="cs-tool-section-title">✨ অন্যান্য</div>
+                    <div class="cs-tool-section-title">✨ এডিটিং ও AI / অন্যান্য</div>
                     <div class="cs-tools-grid">
+                        <div class="cs-tool-item" data-action="tool-erase-handwriting">
+                            <div class="cs-tool-icon q-amber">📝</div>
+                            <span class="cs-tool-name">হাতের লেখা মোছা</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-demoire">
+                            <div class="cs-tool-icon q-cyan">📺</div>
+                            <span class="cs-tool-name">মোয়ারে রিমুভ</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-hd-restore">
+                            <div class="cs-tool-icon q-indigo">✨</div>
+                            <span class="cs-tool-name">HD রিস্টোর</span>
+                        </div>
+                        <div class="cs-tool-item" data-action="tool-receipt">
+                            <div class="cs-tool-icon q-rose">🧾</div>
+                            <span class="cs-tool-name">রসিদ ও খরচ</span>
+                        </div>
                         <div class="cs-tool-item" data-action="tool-ocr">
                             <div class="cs-tool-icon q-blue">🔤</div>
                             <span class="cs-tool-name">টেক্সট বের করুন (OCR)</span>
@@ -894,11 +953,34 @@
                             <input type="file" id="vault-backup-import-input" accept=".camlab,.json" style="display:none;">
                         </label>
                     </div>
+                    <div class="cs-me-cache-row">
+                        <div style="min-width:0;">
+                            <div style="font-size:0.84rem; font-weight:700; color:var(--cs-text-white);">🧹 ক্যাশ ও অস্থায়ী ফাইল</div>
+                            <div style="font-size:0.74rem; color:var(--cs-text-dim);">আনুমানিক ক্যাশ: <strong id="me-cache-size" style="color:var(--cs-teal);">0 KB</strong> (সেভ করা ডকুমেন্ট নিরাপদ থাকবে)</div>
+                        </div>
+                        <button type="button" id="btn-me-cache-clean" class="cs-icon-btn cs-compact-btn">🧹 ক্যাশ পরিষ্কার করুন (Cache Clean)</button>
+                    </div>
                 </div>
 
                 <!-- Settings Card (Spec §9) -->
                 <div class="cs-card-panel cs-settings-card">
                     <h4 class="cs-settings-heading">⚙️ সেটিংস</h4>
+
+                    <div class="cs-setting-row">
+                        <span>🏷️ অটো ডকুমেন্ট নাম প্রিফিক্স</span>
+                        <input type="text" id="setting-doc-prefix" class="cs-input-clean cs-setting-prefix-input" value="camlab_" placeholder="camlab_" maxlength="32">
+                    </div>
+
+                    <div class="cs-setting-row">
+                        <div>
+                            <div>🔐 মাস্টার পিন সেট</div>
+                            <div id="me-pin-status" style="font-size:0.72rem; color:var(--cs-text-dim);">পিন সেট করা নেই</div>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" id="btn-me-set-pin" class="cs-icon-btn cs-compact-btn">🔐 পিন সেট</button>
+                            <button type="button" id="btn-me-clear-pin" class="cs-icon-btn cs-compact-btn danger" style="display:none;">মুছুন</button>
+                        </div>
+                    </div>
 
                     <div class="cs-setting-row">
                         <span>ডিফল্ট ফিল্টার</span>
@@ -1211,6 +1293,9 @@
                 <input type="range" id="cs-filter-contrast" min="-60" max="60" value="0">
             </div>
             <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn">⟲ ঘোরান</button>
+            <button type="button" id="cs-btn-filter-erase-hw" class="cs-filter-mini-btn" title="প্রশ্নপত্রের হাতের লেখা মুছুন">📝 লেখা মোছা</button>
+            <button type="button" id="cs-btn-filter-demoire" class="cs-filter-mini-btn" title="স্ক্রিন মোয়ারে রিমুভ">📺 মোয়ারে</button>
+            <button type="button" id="cs-btn-filter-hd" class="cs-filter-mini-btn" title="HD শার্পেন রিস্টোর">✨ HD শার্প</button>
         </div>
 
         <!-- Filter Bottom Action Bar -->
@@ -1515,6 +1600,7 @@
                 <button type="button" id="btn-count-auto" class="cs-icon-btn">✨ অটো কাউন্ট</button>
                 <button type="button" id="btn-count-undo" class="cs-icon-btn">↩️ আনডু</button>
                 <button type="button" id="btn-count-clear" class="cs-icon-btn">🗑️ ক্লিয়ার</button>
+                <button type="button" id="btn-count-save-img" class="cs-icon-btn cs-btn-teal-solid">💾 কাউন্ট ইমেজ সেভ</button>
                 <span id="count-total-badge" class="cs-vip-badge" style="margin-left:auto;">মোট: 0 টি</span>
             </div>
             <p style="font-size:0.78rem; color:var(--cs-text-dim); margin-bottom:8px;">ছবির যেকোনো বস্তুতে ক্লিক/ট্যাপ করলে নম্বরসহ চিহ্নিত হবে অথবা "✨ অটো কাউন্ট" চাপুন।</p>
@@ -1535,6 +1621,7 @@
             <button class="cs-sheet-item" data-doc-action="rename"><span>✏️</span> রিনেম</button>
             <button class="cs-sheet-item" data-doc-action="move"><span>📁</span> ফোল্ডারে সরান</button>
             <button class="cs-sheet-item" data-doc-action="pdf"><span>📄</span> PDF এক্সপোর্ট</button>
+            <button class="cs-sheet-item" data-doc-action="lock" id="cs-doc-menu-lock-btn"><span>🔒</span> পিন লক / আনলক</button>
             <button class="cs-sheet-item danger" data-doc-action="delete"><span>🗑️</span> মুছুন (ট্র্যাশে পাঠান)</button>
         </div>
     </div>
@@ -1567,6 +1654,10 @@
                 <button class="cs-sheet-grid-btn" data-more-action="password"><span>🔐</span><span>পাসওয়ার্ড PDF</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="compress"><span>🗜️</span><span>কম্প্রেস</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="watermark"><span>🛡️</span><span>ওয়াটারমার্ক</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="lock" id="cs-more-lock-btn"><span>🔒</span><span>পিন লক</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="erase-handwriting"><span>📝</span><span>লেখা মোছা</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="demoire"><span>📺</span><span>মোয়ারে</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="hd-restore"><span>✨</span><span>HD শার্প</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="split"><span>✂️</span><span>PDF স্প্লিট</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="print"><span>🖨️</span><span>প্রিন্ট</span></button>
                 <button class="cs-sheet-grid-btn danger" data-more-action="delete"><span>🗑️</span><span>মুছুন</span></button>
@@ -1619,6 +1710,149 @@
             <button class="cs-pv-btn" data-pv-action="ocr"><span>🔤</span><span>OCR</span></button>
             <button class="cs-pv-btn" data-pv-action="annotate"><span>🖍️</span><span>অ্যানোটেট</span></button>
             <button class="cs-pv-btn danger" data-pv-action="delete"><span>🗑️</span><span>মুছুন</span></button>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- MODAL: RECEIPT / INVOICE EXPENSE TRACKER (MODULE 5) -->
+    <!-- ============================================================= -->
+    <div id="cs-receipt-modal" class="cs-modal-overlay" style="display:none;">
+        <div class="cs-modal-card" style="max-width:700px;">
+            <div class="modal-header">
+                <h3 style="margin:0; font-size:1.05rem;">🧾 রসিদ ও খরচ ট্র্যাকার (Receipt &amp; Invoice)</h3>
+                <button type="button" id="btn-close-receipt-modal" class="cs-icon-btn">✕</button>
+            </div>
+
+            <!-- Running Total Expense Summary Banner -->
+            <div class="cs-receipt-summary-bar">
+                <div>
+                    <div style="font-size:0.75rem; color:var(--cs-text-dim);">সর্বমোট খরচ (মোট রসিদ: <span id="receipt-count-display">0</span>)</div>
+                    <div id="receipt-total-display" class="cs-receipt-total-val">মোট খরচ: ৳ 0.00</div>
+                </div>
+                <button type="button" id="btn-receipt-export-csv" class="cs-icon-btn cs-btn-teal-solid">📊 Excel (.CSV) এক্সপোর্ট</button>
+            </div>
+
+            <!-- Scan / Paste & OCR Parse -->
+            <div class="cs-receipt-input-box">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+                    <label class="cs-icon-btn cs-btn-teal-solid" style="cursor:pointer;">
+                        📷 রসিদ ছবি স্ক্যান / আপলোড
+                        <input type="file" id="receipt-image-upload" accept="image/*" style="display:none;">
+                    </label>
+                    <button type="button" id="btn-receipt-from-active-doc" class="cs-icon-btn">📄 বর্তমান ডকুমেন্ট OCR</button>
+                    <button type="button" id="btn-receipt-parse-text" class="cs-icon-btn">✨ অটো পার্স করুন</button>
+                    <span id="receipt-ocr-status" style="font-size:0.74rem; color:var(--cs-teal);"></span>
+                </div>
+                <textarea id="receipt-raw-text" class="cs-ocr-textarea" style="height:86px;" placeholder="রসিদের লেখা পেস্ট করুন অথবা ছবি আপলোড করে OCR করুন (যেমন: Swapno Super Shop, Date: 2026-12-01, Total: ৳ 1,250.00)..."></textarea>
+
+                <div class="cs-receipt-form-grid">
+                    <div>
+                        <label class="cs-field-label">দোকান / বিবরণ (Merchant):</label>
+                        <input type="text" id="receipt-merchant" class="cs-input-clean" placeholder="যেমন: স্বপ্ন সুপার শপ">
+                    </div>
+                    <div>
+                        <label class="cs-field-label">তারিখ (Date):</label>
+                        <input type="date" id="receipt-date" class="cs-input-clean">
+                    </div>
+                    <div>
+                        <label class="cs-field-label">মোট টাকা (Total Amount):</label>
+                        <div style="display:flex; gap:6px;">
+                            <select id="receipt-currency" class="cs-select-clean" style="width:72px;">
+                                <option value="৳" selected>৳</option>
+                                <option value="$">$</option>
+                            </select>
+                            <input type="number" id="receipt-amount" step="0.01" min="0" class="cs-input-clean" placeholder="0.00" style="flex:1;">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="cs-field-label">ক্যাটাগরি:</label>
+                        <select id="receipt-category" class="cs-select-clean" style="width:100%;">
+                            <option value="বাজার/খাবার">🛒 বাজার / খাবার</option>
+                            <option value="যাতায়াত">🚕 যাতায়াত</option>
+                            <option value="অফিস/স্টেশনারি">📎 অফিস / স্টেশনারি</option>
+                            <option value="বিল/ইউটিলিটি">💡 বিল / ইউটিলিটি</option>
+                            <option value="চিকিৎসা">💊 চিকিৎসা</option>
+                            <option value="অন্যান্য">📦 অন্যান্য</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+                    <button type="button" id="btn-receipt-save" class="cs-icon-btn cs-btn-teal-solid" style="padding:8px 18px; font-weight:700;">💾 খরচের তালিকায় সেভ করুন</button>
+                </div>
+            </div>
+
+            <!-- Saved Receipts Ledger -->
+            <div style="font-size:0.82rem; font-weight:700; color:var(--cs-text-dim); margin-top:4px;">সংরক্ষিত রসিদ তালিকা</div>
+            <div id="receipt-list-container" class="cs-receipt-list"></div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- MODAL: TEXT / HTML TO A4 PDF CONVERTER (MODULE 8) -->
+    <!-- ============================================================= -->
+    <div id="cs-htmlpdf-modal" class="cs-modal-overlay" style="display:none;">
+        <div class="cs-modal-card" style="max-width:720px;">
+            <div class="modal-header">
+                <h3 style="margin:0; font-size:1.05rem;">🌐 টেক্সট / HTML → A4 PDF</h3>
+                <button type="button" id="btn-close-htmlpdf-modal" class="cs-icon-btn">✕</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr auto; gap:10px; align-items:end;">
+                <div>
+                    <label class="cs-field-label">ডকুমেন্ট শিরোনাম (Title):</label>
+                    <input type="text" id="htmlpdf-title" class="cs-input-clean" placeholder="যেমন: মিটিং নোট / আবেদনপত্র">
+                </div>
+                <div>
+                    <label class="cs-field-label">ফন্ট সাইজ:</label>
+                    <select id="htmlpdf-fontsize" class="cs-select-clean">
+                        <option value="22">ছোট</option>
+                        <option value="26" selected>স্ট্যান্ডার্ড</option>
+                        <option value="32">বড়</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" id="btn-htmlpdf-tpl-note" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 10px;">📝 নোট টেমপ্লেট</button>
+                <button type="button" id="btn-htmlpdf-tpl-html" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 10px;">📋 HTML টেবিল উদাহরণ</button>
+                <button type="button" id="btn-htmlpdf-clear" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 10px;">🗑️ ক্লিয়ার</button>
+            </div>
+
+            <div>
+                <label class="cs-field-label">নোট অথবা HTML কোড লিখুন / পেস্ট করুন (বাংলা ও ইংরেজি সমর্থিত):</label>
+                <textarea id="htmlpdf-input" class="cs-ocr-textarea" style="height:170px;" placeholder="যেকোনো বাংলা/ইংরেজি নোট বা HTML (<h1>, <p>, <ul>, <table>) এখানে লিখুন..."></textarea>
+            </div>
+
+            <div>
+                <div class="cs-field-label">👁️ লাইভ প্রিভিউ:</div>
+                <div id="htmlpdf-preview" class="cs-htmlpdf-preview">প্রিভিউ দেখতে উপরে টেক্সট বা HTML লিখুন...</div>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+                <button type="button" id="btn-htmlpdf-save-doc" class="cs-icon-btn">📚 লাইব্রেরিতে সেভ</button>
+                <button type="button" id="btn-htmlpdf-print" class="cs-icon-btn">🖨️ প্রিন্ট করুন</button>
+                <button type="button" id="btn-htmlpdf-export" class="cs-icon-btn cs-btn-teal-solid" style="padding:8px 18px; font-weight:700;">📄 A4 PDF ডাউনলোড</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============================================================= -->
+    <!-- MODAL: DOCUMENT PIN LOCK / UNLOCK / SET MASTER PIN (MODULE 4) -->
+    <!-- ============================================================= -->
+    <div id="cs-pin-modal" class="cs-modal-overlay" style="display:none;">
+        <div class="cs-modal-card" style="max-width:380px;">
+            <div class="modal-header">
+                <h3 id="pin-modal-title" style="margin:0; font-size:1rem;">🔐 পিন ভেরিফিকেশন</h3>
+                <button type="button" id="btn-close-pin-modal" class="cs-icon-btn">✕</button>
+            </div>
+            <p id="pin-modal-subtitle" style="font-size:0.84rem; color:var(--cs-text-dim); margin:0;">আপনার ৪–৬ সংখ্যার অফলাইন পিন দিন:</p>
+            <input type="password" id="pin-modal-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" class="cs-input-clean cs-pin-input" placeholder="••••">
+            <div id="pin-modal-error" style="display:none; font-size:0.78rem; color:#EF4444; font-weight:600;"></div>
+            <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+                <button type="button" id="btn-pin-cancel" class="cs-icon-btn">বাতিল</button>
+                <button type="button" id="btn-pin-confirm" class="cs-icon-btn cs-btn-teal-solid" style="padding:8px 18px; font-weight:700;">নিশ্চিত করুন</button>
+            </div>
         </div>
     </div>
 

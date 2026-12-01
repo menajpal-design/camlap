@@ -47,6 +47,7 @@ public final class DocumentStore {
         public List<String> pages = new ArrayList<>();
         public boolean trashed = false;
         public long trashedAt = 0L;
+        public boolean locked = false;
 
         public JSONObject toJson() throws Exception {
             JSONObject obj = new JSONObject();
@@ -57,6 +58,7 @@ public final class DocumentStore {
             obj.put("folder", folder == null ? "" : folder);
             obj.put("trashed", trashed);
             obj.put("trashedAt", trashedAt);
+            obj.put("locked", locked);
 
             JSONArray tArr = new JSONArray();
             if (tags != null) {
@@ -81,6 +83,7 @@ public final class DocumentStore {
             item.folder = obj.optString("folder", "");
             item.trashed = obj.optBoolean("trashed", false);
             item.trashedAt = obj.optLong("trashedAt", 0L);
+            item.locked = obj.optBoolean("locked", false);
 
             JSONArray tArr = obj.optJSONArray("tags");
             if (tArr != null) {
@@ -250,9 +253,42 @@ public final class DocumentStore {
         }
     }
 
+    public static String getDocNamePrefix(Context ctx) {
+        if (ctx == null) return "camlab_";
+        String pref = ctx.getSharedPreferences("camlab_prefs", Context.MODE_PRIVATE)
+                .getString("doc_name_prefix", "camlab_");
+        if (pref == null || pref.trim().isEmpty()) return "camlab_";
+        return pref.trim();
+    }
+
+    public static void setDocNamePrefix(Context ctx, String prefix) {
+        if (ctx == null) return;
+        String clean = (prefix == null || prefix.trim().isEmpty()) ? "camlab_" : prefix.trim();
+        ctx.getSharedPreferences("camlab_prefs", Context.MODE_PRIVATE)
+                .edit().putString("doc_name_prefix", clean).apply();
+    }
+
+    public static String getMasterPin(Context ctx) {
+        if (ctx == null) return "";
+        String pin = ctx.getSharedPreferences("camlab_prefs", Context.MODE_PRIVATE)
+                .getString("master_pin", "");
+        return pin == null ? "" : pin.trim();
+    }
+
+    public static void setMasterPin(Context ctx, String pin) {
+        if (ctx == null) return;
+        ctx.getSharedPreferences("camlab_prefs", Context.MODE_PRIVATE)
+                .edit().putString("master_pin", pin == null ? "" : pin.trim()).apply();
+    }
+
     public static String defaultTitle() {
         SimpleDateFormat sdf = new SimpleDateFormat("dd MMM HH:mm", Locale.getDefault());
-        return "camlab " + sdf.format(new Date());
+        return "camlab_" + sdf.format(new Date());
+    }
+
+    public static String defaultTitle(Context ctx) {
+        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM HH:mm", Locale.getDefault());
+        return getDocNamePrefix(ctx) + sdf.format(new Date());
     }
 
     public static DocItem createDoc(Context ctx, String title, String folder, List<String> tags, List<Bitmap> pages) {
@@ -260,7 +296,7 @@ public final class DocumentStore {
             ensureLoaded(ctx);
             DocItem item = new DocItem();
             item.id = "doc_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6);
-            item.title = (title == null || title.trim().isEmpty()) ? defaultTitle() : title.trim();
+            item.title = (title == null || title.trim().isEmpty()) ? defaultTitle(ctx) : title.trim();
             item.created = System.currentTimeMillis();
             item.updated = item.created;
             item.folder = folder == null ? "" : folder;
@@ -347,6 +383,44 @@ public final class DocumentStore {
                 d.updated = System.currentTimeMillis();
                 saveInternal(ctx);
             }
+        }
+    }
+
+    public static void setDocLocked(Context ctx, String id, boolean locked) {
+        synchronized (LOCK) {
+            ensureLoaded(ctx);
+            DocItem d = getById(ctx, id);
+            if (d != null) {
+                d.locked = locked;
+                d.updated = System.currentTimeMillis();
+                saveInternal(ctx);
+            }
+        }
+    }
+
+    public static long getCacheSizeBytes(Context ctx) {
+        if (ctx == null) return 0L;
+        long total = folderSize(ctx.getCacheDir());
+        File ext = ctx.getExternalCacheDir();
+        if (ext != null && ext.exists()) total += folderSize(ext);
+        return total;
+    }
+
+    public static long cleanAppCache(Context ctx) {
+        if (ctx == null) return 0L;
+        long before = getCacheSizeBytes(ctx);
+        cleanDirContents(ctx.getCacheDir());
+        File ext = ctx.getExternalCacheDir();
+        if (ext != null && ext.exists()) cleanDirContents(ext);
+        long after = getCacheSizeBytes(ctx);
+        return Math.max(0L, before - after);
+    }
+
+    private static void cleanDirContents(File dir) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File c : children) deleteRecursive(c);
         }
     }
 

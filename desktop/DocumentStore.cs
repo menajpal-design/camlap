@@ -28,6 +28,7 @@ public sealed class DocRecord
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
     public bool IsTrashed { get; set; }
     public DateTime? TrashedAt { get; set; }
+    public bool Locked { get; set; }
 }
 
 public sealed class FolderRecord
@@ -46,6 +47,8 @@ public sealed class AppSettings
     public string PdfPageSize { get; set; } = "A4"; // A4, Letter, Auto
     public int PdfQuality { get; set; } = 85;
     public bool DarkMode { get; set; } = false;
+    public string MasterPin { get; set; } = "";
+    public string DocNamePrefix { get; set; } = "camlab_";
 }
 
 public sealed class VaultIndex
@@ -131,6 +134,18 @@ public sealed class DocumentStore
         {
             Settings = new AppSettings();
         }
+
+        if (string.IsNullOrWhiteSpace(Settings.DocNamePrefix))
+            Settings.DocNamePrefix = "camlab_";
+        Settings.MasterPin ??= "";
+    }
+
+    public string BuildDefaultDocTitle(string? suffix = null)
+    {
+        string prefix = string.IsNullOrWhiteSpace(Settings.DocNamePrefix) ? "camlab_" : Settings.DocNamePrefix.Trim();
+        if (!string.IsNullOrWhiteSpace(suffix))
+            return $"{prefix}{suffix}_{DateTime.Now:yyyyMMdd_HHmm}";
+        return $"{prefix}{DateTime.Now:yyyyMMdd_HHmm}";
     }
 
     public void SaveIndex()
@@ -178,7 +193,7 @@ public sealed class DocumentStore
             Index.Documents.Insert(0, doc);
         }
 
-        doc.Title = string.IsNullOrWhiteSpace(title) ? $"camlab_{DateTime.Now:yyyyMMdd_HHmm}" : title.Trim();
+        doc.Title = string.IsNullOrWhiteSpace(title) ? BuildDefaultDocTitle() : title.Trim();
         doc.FolderId = folderId;
         doc.Tags = tags != null ? new List<string>(tags) : new List<string>();
         doc.UpdatedAt = DateTime.Now;
@@ -256,9 +271,40 @@ public sealed class DocumentStore
         float scale = Math.Min((float)(thumbW - 8) / filtered.Width, (float)(thumbH - 8) / filtered.Height);
         float dw = filtered.Width * scale;
         float dh = filtered.Height * scale;
-        g.DrawImage(filtered, (thumbW - dw) / 2f, (thumbH - dh) / 2f, dw, dh);
 
-        using var pen = new Pen(Color.FromArgb(203, 213, 225), 1f);
+        if (doc.Locked)
+        {
+            // Heavily pixelate & dim thumbnail so sensitive content is hidden until PIN unlock
+            using var tiny = new Bitmap(10, 14, PixelFormat.Format32bppArgb);
+            using (var gt = Graphics.FromImage(tiny))
+            {
+                gt.InterpolationMode = InterpolationMode.Bilinear;
+                gt.DrawImage(filtered, 0, 0, tiny.Width, tiny.Height);
+            }
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(tiny, (thumbW - dw) / 2f, (thumbH - dh) / 2f, dw, dh);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+            using var shade = new SolidBrush(Color.FromArgb(165, 15, 23, 42));
+            g.FillRectangle(shade, 0, 0, thumbW, thumbH);
+
+            using var iconFont = new Font("Segoe UI", 24f, FontStyle.Bold);
+            using var badgeFont = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            using var whiteBrush = new SolidBrush(Color.White);
+            g.DrawString("🔒", iconFont, whiteBrush, new RectangleF(0, thumbH * 0.20f, thumbW, 44f), sf);
+
+            using var pillBrush = new SolidBrush(Color.FromArgb(220, 0, 168, 132));
+            var pillRect = new RectangleF(16f, thumbH * 0.60f, thumbW - 32f, 24f);
+            g.FillRectangle(pillBrush, pillRect);
+            g.DrawString("লক করা", badgeFont, whiteBrush, pillRect, sf);
+        }
+        else
+        {
+            g.DrawImage(filtered, (thumbW - dw) / 2f, (thumbH - dh) / 2f, dw, dh);
+        }
+
+        using var pen = new Pen(doc.Locked ? Color.FromArgb(0, 168, 132) : Color.FromArgb(203, 213, 225), doc.Locked ? 2f : 1f);
         g.DrawRectangle(pen, 0, 0, thumbW - 1, thumbH - 1);
         return thumb;
     }
@@ -292,6 +338,15 @@ public sealed class DocumentStore
         var doc = Index.Documents.FirstOrDefault(d => d.Id == docId);
         if (doc == null) return;
         doc.FolderId = folderId;
+        doc.UpdatedAt = DateTime.Now;
+        SaveIndex();
+    }
+
+    public void SetDocumentLocked(string docId, bool locked)
+    {
+        var doc = Index.Documents.FirstOrDefault(d => d.Id == docId);
+        if (doc == null) return;
+        doc.Locked = locked;
         doc.UpdatedAt = DateTime.Now;
         SaveIndex();
     }

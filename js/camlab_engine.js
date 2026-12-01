@@ -130,6 +130,67 @@ class CamLabEngine {
         this.saveToStorage();
     }
 
+    /**
+     * Module 4: Master PIN & Document Privacy Lock helpers
+     */
+    getMasterPin() {
+        return (localStorage.getItem('camlab_master_pin') || '').trim();
+    }
+
+    hasMasterPin() {
+        return /^\d{4,6}$/.test(this.getMasterPin());
+    }
+
+    setMasterPin(pin) {
+        const clean = String(pin || '').trim();
+        if (!clean) {
+            localStorage.removeItem('camlab_master_pin');
+            return true;
+        }
+        if (!/^\d{4,6}$/.test(clean)) return false;
+        localStorage.setItem('camlab_master_pin', clean);
+        return true;
+    }
+
+    verifyMasterPin(inputPin) {
+        const saved = this.getMasterPin();
+        if (!saved) return true;
+        return String(inputPin || '').trim() === saved;
+    }
+
+    setDocumentLocked(docId, locked) {
+        const doc = this.documents.find(d => d.id === docId);
+        if (!doc) return false;
+        doc.locked = Boolean(locked);
+        this.saveToStorage();
+        return doc.locked;
+    }
+
+    /**
+     * Module 8: Auto Document Naming Prefix (default 'camlab_')
+     */
+    getDocNamePrefix() {
+        const saved = localStorage.getItem('camlab_doc_prefix');
+        if (saved === null) return 'camlab_';
+        const trimmed = saved.trim();
+        return trimmed.length > 0 ? saved : 'camlab_';
+    }
+
+    setDocNamePrefix(prefix) {
+        const clean = String(prefix ?? '').trim();
+        const finalPrefix = clean.length > 0 ? clean : 'camlab_';
+        localStorage.setItem('camlab_doc_prefix', finalPrefix);
+        return finalPrefix;
+    }
+
+    generateDefaultDocTitle(tag = '') {
+        const prefix = this.getDocNamePrefix();
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const dateStamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+        return tag ? `${prefix}${tag}_${dateStamp}` : `${prefix}${dateStamp}`;
+    }
+
     createSampleDocument() {
         const sampleCanvas = document.createElement('canvas');
         sampleCanvas.width = 600;
@@ -182,6 +243,7 @@ class CamLabEngine {
             category: 'All Docs',
             date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
             pageCount: 1,
+            locked: false,
             thumbnail: dataUrl,
             pages: [dataUrl]
         });
@@ -474,7 +536,9 @@ class CamLabEngine {
             }
         }
 
-        const defaultTitle = title || `camlab ${new Date().toISOString().slice(5, 10).replace('-', '')}_${Math.floor(Math.random()*1000)}`;
+        const defaultTitle = (title && title.trim() && title.trim() !== 'camlab Document')
+            ? title.trim()
+            : this.generateDefaultDocTitle();
 
         const newDoc = {
             id: 'doc_' + Date.now(),
@@ -482,6 +546,7 @@ class CamLabEngine {
             category: this.activeCameraMode === 'id_photo' ? 'ID Photo' : (this.activeCameraMode === 'id_card' ? 'ID Card' : (this.activeCameraMode === 'book' ? 'Book' : 'All Docs')),
             date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
             pageCount: 1,
+            locked: false,
             thumbnail: dataUrl,
             pages: [dataUrl]
         };

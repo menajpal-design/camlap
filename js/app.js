@@ -78,6 +78,9 @@ function initCamLabApp() {
     setupToolsHub();
     setupProfileScreen();
     setupAppDownloadCenter();
+    setupPinModal();
+    setupReceiptTracker();
+    setupHtmlToPdfModal();
     setupKeyboardShortcuts();
 
     renderSuitSelector();
@@ -159,6 +162,7 @@ function setupBatchUploadHandlers() {
                         category: 'Official',
                         date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
                         pageCount: 1,
+                        locked: false,
                         thumbnail: dataUrl,
                         pages: [dataUrl]
                     };
@@ -208,21 +212,22 @@ function handleBatchFileUpload(fileList, targetDocId = null) {
                         processedPages.forEach(pData => doc.pages.push(pData));
                         doc.pageCount = doc.pages.length;
                         csEngine.saveToStorage();
-                        openDocumentDetail(targetDocId);
+                        openDocumentDetail(targetDocId, true);
                     }
                 } else {
                     const newDoc = {
                         id: 'doc_' + Date.now(),
-                        title: `camlab Batch ${new Date().toLocaleDateString('bn-BD')}`,
+                        title: csEngine.generateDefaultDocTitle('Batch'),
                         category: 'All Docs',
                         date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
                         pageCount: processedPages.length,
+                        locked: false,
                         thumbnail: processedPages[0],
                         pages: processedPages
                     };
                     csEngine.documents.unshift(newDoc);
                     csEngine.saveToStorage();
-                    openDocumentDetail(newDoc.id);
+                    openDocumentDetail(newDoc.id, true);
                 }
             }, 450);
             return;
@@ -320,10 +325,15 @@ function navigateToScreen(screenId) {
         renderFilesScreen();
     } else if (screenId === 'screen-me') {
         updateMeStorageMeter();
+        updateMePinStatusUI();
     } else if (screenId === 'screen-passport') {
         updatePassportCanvasView();
     } else if (screenId === 'screen-idcard') {
         updateIDCardWorkflowView();
+    } else if (screenId === 'screen-watermark') {
+        loadActiveDocIntoMarkupCanvas();
+    } else if (screenId === 'screen-ocr') {
+        renderQrHistory();
     }
 }
 
@@ -792,11 +802,13 @@ function renderDocumentLibrary(filterQuery = '') {
         container.innerHTML = list.map(doc => {
             const isSelected = selectedDocIds.has(doc.id);
             const pCount = doc.pageCount || (doc.pages ? doc.pages.length : 1);
+            const isLocked = Boolean(doc.locked);
             return `
                 <div class="cs-doc-card ${isSelected ? 'selected' : ''}" data-docid="${doc.id}">
                     ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${doc.id}" ${isSelected ? 'checked' : ''}>` : ''}
-                    <div class="cs-doc-thumb">
+                    <div class="cs-doc-thumb ${isLocked ? 'cs-thumb-locked' : ''}">
                         <img src="${doc.thumbnail}" alt="${doc.title}" loading="lazy" />
+                        ${isLocked ? '<div class="cs-thumb-lock-overlay">🔒</div>' : ''}
                         <div class="cs-page-badge">${pCount} পেজ</div>
                     </div>
                     <div class="cs-doc-body">
@@ -807,7 +819,10 @@ function renderDocumentLibrary(filterQuery = '') {
                         <div class="cs-doc-meta">
                             <span>${doc.date || 'আজ'} • ${pCount} পেজ</span>
                         </div>
-                        <span class="cs-doc-tag-chip">${getDocTagLabel(doc)}</span>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                            <span class="cs-doc-tag-chip">${getDocTagLabel(doc)}</span>
+                            ${isLocked ? '<span class="cs-lock-badge">🔒 লক</span>' : ''}
+                        </div>
                     </div>
                 </div>
             `;
@@ -817,18 +832,21 @@ function renderDocumentLibrary(filterQuery = '') {
         container.innerHTML = list.map(doc => {
             const isSelected = selectedDocIds.has(doc.id);
             const pCount = doc.pageCount || (doc.pages ? doc.pages.length : 1);
+            const isLocked = Boolean(doc.locked);
             return `
                 <div class="cs-doc-row ${isSelected ? 'selected' : ''}" data-docid="${doc.id}">
                     <div class="cs-row-left">
                         ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${doc.id}" ${isSelected ? 'checked' : ''} style="position:static; margin-right:6px;">` : ''}
-                        <div class="cs-row-thumb">
+                        <div class="cs-row-thumb ${isLocked ? 'cs-thumb-locked' : ''}">
                             <img src="${doc.thumbnail}" alt="${doc.title}" loading="lazy" />
+                            ${isLocked ? '<div class="cs-thumb-lock-overlay">🔒</div>' : ''}
                         </div>
                         <div class="cs-row-details">
                             <div class="cs-row-title">${doc.title}</div>
                             <div class="cs-row-meta">
                                 <span>${doc.date || 'আজ'} • ${pCount} পেজ</span>
                                 <span class="cs-doc-tag-chip">${getDocTagLabel(doc)}</span>
+                                ${isLocked ? '<span class="cs-lock-badge">🔒 লক</span>' : ''}
                             </div>
                         </div>
                     </div>
@@ -1061,16 +1079,19 @@ function renderFilesScreen() {
 
         docsContainer.innerHTML = list.map(doc => {
             const pCount = doc.pageCount || (doc.pages ? doc.pages.length : 1);
+            const isLocked = Boolean(doc.locked);
             return `
                 <div class="cs-doc-row" data-docid="${doc.id}">
                     <div class="cs-row-left">
-                        <div class="cs-row-thumb">
+                        <div class="cs-row-thumb ${isLocked ? 'cs-thumb-locked' : ''}">
                             <img src="${doc.thumbnail}" alt="${doc.title}" loading="lazy" />
+                            ${isLocked ? '<div class="cs-thumb-lock-overlay">🔒</div>' : ''}
                         </div>
                         <div class="cs-row-details">
                             <div class="cs-row-title">${doc.title}</div>
                             <div class="cs-row-meta">
                                 <span>${doc.date || 'আজ'} • ${pCount} পেজ</span>
+                                ${isLocked ? '<span class="cs-lock-badge">🔒 লক</span>' : ''}
                             </div>
                         </div>
                     </div>
@@ -1137,6 +1158,12 @@ function openDocMenuSheet(docId) {
     activeMenuDocId = docId;
     const titleEl = document.getElementById('cs-doc-menu-title');
     if (titleEl) titleEl.textContent = doc.title;
+    const lockBtn = document.getElementById('cs-doc-menu-lock-btn');
+    if (lockBtn) {
+        lockBtn.innerHTML = doc.locked
+            ? '<span>🔓</span> আনলক করুন (পিন সরান)'
+            : '<span>🔒</span> পিন লক করুন';
+    }
     document.getElementById('cs-doc-menu-sheet')?.classList.add('active');
 }
 
@@ -1147,6 +1174,13 @@ function openShareSheet(docId) {
 
 function openMoreSheet(docId) {
     activeMenuDocId = docId || csEngine.currentDocId;
+    const doc = csEngine.documents.find(d => d.id === activeMenuDocId);
+    const lockBtn = document.getElementById('cs-more-lock-btn');
+    if (lockBtn && doc) {
+        lockBtn.innerHTML = doc.locked
+            ? '<span>🔓</span><span>আনলক</span>'
+            : '<span>🔒</span><span>পিন লক</span>';
+    }
     document.getElementById('cs-more-sheet')?.classList.add('active');
 }
 
@@ -1177,7 +1211,7 @@ function openMoveFolderModal(docIds) {
             renderDocumentLibrary();
             if (currentActiveScreen === 'screen-files') renderFilesScreen();
             if (currentActiveScreen === 'screen-doc-detail' && csEngine.currentDocId) {
-                openDocumentDetail(csEngine.currentDocId);
+                openDocumentDetail(csEngine.currentDocId, true);
             }
             if (isBatchSelectMode) exitBatchSelectMode();
             showComfortToast('ডকুমেন্ট সরানো হয়েছে!', '📁');
@@ -1218,6 +1252,8 @@ function setupActionSheets() {
                 openMoveFolderModal([docId]);
             } else if (action === 'pdf') {
                 openPDFExportDialog(docId);
+            } else if (action === 'lock') {
+                handleToggleDocLock(docId);
             } else if (action === 'delete') {
                 if (confirm('ডকুমেন্টটি ট্র্যাশে পাঠাতে চান?')) {
                     csEngine.deleteDocument(docId);
@@ -1278,7 +1314,7 @@ function setupActionSheets() {
                     const newName = prompt('ডকুমেন্টের নতুন নাম:', doc.title);
                     if (newName && newName.trim()) {
                         csEngine.renameDocument(doc.id, newName.trim());
-                        openDocumentDetail(doc.id);
+                        openDocumentDetail(doc.id, true);
                     }
                     break;
                 }
@@ -1297,10 +1333,22 @@ function setupActionSheets() {
                 case 'compress':
                     csEngine.compressDocument(doc.id, 'high');
                     showComfortToast('ফাইল সাইজ কম্প্রেস করা হয়েছে!', '🗜️');
-                    openDocumentDetail(doc.id);
+                    openDocumentDetail(doc.id, true);
                     break;
                 case 'watermark':
                     navigateToScreen('screen-watermark');
+                    break;
+                case 'lock':
+                    handleToggleDocLock(doc.id);
+                    break;
+                case 'erase-handwriting':
+                    applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+                    break;
+                case 'demoire':
+                    applyImageEnhancementToActiveDoc('removeMoire', 'স্ক্রিন মোয়ারে লাইন রিমুভ সম্পন্ন!', '📺');
+                    break;
+                case 'hd-restore':
+                    applyImageEnhancementToActiveDoc('hdRestoreSharpen', 'ডকুমেন্ট HD শার্পেন রিস্টোর সম্পন্ন!', '✨');
                     break;
                 case 'split': {
                     const pageStr = prompt(`কোন পেজ নম্বরটি আলাদা PDF করতে চান? (1 - ${doc.pages.length})`, '1');
@@ -1414,7 +1462,7 @@ function setupPageViewer() {
                 csEngine.currentDocId = doc.id;
                 csEngine.rotatePageInCurrentDocument(pageViewerIndex, () => {
                     renderPageViewer();
-                    openDocumentDetail(doc.id);
+                    openDocumentDetail(doc.id, true);
                 });
             } else if (action === 'filter') {
                 editingPageIndex = pageViewerIndex;
@@ -1450,7 +1498,7 @@ function setupPageViewer() {
                         navigateToScreen('screen-home');
                     } else {
                         renderPageViewer();
-                        openDocumentDetail(doc.id);
+                        openDocumentDetail(doc.id, true);
                     }
                 }
             }
@@ -1531,18 +1579,37 @@ function setupDocumentDetailScreen() {
     });
 }
 
-function openDocumentDetail(docId) {
-    csEngine.currentDocId = docId;
+function openDocumentDetail(docId, bypassPinCheck = false) {
     const doc = csEngine.documents.find(d => d.id === docId);
     if (!doc) return;
 
+    // Module 4: Prompt for PIN before opening locked documents
+    if (doc.locked && !bypassPinCheck) {
+        requestPinModal({
+            title: '🔐 লক করা ডকুমেন্ট খুলুন',
+            subtitle: `"${doc.title}" খোলার জন্য আপনার ৪–৬ সংখ্যার পিন দিন:`,
+            confirmLabel: 'আনলক ও খুলুন'
+        }).then((enteredPin) => {
+            if (enteredPin === null) return;
+            if (csEngine.verifyMasterPin(enteredPin)) {
+                openDocumentDetail(docId, true);
+            } else {
+                showComfortToast('ভুল পিন! সঠিক পিন দিয়ে আবার চেষ্টা করুন।', '❌');
+            }
+        });
+        return;
+    }
+
+    csEngine.currentDocId = docId;
     navigateToScreen('screen-doc-detail');
 
     const titleInput = document.getElementById('docdetail-title');
     if (titleInput) titleInput.value = doc.title;
 
     const folderChip = document.getElementById('docdetail-folder-chip');
-    if (folderChip) folderChip.textContent = getDocTagLabel(doc);
+    if (folderChip) {
+        folderChip.textContent = doc.locked ? `${getDocTagLabel(doc)} • 🔒 লক` : getDocTagLabel(doc);
+    }
 
     const counter = document.getElementById('docdetail-page-counter');
     if (counter) counter.textContent = `মোট পেজ: ${doc.pages.length}`;
@@ -1580,7 +1647,7 @@ function openDocumentDetail(docId) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             csEngine.movePageInCurrentDocument(parseInt(btn.dataset.idx), -1);
-            openDocumentDetail(docId);
+            openDocumentDetail(docId, true);
         });
     });
 
@@ -1588,7 +1655,7 @@ function openDocumentDetail(docId) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             csEngine.movePageInCurrentDocument(parseInt(btn.dataset.idx), 1);
-            openDocumentDetail(docId);
+            openDocumentDetail(docId, true);
         });
     });
 }
@@ -2384,15 +2451,15 @@ function finalizeContinuousCameraSession() {
         csEngine.currentDocId = savedDoc.id;
         csEngine.saveToStorage();
     } else {
-        const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ');
         const defaultTitle = modeAtFinish === 'book'
-            ? `Book Scan ${nowStr}`
-            : `camlab ${nowStr}`;
+            ? csEngine.generateDefaultDocTitle('Book')
+            : csEngine.generateDefaultDocTitle();
         savedDoc = {
             id: 'doc_' + Date.now(),
             title: defaultTitle,
             date: new Date().toLocaleString('bn-BD'),
             category: modeAtFinish === 'book' ? 'Book' : 'Document',
+            locked: false,
             pages: pagesToSave,
             pageCount: pagesToSave.length,
             thumbnail: pagesToSave[0]
@@ -2407,7 +2474,7 @@ function finalizeContinuousCameraSession() {
     if (modeAtFinish === 'to_word' || modeAtFinish === 'qr') {
         navigateToScreen('screen-ocr');
     } else {
-        openDocumentDetail(savedDoc.id);
+        openDocumentDetail(savedDoc.id, true);
     }
 }
 
@@ -2600,9 +2667,10 @@ function handleCapturedImage(dataUrl) {
             if (rightCanvas) pages.push(rightCanvas.toDataURL('image/jpeg', 0.92));
             const newDoc = {
                 id: 'doc_' + Date.now(),
-                title: 'বই স্ক্যান ' + new Date().toISOString().slice(0, 10),
+                title: csEngine.generateDefaultDocTitle('Book'),
                 date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
                 category: 'Book',
+                locked: false,
                 pages: pages,
                 pageCount: pages.length,
                 thumbnail: pages[0]
@@ -2610,14 +2678,16 @@ function handleCapturedImage(dataUrl) {
             csEngine.documents.unshift(newDoc);
             csEngine.currentDocId = newDoc.id;
             csEngine.saveToStorage();
-            openDocumentDetail(newDoc.id);
+            openDocumentDetail(newDoc.id, true);
         });
     } else if (mode === 'ocr' || mode === 'to_word' || mode === 'to_excel') {
+        const modeTag = mode === 'to_word' ? 'Word' : (mode === 'to_excel' ? 'Excel' : 'OCR');
         const tempDoc = {
             id: 'doc_' + Date.now(),
-            title: (mode === 'to_word' ? 'Word ' : (mode === 'to_excel' ? 'Excel ' : 'OCR ')) + new Date().toISOString().slice(0, 10),
+            title: csEngine.generateDefaultDocTitle(modeTag),
             date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
             category: 'Official',
+            locked: false,
             pages: [dataUrl],
             pageCount: 1,
             thumbnail: dataUrl
@@ -2642,6 +2712,7 @@ function handleCapturedImage(dataUrl) {
                         if (out) out.value = val;
                         const inp = document.getElementById('qr-custom-input');
                         if (inp) inp.value = codes[0].rawValue;
+                        addQrHistoryItem(codes[0].rawValue, 'scanned');
                         showComfortToast('QR কোড ডিকোড সম্পন্ন!', '🏁');
                         return;
                     }
@@ -2837,6 +2908,30 @@ function setupFilterScreen() {
         renderFilterLiveThumbnails();
     });
 
+    // Modules 1 & 2 on Enhance / Filter Screen
+    const applyEnhanceCanvasOp = (methodName, msg, icon) => {
+        if (!csEngine.processedCanvas) return;
+        ImageProcessor[methodName](csEngine.processedCanvas);
+        if (csEngine.baseCroppedCanvas) {
+            csEngine.baseCroppedCanvas.width = csEngine.processedCanvas.width;
+            csEngine.baseCroppedCanvas.height = csEngine.processedCanvas.height;
+            csEngine.baseCroppedCanvas.getContext('2d').drawImage(csEngine.processedCanvas, 0, 0);
+        }
+        renderFilterCanvasPreview();
+        renderFilterLiveThumbnails();
+        showComfortToast(msg, icon);
+    };
+
+    document.getElementById('cs-btn-filter-erase-hw')?.addEventListener('click', () => {
+        applyEnhanceCanvasOp('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+    });
+    document.getElementById('cs-btn-filter-demoire')?.addEventListener('click', () => {
+        applyEnhanceCanvasOp('removeMoire', 'স্ক্রিন মোয়ারে লাইন রিমুভ সম্পন্ন!', '📺');
+    });
+    document.getElementById('cs-btn-filter-hd')?.addEventListener('click', () => {
+        applyEnhanceCanvasOp('hdRestoreSharpen', 'HD শার্পেন ও রিস্টোর সম্পন্ন!', '✨');
+    });
+
     const handleSaveAndOpen = () => {
         const titleInput = document.getElementById('cs-doc-title-input');
         const title = titleInput ? titleInput.value : null;
@@ -2850,7 +2945,7 @@ function setupFilterScreen() {
                 csEngine.saveToStorage();
                 editingPageIndex = null;
                 closeFilterScreen();
-                openDocumentDetail(doc.id);
+                openDocumentDetail(doc.id, true);
                 return;
             }
         }
@@ -2858,7 +2953,7 @@ function setupFilterScreen() {
         editingPageIndex = null;
         const savedDoc = csEngine.saveActivePageToLibrary(title);
         closeFilterScreen();
-        openDocumentDetail(savedDoc.id);
+        openDocumentDetail(savedDoc.id, true);
     };
 
     document.getElementById('cs-btn-filter-done')?.addEventListener('click', handleSaveAndOpen);
@@ -2877,6 +2972,17 @@ function setupFilterScreen() {
 function openFilterScreen(canvas) {
     const screen = document.getElementById('cs-filter-screen');
     if (!screen) return;
+
+    // Pre-fill default document title respecting Auto Doc Naming Prefix
+    const titleInput = document.getElementById('cs-doc-title-input');
+    if (titleInput) {
+        if (editingPageIndex !== null && csEngine.currentDocId) {
+            const existing = csEngine.documents.find(d => d.id === csEngine.currentDocId);
+            titleInput.value = existing ? existing.title : csEngine.generateDefaultDocTitle();
+        } else {
+            titleInput.value = csEngine.generateDefaultDocTitle();
+        }
+    }
 
     // Reset sliders
     const bSl = document.getElementById('cs-filter-brightness');
@@ -3536,20 +3642,98 @@ function setupWatermarkAndSignature() {
         watermarkStudio.initSignaturePad(sigPad);
     }
 
+    const docMarkupCanvas = document.getElementById('doc-markup-canvas');
+    if (docMarkupCanvas) {
+        watermarkStudio.initDocumentMarkupCanvas(docMarkupCanvas);
+    }
+
+    const penSizeEl = document.getElementById('sig-pen-size');
+    if (penSizeEl) {
+        watermarkStudio.penSize = parseInt(penSizeEl.value) || 6;
+    }
+
+    // Toggle between Direct Document Markup (Mosaic/Doodle) and Signature Pad
+    const tabDocBtn = document.getElementById('btn-markup-tab-doc');
+    const tabSigBtn = document.getElementById('btn-markup-tab-sig');
+    const docWrap = document.getElementById('doc-markup-wrap');
+    const sigWrap = document.getElementById('sig-pad-wrap');
+    const switchMarkupTab = (tab) => {
+        const isDoc = tab === 'doc';
+        if (tabDocBtn) tabDocBtn.classList.toggle('active', isDoc);
+        if (tabSigBtn) tabSigBtn.classList.toggle('active', !isDoc);
+        if (docWrap) docWrap.style.display = isDoc ? 'block' : 'none';
+        if (sigWrap) sigWrap.style.display = isDoc ? 'none' : 'block';
+        if (isDoc) loadActiveDocIntoMarkupCanvas();
+    };
+    tabDocBtn?.addEventListener('click', () => switchMarkupTab('doc'));
+    tabSigBtn?.addEventListener('click', () => switchMarkupTab('sig'));
+
     document.getElementById('btn-clear-sig')?.addEventListener('click', () => {
         watermarkStudio.clearSignature();
     });
 
+    const mosaicBtn = document.getElementById('btn-mode-mosaic');
     document.querySelectorAll('.pen-color-dot').forEach(dot => {
         dot.addEventListener('click', () => {
             document.querySelectorAll('.pen-color-dot').forEach(d => d.classList.remove('active'));
+            mosaicBtn?.classList.remove('active');
             dot.classList.add('active');
-            watermarkStudio.penColor = dot.dataset.color;
+            watermarkStudio.setDrawMode(dot.dataset.mode || 'pen', dot.dataset.color);
         });
     });
 
+    // Module 3: Mosaic / Blur Redaction Brush (14x14 pixel blocks)
+    mosaicBtn?.addEventListener('click', () => {
+        document.querySelectorAll('.pen-color-dot').forEach(d => d.classList.remove('active'));
+        mosaicBtn.classList.add('active');
+        watermarkStudio.setDrawMode('mosaic');
+        switchMarkupTab('doc');
+        showComfortToast('🔲 মোজাইক ব্লার ব্রাশ সক্রিয় — গোপন নম্বরের ওপর ঘষুন', '🔲', 2400);
+    });
+
     document.getElementById('sig-pen-size')?.addEventListener('input', (e) => {
-        watermarkStudio.penSize = parseInt(e.target.value);
+        watermarkStudio.penSize = parseInt(e.target.value) || 6;
+    });
+
+    document.getElementById('btn-markup-reload')?.addEventListener('click', () => {
+        loadActiveDocIntoMarkupCanvas(true);
+        showComfortToast('ডকুমেন্ট ক্যানভাসে লোড হয়েছে!', '🖼️');
+    });
+
+    document.getElementById('btn-markup-undo')?.addEventListener('click', () => {
+        if (!watermarkStudio.undoDocumentMarkup()) {
+            showComfortToast('আনডু করার মতো আর কোনো ধাপ নেই', '↩️', 1800);
+        }
+    });
+
+    document.getElementById('btn-markup-reset')?.addEventListener('click', () => {
+        watermarkStudio.resetDocumentMarkup();
+        showComfortToast('ক্যানভাস রিসেট করা হয়েছে', '🧹', 1800);
+    });
+
+    document.getElementById('btn-save-doc-markup')?.addEventListener('click', () => {
+        const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
+        if (!doc || !watermarkStudio.markupCanvas || !watermarkStudio.markupBaseDataUrl) {
+            alert('দয়া করে প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!');
+            return;
+        }
+        doc.pages[0] = watermarkStudio.markupCanvas.toDataURL('image/jpeg', 0.92);
+        doc.thumbnail = doc.pages[0];
+        watermarkStudio.markupBaseDataUrl = doc.pages[0];
+        csEngine.saveToStorage();
+        showComfortToast('মার্কআপ ও মোজাইক ব্লার ডকুমেন্টে সেভ হয়েছে!', '💾');
+        openDocumentDetail(doc.id, true);
+    });
+
+    // Modules 1 & 2 buttons inside Watermark/Edit Studio
+    document.getElementById('btn-erase-handwriting')?.addEventListener('click', () => {
+        applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+    });
+    document.getElementById('btn-demoire-clean')?.addEventListener('click', () => {
+        applyImageEnhancementToActiveDoc('removeMoire', 'স্ক্রিন মোয়ারে লাইন সফলভাবে রিমুভ হয়েছে!', '📺');
+    });
+    document.getElementById('btn-hd-restore-clean')?.addEventListener('click', () => {
+        applyImageEnhancementToActiveDoc('hdRestoreSharpen', 'ডকুমেন্ট HD শার্পেন ও রিস্টোর সম্পন্ন!', '✨');
     });
 
     document.getElementById('btn-apply-watermark')?.addEventListener('click', () => {
@@ -3577,7 +3761,7 @@ function setupWatermarkAndSignature() {
             doc.thumbnail = doc.pages[0];
             csEngine.saveToStorage();
             showComfortToast('ওয়াটারমার্ক সফলভাবে ডকুমেন্টে যুক্ত হয়েছে!', '🛡️');
-            openDocumentDetail(doc.id);
+            openDocumentDetail(doc.id, true);
         };
         img.src = doc.pages[0];
     });
@@ -3631,7 +3815,7 @@ function setupWatermarkAndSignature() {
                 doc.thumbnail = doc.pages[0];
                 csEngine.saveToStorage();
                 showComfortToast(`${stampLabel} অফিসিয়াল সীল বসানো হয়েছে!`, '🏛️');
-                openDocumentDetail(doc.id);
+                openDocumentDetail(doc.id, true);
             };
             img.src = doc.pages[0];
         });
@@ -3677,7 +3861,7 @@ function setupWatermarkAndSignature() {
             doc.thumbnail = doc.pages[0];
             csEngine.saveToStorage();
             showComfortToast('টেক্সট বক্স ডকুমেন্টে যুক্ত করা হয়েছে!', '🔤');
-            openDocumentDetail(doc.id);
+            openDocumentDetail(doc.id, true);
         };
         img.src = doc.pages[0];
     });
@@ -3720,7 +3904,7 @@ function setupWatermarkAndSignature() {
             doc.thumbnail = doc.pages[0];
             csEngine.saveToStorage();
             showComfortToast('স্মার্ট ইরেজার দিয়ে ডকুমেন্টের দাগ ও ছায়া পরিষ্কার করা হয়েছে!', '🧹');
-            openDocumentDetail(doc.id);
+            openDocumentDetail(doc.id, true);
         };
         img.src = doc.pages[0];
     });
@@ -3750,7 +3934,7 @@ function setupWatermarkAndSignature() {
             doc.thumbnail = doc.pages[0];
             csEngine.saveToStorage();
             showComfortToast('স্বাক্ষর / মার্কআপ ডকুমেন্টে স্ট্যাম্প করা হয়েছে!', '🖋️');
-            openDocumentDetail(doc.id);
+            openDocumentDetail(doc.id, true);
         };
         img.src = doc.pages[0];
     });
@@ -3918,6 +4102,7 @@ function setupOCR() {
         if (wrap) wrap.style.display = 'block';
         if (qrCanvas) {
             drawCustomQRCodeOnCanvas(qrCanvas, inputVal);
+            addQrHistoryItem(inputVal, 'generated');
             showComfortToast('QR কোড সফলভাবে তৈরি হয়েছে!', '🏁');
         }
     });
@@ -3926,6 +4111,16 @@ function setupOCR() {
         const qrCanvas = document.getElementById('qr-custom-canvas');
         if (qrCanvas) {
             PDFExporter.downloadCanvasImage(qrCanvas, `camlab_QR_${Date.now()}.png`, 'image/png');
+        }
+    });
+
+    document.getElementById('btn-clear-qr-history')?.addEventListener('click', () => {
+        const hist = getQrHistory();
+        if (!hist.length) return;
+        if (confirm('সমস্ত QR হিস্ট্রি মুছে ফেলতে চান?')) {
+            localStorage.removeItem('camlab_qr_history');
+            renderQrHistory();
+            showComfortToast('QR হিস্ট্রি পরিষ্কার করা হয়েছে!', '🗑️');
         }
     });
 
@@ -3944,6 +4139,7 @@ function setupOCR() {
                         if (ocrOutput) ocrOutput.value = val;
                         const inp = document.getElementById('qr-custom-input');
                         if (inp) inp.value = codes[0].rawValue;
+                        addQrHistoryItem(codes[0].rawValue, 'scanned');
                         showComfortToast('QR কোড স্ক্যান সম্পন্ন!', '🏁');
                         return;
                     }
@@ -3958,6 +4154,8 @@ function setupOCR() {
         img.src = URL.createObjectURL(file);
         e.target.value = '';
     });
+
+    renderQrHistory();
 }
 
 function drawCustomQRCodeOnCanvas(canvas, text) {
@@ -4004,6 +4202,21 @@ function setupToolsHub() {
                     break;
                 case 'tool-ocr':
                     navigateToScreen('screen-ocr');
+                    break;
+                case 'tool-erase-handwriting':
+                    applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
+                    break;
+                case 'tool-demoire':
+                    applyImageEnhancementToActiveDoc('removeMoire', 'স্ক্রিন মোয়ারে লাইন সফলভাবে রিমুভ হয়েছে!', '📺');
+                    break;
+                case 'tool-hd-restore':
+                    applyImageEnhancementToActiveDoc('hdRestoreSharpen', 'ডকুমেন্ট HD শার্পেন ও রিস্টোর সম্পন্ন!', '✨');
+                    break;
+                case 'tool-receipt':
+                    openReceiptTrackerModal();
+                    break;
+                case 'tool-html-pdf':
+                    openHtmlToPdfModal();
                     break;
                 case 'tool-to-word':
                     if (!activeDoc) { alert('প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!'); return; }
@@ -4137,6 +4350,7 @@ function exportVaultBackupFile() {
 function updateMeStorageMeter() {
     const docCountBadge = document.getElementById('me-doc-count');
     const barFill = document.getElementById('me-storage-bar-fill');
+    const cacheSizeEl = document.getElementById('me-cache-size');
     let totalBytes = 0;
     try {
         totalBytes += (localStorage.getItem('cs_documents') || '').length * 2;
@@ -4150,6 +4364,9 @@ function updateMeStorageMeter() {
     if (barFill) {
         barFill.style.width = `${pct}%`;
     }
+    if (cacheSizeEl) {
+        cacheSizeEl.textContent = formatBytesBn(estimateAppCacheBytes());
+    }
 }
 
 /**
@@ -4159,6 +4376,7 @@ function updateMeStorageMeter() {
  */
 function setupProfileScreen() {
     updateMeStorageMeter();
+    updateMePinStatusUI();
 
     // Local editable name
     const nameInput = document.getElementById('me-local-name');
@@ -4170,6 +4388,46 @@ function setupProfileScreen() {
             showComfortToast('প্রোফাইল নাম সেভ করা হয়েছে!', '👤');
         });
     }
+
+    // Module 8: Auto Doc Naming Prefix
+    const prefixInput = document.getElementById('setting-doc-prefix');
+    if (prefixInput) {
+        prefixInput.value = csEngine.getDocNamePrefix();
+        prefixInput.addEventListener('change', (e) => {
+            const saved = csEngine.setDocNamePrefix(e.target.value);
+            prefixInput.value = saved;
+            showComfortToast(`ডকুমেন্ট প্রিফিক্স সেভ হয়েছে: ${saved}`, '🏷️');
+        });
+    }
+
+    // Module 8: Cache Deep Clean
+    document.getElementById('btn-me-cache-clean')?.addEventListener('click', () => {
+        cleanAppCache();
+    });
+
+    // Module 4: Master PIN Set / Change / Clear
+    document.getElementById('btn-me-set-pin')?.addEventListener('click', () => {
+        promptAndSetMasterPin();
+    });
+    document.getElementById('btn-me-clear-pin')?.addEventListener('click', async () => {
+        if (!csEngine.hasMasterPin()) return;
+        const entered = await requestPinModal({
+            title: '🔓 মাস্টার পিন মুছুন',
+            subtitle: 'মাস্টার পিন সরাতে বর্তমান ৪–৬ সংখ্যার পিন দিন (লক করা ডকুমেন্ট আনলক হবে):',
+            confirmLabel: 'পিন মুছুন'
+        });
+        if (entered === null) return;
+        if (!csEngine.verifyMasterPin(entered)) {
+            showComfortToast('ভুল পিন! মাস্টার পিন মোছা যায়নি।', '❌');
+            return;
+        }
+        csEngine.setMasterPin('');
+        csEngine.documents.forEach(d => { d.locked = false; });
+        csEngine.saveToStorage();
+        updateMePinStatusUI();
+        renderDocumentLibrary();
+        showComfortToast('মাস্টার পিন সরানো হয়েছে ও সব ডকুমেন্ট আনলক হয়েছে।', '🔓');
+    });
 
     document.getElementById('btn-vault-backup-export')?.addEventListener('click', exportVaultBackupFile);
 
@@ -4281,6 +4539,11 @@ function setupKeyboardShortcuts() {
             closePageViewer();
             closeAllSheets();
             document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+            ['cs-count-modal', 'cs-receipt-modal', 'cs-htmlpdf-modal'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+            if (_pinModalResolver) closePinModalWith(null);
         }
 
         // Ctrl + O or Cmd + O to Import / Upload
@@ -4568,7 +4831,15 @@ function openObjectCounterModal(activeDoc) {
             const rect = canvas.getBoundingClientRect();
             const sx = canvas.width / rect.width;
             const sy = canvas.height / rect.height;
-            _countPts.push({ x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy });
+            const clickX = (e.clientX - rect.left) * sx;
+            const clickY = (e.clientY - rect.top) * sy;
+            // Tap an existing numbered pin to remove it; otherwise add a new numbered pin
+            const hitIdx = _countPts.findIndex(p => Math.hypot(p.x - clickX, p.y - clickY) <= 15);
+            if (hitIdx >= 0) {
+                _countPts.splice(hitIdx, 1);
+            } else {
+                _countPts.push({ x: clickX, y: clickY });
+            }
             renderCountCanvas();
         });
         document.getElementById('count-upload-input')?.addEventListener('change', (e) => {
@@ -4582,6 +4853,37 @@ function openObjectCounterModal(activeDoc) {
         document.getElementById('btn-count-undo')?.addEventListener('click', () => { _countPts.pop(); renderCountCanvas(); });
         document.getElementById('btn-count-clear')?.addEventListener('click', () => { _countPts = []; renderCountCanvas(); });
         document.getElementById('btn-close-count-modal')?.addEventListener('click', () => { modal.style.display = 'none'; });
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+
+        // Module 6: Save Numbered Count Image (.PNG)
+        document.getElementById('btn-count-save-img')?.addEventListener('click', () => {
+            if (!_countImg && _countPts.length === 0) {
+                alert('সেভ করার আগে একটি ছবি লোড করুন!');
+                return;
+            }
+            const out = document.createElement('canvas');
+            out.width = canvas.width;
+            out.height = canvas.height;
+            const octx = out.getContext('2d');
+            octx.drawImage(canvas, 0, 0);
+            // Draw crisp count summary pill at top-left
+            const label = `মোট: ${_countPts.length} টি • camlab`;
+            octx.font = 'bold 14px sans-serif';
+            const tw = octx.measureText(label).width;
+            octx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+            octx.fillRect(10, 10, tw + 22, 30);
+            octx.strokeStyle = '#00A884';
+            octx.lineWidth = 2;
+            octx.strokeRect(10, 10, tw + 22, 30);
+            octx.fillStyle = '#FFFFFF';
+            octx.textAlign = 'left';
+            octx.textBaseline = 'middle';
+            octx.fillText(label, 21, 25);
+
+            PDFExporter.downloadCanvasImage(out, `${csEngine.getDocNamePrefix()}Count_${_countPts.length}.png`, 'image/png');
+            showComfortToast(`কাউন্ট ইমেজ (${_countPts.length} টি) সেভ হয়েছে!`, '💾');
+        });
+
         document.getElementById('btn-count-auto')?.addEventListener('click', () => {
             if (!_countImg) { alert('আগে একটি ছবি লোড করুন!'); return; }
             // Connected-component foreground blob counter
@@ -4628,4 +4930,855 @@ function openObjectCounterModal(activeDoc) {
             showComfortToast(`অটো কাউন্ট: ${_countPts.length} টি অবজেক্ট শনাক্ত!`, '🔢');
         });
     }
+}
+
+/**
+ * -------------------------------------------------------------------------
+ * 22. MODULES 1 & 2: ERASE HANDWRITING, DE-MOIRÉ & HD RESTORE SHARED HELPER
+ * -------------------------------------------------------------------------
+ */
+function applyImageEnhancementToActiveDoc(processorMethod, successMsg, icon = '✨') {
+    const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
+    if (!doc || !doc.pages || !doc.pages.length) {
+        alert('দয়া করে প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!');
+        return;
+    }
+    const fn = ImageProcessor[processorMethod];
+    if (typeof fn !== 'function') return;
+
+    const img = new Image();
+    img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || img.width || 800;
+        c.height = img.naturalHeight || img.height || 1100;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+
+        fn(c);
+
+        doc.pages[0] = c.toDataURL('image/jpeg', 0.92);
+        doc.thumbnail = doc.pages[0];
+        csEngine.saveToStorage();
+        if (currentActiveScreen === 'screen-watermark') {
+            watermarkStudio.loadDocumentIntoMarkup(doc.pages[0]);
+        }
+        showComfortToast(successMsg, icon);
+        openDocumentDetail(doc.id, true);
+    };
+    img.src = doc.pages[0];
+}
+
+/**
+ * Module 3 Helper: Load Active Document into Direct Document Markup / Mosaic Canvas
+ */
+function loadActiveDocIntoMarkupCanvas(forceReload = false) {
+    const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
+    if (!doc || !doc.pages || !doc.pages.length) return;
+    if (!forceReload && watermarkStudio.markupBaseDataUrl === doc.pages[0]) return;
+    watermarkStudio.loadDocumentIntoMarkup(doc.pages[0]);
+}
+
+/**
+ * -------------------------------------------------------------------------
+ * 23. MODULE 4: DOCUMENT PIN LOCK MODAL & MASTER PIN MANAGEMENT
+ * -------------------------------------------------------------------------
+ */
+let _pinModalResolver = null;
+
+function closePinModalWith(value) {
+    const modal = document.getElementById('cs-pin-modal');
+    if (modal) modal.style.display = 'none';
+    const resolver = _pinModalResolver;
+    _pinModalResolver = null;
+    if (resolver) resolver(value);
+}
+
+function setupPinModal() {
+    const modal = document.getElementById('cs-pin-modal');
+    const input = document.getElementById('pin-modal-input');
+    const errEl = document.getElementById('pin-modal-error');
+    const confirmBtn = document.getElementById('btn-pin-confirm');
+    const cancelBtn = document.getElementById('btn-pin-cancel');
+    const closeBtn = document.getElementById('btn-close-pin-modal');
+
+    const submitPin = () => {
+        const val = (input?.value || '').trim();
+        if (!/^\d{4,6}$/.test(val)) {
+            if (errEl) {
+                errEl.textContent = 'অনুগ্রহ করে ৪ থেকে ৬ সংখ্যার (0-9) পিন দিন।';
+                errEl.style.display = 'block';
+            }
+            input?.focus();
+            return;
+        }
+        closePinModalWith(val);
+    };
+
+    confirmBtn?.addEventListener('click', submitPin);
+    cancelBtn?.addEventListener('click', () => closePinModalWith(null));
+    closeBtn?.addEventListener('click', () => closePinModalWith(null));
+    modal?.addEventListener('click', (e) => {
+        if (e.target === modal) closePinModalWith(null);
+    });
+    input?.addEventListener('input', () => {
+        input.value = input.value.replace(/\D/g, '').slice(0, 6);
+        if (errEl) errEl.style.display = 'none';
+    });
+    input?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submitPin();
+        }
+    });
+}
+
+function requestPinModal({ title = '🔐 পিন দিন', subtitle = 'আপনার ৪–৬ সংখ্যার অফলাইন পিন দিন:', confirmLabel = 'নিশ্চিত করুন' } = {}) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('cs-pin-modal');
+        const titleEl = document.getElementById('pin-modal-title');
+        const subEl = document.getElementById('pin-modal-subtitle');
+        const input = document.getElementById('pin-modal-input');
+        const errEl = document.getElementById('pin-modal-error');
+        const confirmBtn = document.getElementById('btn-pin-confirm');
+        if (!modal || !input) {
+            const fallback = prompt(`${title}\n${subtitle}`);
+            resolve(fallback ? fallback.trim() : null);
+            return;
+        }
+        if (_pinModalResolver) _pinModalResolver(null);
+        _pinModalResolver = resolve;
+
+        if (titleEl) titleEl.textContent = title;
+        if (subEl) subEl.textContent = subtitle;
+        if (confirmBtn) confirmBtn.textContent = confirmLabel;
+        if (errEl) errEl.style.display = 'none';
+        input.value = '';
+        modal.style.display = 'flex';
+        setTimeout(() => input.focus(), 60);
+    });
+}
+
+function updateMePinStatusUI() {
+    const statusEl = document.getElementById('me-pin-status');
+    const setBtn = document.getElementById('btn-me-set-pin');
+    const clearBtn = document.getElementById('btn-me-clear-pin');
+    const hasPin = csEngine.hasMasterPin();
+    if (statusEl) {
+        statusEl.textContent = hasPin ? '✅ মাস্টার পিন সক্রিয় আছে' : 'পিন সেট করা নেই';
+        statusEl.style.color = hasPin ? 'var(--cs-teal)' : 'var(--cs-text-dim)';
+    }
+    if (setBtn) setBtn.textContent = hasPin ? '🔐 পিন পরিবর্তন' : '🔐 পিন সেট';
+    if (clearBtn) clearBtn.style.display = hasPin ? 'inline-flex' : 'none';
+}
+
+async function promptAndSetMasterPin() {
+    if (csEngine.hasMasterPin()) {
+        const current = await requestPinModal({
+            title: '🔐 বর্তমান পিন যাচাই',
+            subtitle: 'নতুন পিন সেট করতে বর্তমান ৪–৬ সংখ্যার পিন দিন:',
+            confirmLabel: 'পরবর্তী'
+        });
+        if (current === null) return false;
+        if (!csEngine.verifyMasterPin(current)) {
+            showComfortToast('বর্তমান পিনটি সঠিক নয়!', '❌');
+            return false;
+        }
+    }
+    const newPin = await requestPinModal({
+        title: '🔐 নতুন মাস্টার পিন সেট করুন',
+        subtitle: 'ডকুমেন্ট সুরক্ষার জন্য একটি ৪–৬ সংখ্যার অফলাইন পিন দিন:',
+        confirmLabel: 'পিন সেভ করুন'
+    });
+    if (newPin === null) return false;
+    if (csEngine.setMasterPin(newPin)) {
+        updateMePinStatusUI();
+        showComfortToast('মাস্টার পিন সফলভাবে সেট করা হয়েছে!', '🔐');
+        return true;
+    }
+    return false;
+}
+
+async function handleToggleDocLock(docId) {
+    const doc = csEngine.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    if (!doc.locked) {
+        if (!csEngine.hasMasterPin()) {
+            const created = await promptAndSetMasterPin();
+            if (!created) return;
+        }
+        csEngine.setDocumentLocked(docId, true);
+        renderDocumentLibrary();
+        if (currentActiveScreen === 'screen-files') renderFilesScreen();
+        if (currentActiveScreen === 'screen-doc-detail' && csEngine.currentDocId === docId) {
+            openDocumentDetail(docId, true);
+        }
+        showComfortToast(`"${doc.title}" পিন লক করা হয়েছে!`, '🔒');
+    } else {
+        const entered = await requestPinModal({
+            title: '🔓 ডকুমেন্ট আনলক করুন',
+            subtitle: `"${doc.title}" থেকে পিন লক সরাতে আপনার পিন দিন:`,
+            confirmLabel: 'আনলক করুন'
+        });
+        if (entered === null) return;
+        if (!csEngine.verifyMasterPin(entered)) {
+            showComfortToast('ভুল পিন! আনলক করা যায়নি।', '❌');
+            return;
+        }
+        csEngine.setDocumentLocked(docId, false);
+        renderDocumentLibrary();
+        if (currentActiveScreen === 'screen-files') renderFilesScreen();
+        if (currentActiveScreen === 'screen-doc-detail' && csEngine.currentDocId === docId) {
+            openDocumentDetail(docId, true);
+        }
+        showComfortToast(`"${doc.title}" আনলক করা হয়েছে!`, '🔓');
+    }
+}
+
+/**
+ * -------------------------------------------------------------------------
+ * 24. MODULE 5: RECEIPT / INVOICE EXPENSE TRACKER (camlab_receipts)
+ * -------------------------------------------------------------------------
+ */
+function getSavedReceipts() {
+    try {
+        const raw = localStorage.getItem('camlab_receipts');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveReceiptsList(list) {
+    try {
+        localStorage.setItem('camlab_receipts', JSON.stringify(list || []));
+    } catch (e) {
+        console.warn('Could not save receipts:', e);
+    }
+}
+
+function normalizeBengaliDigits(str) {
+    const bn = '০১২৩৪৫৬৭৮৯';
+    return String(str || '').replace(/[০-৯]/g, ch => String(bn.indexOf(ch)));
+}
+
+function parseReceiptText(rawText) {
+    const normalized = normalizeBengaliDigits(rawText || '');
+    const lines = normalized.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+    // 1. Date extraction
+    let dateStr = new Date().toISOString().slice(0, 10);
+    const isoMatch = normalized.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+    const dmyMatch = normalized.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}|\d{2})\b/);
+    if (isoMatch) {
+        dateStr = `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    } else if (dmyMatch) {
+        const yr = dmyMatch[3].length === 2 ? `20${dmyMatch[3]}` : dmyMatch[3];
+        const m = Math.min(12, Math.max(1, parseInt(dmyMatch[2], 10)));
+        const d = Math.min(31, Math.max(1, parseInt(dmyMatch[1], 10)));
+        dateStr = `${yr}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
+    // 2. Currency detection
+    const currency = /(\$|USD)/i.test(normalized) && !/(৳|BDT|Tk\.?|টাকা)/i.test(normalized) ? '$' : '৳';
+
+    // 3. Total Amount extraction (priority keyword match first, fallback to largest currency value)
+    let amount = '';
+    const totalRegex = /(?:grand\s*total|net\s*total|total\s*payable|total\s*amount|payable|amount\s*due|সর্বমোট|মোট\s*টাকা|মোট\s*বিল|মোট|total|amount)[^\d৳$]*?(?:৳|\$|BDT|Tk\.?|USD)?\s*([\d,]+(?:\.\d{1,2})?)/i;
+    let bestKeywordAmount = null;
+    for (const line of lines) {
+        const m = line.match(totalRegex);
+        if (m && m[1]) {
+            const num = parseFloat(m[1].replace(/,/g, ''));
+            if (!isNaN(num) && num > 0) {
+                bestKeywordAmount = num;
+            }
+        }
+    }
+    if (bestKeywordAmount !== null) {
+        amount = bestKeywordAmount.toFixed(2);
+    } else {
+        const curMatches = [...normalized.matchAll(/(?:৳|\$|BDT|Tk\.?|USD)\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(?:৳|\$|BDT|Tk\.?|টাকা)/gi)];
+        let maxNum = 0;
+        for (const m of curMatches) {
+            const val = parseFloat((m[1] || m[2] || '').replace(/,/g, ''));
+            if (!isNaN(val) && val > maxNum && val < 1e9) maxNum = val;
+        }
+        if (maxNum === 0) {
+            const decMatches = [...normalized.matchAll(/\b(\d{1,7}(?:,\d{3})*(?:\.\d{2}))\b/g)];
+            for (const m of decMatches) {
+                const val = parseFloat(m[1].replace(/,/g, ''));
+                if (!isNaN(val) && val > maxNum) maxNum = val;
+            }
+        }
+        if (maxNum > 0) amount = maxNum.toFixed(2);
+    }
+
+    // 4. Merchant extraction (first clean header line)
+    let merchant = '';
+    for (const line of lines) {
+        const cleaned = line.replace(/^[*=\-#_]+|[*=\-#_]+$/g, '').trim();
+        if (cleaned.length < 3) continue;
+        if (/^(date|time|invoice|receipt|bill|tel|phone|mobile|vat|bin|cash|total|মোট|তারিখ)/i.test(cleaned)) continue;
+        if (/^\d[\d\s\-/:.]+$/.test(cleaned)) continue;
+        merchant = cleaned.slice(0, 60);
+        break;
+    }
+
+    return {
+        merchant: merchant || 'রসিদ / বিল',
+        date: dateStr,
+        amount,
+        currency
+    };
+}
+
+function escapeHtmlSafe(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderReceiptList() {
+    const listEl = document.getElementById('receipt-list-container');
+    const totalEl = document.getElementById('receipt-total-display');
+    const countEl = document.getElementById('receipt-count-display');
+    const receipts = getSavedReceipts();
+
+    let sumBdt = 0;
+    let sumUsd = 0;
+    receipts.forEach(r => {
+        const v = parseFloat(r.amount) || 0;
+        if (r.currency === '$') sumUsd += v;
+        else sumBdt += v;
+    });
+
+    if (countEl) countEl.textContent = String(receipts.length);
+    if (totalEl) {
+        const parts = [];
+        if (sumBdt > 0 || sumUsd === 0) parts.push(`৳ ${sumBdt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+        if (sumUsd > 0) parts.push(`$ ${sumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+        totalEl.textContent = `মোট খরচ: ${parts.join('  +  ')}`;
+    }
+
+    if (!listEl) return;
+    if (receipts.length === 0) {
+        listEl.innerHTML = `<div style="text-align:center; padding:18px; font-size:0.82rem; color:var(--cs-text-dim);">এখনো কোনো রসিদ সংরক্ষণ করা হয়নি। উপরে রসিদ স্ক্যান বা পেস্ট করে সেভ করুন।</div>`;
+        return;
+    }
+
+    listEl.innerHTML = receipts.map(r => {
+        const amtNum = parseFloat(r.amount) || 0;
+        const amtFmt = amtNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return `
+            <div class="cs-receipt-item">
+                <div class="cs-receipt-item-main">
+                    <div class="cs-receipt-item-title">${escapeHtmlSafe(r.merchant)}</div>
+                    <div class="cs-receipt-item-meta">${escapeHtmlSafe(r.date)} • ${escapeHtmlSafe(r.category || 'অন্যান্য')}</div>
+                </div>
+                <div class="cs-receipt-item-amt">${escapeHtmlSafe(r.currency || '৳')} ${amtFmt}</div>
+                <button type="button" class="cs-icon-btn cs-compact-btn danger btn-del-receipt" data-rid="${escapeHtmlSafe(r.id)}" title="মুছুন" style="padding:4px 8px;">🗑️</button>
+            </div>
+        `;
+    }).join('');
+
+    listEl.querySelectorAll('.btn-del-receipt').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const rid = btn.dataset.rid;
+            const next = getSavedReceipts().filter(x => x.id !== rid);
+            saveReceiptsList(next);
+            renderReceiptList();
+            showComfortToast('রসিদ এন্ট্রি মুছে ফেলা হয়েছে', '🗑️', 2000);
+        });
+    });
+}
+
+function exportReceiptsToCsv() {
+    const receipts = getSavedReceipts();
+    if (!receipts.length) {
+        alert('এক্সপোর্ট করার মতো কোনো রসিদ নেই!');
+        return;
+    }
+    const rows = [
+        ['SL', 'Date', 'Merchant / Title', 'Category', 'Currency', 'Amount']
+    ];
+    let totalBdt = 0, totalUsd = 0;
+    receipts.forEach((r, idx) => {
+        const amt = parseFloat(r.amount) || 0;
+        if (r.currency === '$') totalUsd += amt;
+        else totalBdt += amt;
+        rows.push([
+            String(idx + 1),
+            r.date || '',
+            r.merchant || '',
+            r.category || 'অন্যান্য',
+            r.currency || '৳',
+            amt.toFixed(2)
+        ]);
+    });
+    if (totalBdt > 0 || totalUsd === 0) {
+        rows.push(['', '', 'মোট খরচ (Total BDT)', '', '৳', totalBdt.toFixed(2)]);
+    }
+    if (totalUsd > 0) {
+        rows.push(['', '', 'মোট খরচ (Total USD)', '', '$', totalUsd.toFixed(2)]);
+    }
+    const csv = rows.map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${csEngine.getDocNamePrefix()}Receipts_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showComfortToast('রসিদ খরচের তালিকা Excel (.csv) হিসেবে ডাউনলোড হয়েছে!', '📊');
+}
+
+function openReceiptTrackerModal() {
+    const modal = document.getElementById('cs-receipt-modal');
+    if (!modal) return;
+    const dateInput = document.getElementById('receipt-date');
+    if (dateInput && !dateInput.value) {
+        dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+    renderReceiptList();
+    modal.style.display = 'flex';
+}
+
+function setupReceiptTracker() {
+    const modal = document.getElementById('cs-receipt-modal');
+    if (!modal) return;
+
+    const applyParsedFields = (text) => {
+        const parsed = parseReceiptText(text);
+        const merchEl = document.getElementById('receipt-merchant');
+        const dateEl = document.getElementById('receipt-date');
+        const amtEl = document.getElementById('receipt-amount');
+        const curEl = document.getElementById('receipt-currency');
+        if (merchEl) merchEl.value = parsed.merchant;
+        if (dateEl && parsed.date) dateEl.value = parsed.date;
+        if (amtEl && parsed.amount) amtEl.value = parsed.amount;
+        if (curEl) curEl.value = parsed.currency;
+    };
+
+    const runReceiptOcrOnImageSrc = (src) => {
+        const statusEl = document.getElementById('receipt-ocr-status');
+        const rawEl = document.getElementById('receipt-raw-text');
+        if (statusEl) statusEl.textContent = '⏳ রসিদ OCR হচ্ছে...';
+        const img = new Image();
+        img.onload = async () => {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth || img.width || 800;
+            c.height = img.naturalHeight || img.height || 1000;
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            try {
+                const text = await ocrEngine.recognizeText(c, 'eng+ben', (p) => {
+                    if (statusEl) statusEl.textContent = `⏳ OCR ${Math.round((p.progress || 0) * 100)}%`;
+                });
+                if (rawEl) rawEl.value = text;
+                applyParsedFields(text);
+                if (statusEl) statusEl.textContent = '✅ পার্স সম্পন্ন';
+                showComfortToast('রসিদ থেকে তারিখ, দোকান ও টাকা শনাক্ত করা হয়েছে!', '🧾');
+            } catch (err) {
+                if (statusEl) statusEl.textContent = '⚠️ OCR ব্যর্থ — ম্যানুয়ালি লিখুন';
+            }
+        };
+        img.src = src;
+    };
+
+    document.getElementById('btn-close-receipt-modal')?.addEventListener('click', () => { modal.style.display = 'none'; });
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+
+    document.getElementById('receipt-image-upload')?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => runReceiptOcrOnImageSrc(ev.target.result);
+        reader.readAsDataURL(file);
+        e.target.value = '';
+    });
+
+    document.getElementById('btn-receipt-from-active-doc')?.addEventListener('click', () => {
+        const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
+        if (!doc || !doc.pages?.length) {
+            alert('প্রথমে একটি রসিদ বা ডকুমেন্ট স্ক্যান করুন!');
+            return;
+        }
+        runReceiptOcrOnImageSrc(doc.pages[0]);
+    });
+
+    document.getElementById('btn-receipt-parse-text')?.addEventListener('click', () => {
+        const raw = document.getElementById('receipt-raw-text')?.value || '';
+        if (!raw.trim()) {
+            alert('প্রথমে রসিদের লেখা পেস্ট করুন বা ছবি স্ক্যান করুন!');
+            return;
+        }
+        applyParsedFields(raw);
+        showComfortToast('রসিদের তথ্য অটো-পার্স সম্পন্ন!', '✨');
+    });
+
+    document.getElementById('btn-receipt-save')?.addEventListener('click', () => {
+        const merchant = (document.getElementById('receipt-merchant')?.value || '').trim() || 'রসিদ / বিল';
+        const date = document.getElementById('receipt-date')?.value || new Date().toISOString().slice(0, 10);
+        const amount = parseFloat(document.getElementById('receipt-amount')?.value || '0');
+        const currency = document.getElementById('receipt-currency')?.value || '৳';
+        const category = document.getElementById('receipt-category')?.value || 'অন্যান্য';
+        const rawText = (document.getElementById('receipt-raw-text')?.value || '').trim();
+
+        if (isNaN(amount) || amount <= 0) {
+            alert('অনুগ্রহ করে সঠিক টাকার পরিমাণ (Amount) লিখুন!');
+            document.getElementById('receipt-amount')?.focus();
+            return;
+        }
+
+        const list = getSavedReceipts();
+        list.unshift({
+            id: 'rcpt_' + Date.now(),
+            merchant,
+            date,
+            amount: amount.toFixed(2),
+            currency,
+            category,
+            rawText
+        });
+        saveReceiptsList(list);
+        renderReceiptList();
+
+        // Reset quick inputs for next receipt
+        const merchEl = document.getElementById('receipt-merchant');
+        const amtEl = document.getElementById('receipt-amount');
+        const rawEl = document.getElementById('receipt-raw-text');
+        if (merchEl) merchEl.value = '';
+        if (amtEl) amtEl.value = '';
+        if (rawEl) rawEl.value = '';
+        showComfortToast('খরচ সফলভাবে সেভ হয়েছে!', '🧾');
+    });
+
+    document.getElementById('btn-receipt-export-csv')?.addEventListener('click', exportReceiptsToCsv);
+}
+
+/**
+ * -------------------------------------------------------------------------
+ * 25. MODULE 7: QR CODE HISTORY (camlab_qr_history)
+ * -------------------------------------------------------------------------
+ */
+function getQrHistory() {
+    try {
+        const raw = localStorage.getItem('camlab_qr_history');
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function addQrHistoryItem(text, type = 'generated') {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const list = getQrHistory().filter(item => !(item.text === clean && item.type === type));
+    list.unshift({
+        id: 'qr_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+        text: clean,
+        type: type === 'scanned' ? 'scanned' : 'generated',
+        date: new Date().toLocaleString('bn-BD', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    });
+    try {
+        localStorage.setItem('camlab_qr_history', JSON.stringify(list.slice(0, 50)));
+    } catch (e) { /* ignore */ }
+    renderQrHistory();
+}
+
+function renderQrHistory() {
+    const listEl = document.getElementById('qr-history-list');
+    const countEl = document.getElementById('qr-history-count');
+    const items = getQrHistory();
+    if (countEl) countEl.textContent = String(items.length);
+    if (!listEl) return;
+
+    if (items.length === 0) {
+        listEl.innerHTML = `<div style="font-size:0.76rem; color:var(--cs-text-dim); text-align:center; padding:10px;">এখনো কোনো QR হিস্ট্রি নেই</div>`;
+        return;
+    }
+
+    listEl.innerHTML = items.map((item, idx) => {
+        const isUrl = /^https?:\/\//i.test(item.text);
+        const typeLabel = item.type === 'scanned' ? '📷 স্ক্যান' : '📤 তৈরি';
+        return `
+            <div class="cs-qr-history-item" data-qr-idx="${idx}">
+                <div style="min-width:0; flex:1;">
+                    <div class="cs-qr-history-text">${escapeHtmlSafe(item.text)}</div>
+                    <div class="cs-qr-history-meta">${typeLabel} • ${escapeHtmlSafe(item.date || '')}</div>
+                </div>
+                <div class="cs-qr-history-actions">
+                    <button type="button" class="cs-icon-btn btn-qr-hist-copy" data-qr-idx="${idx}" title="কপি" style="padding:3px 7px; font-size:0.72rem;">📋</button>
+                    <button type="button" class="cs-icon-btn btn-qr-hist-regen" data-qr-idx="${idx}" title="পুনরায় QR তৈরি" style="padding:3px 7px; font-size:0.72rem;">🔄</button>
+                    ${isUrl ? `<a href="${escapeHtmlSafe(item.text)}" target="_blank" rel="noopener noreferrer" class="cs-icon-btn" title="লিংক খুলুন" style="padding:3px 7px; font-size:0.72rem; text-decoration:none;" onclick="event.stopPropagation();">🔗</a>` : ''}
+                    <button type="button" class="cs-icon-btn danger btn-qr-hist-del" data-qr-idx="${idx}" title="মুছুন" style="padding:3px 7px; font-size:0.72rem;">✕</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const regenerateFromItem = (item) => {
+        const inp = document.getElementById('qr-custom-input');
+        const out = document.getElementById('ocr-output');
+        const wrap = document.getElementById('qr-generated-wrap');
+        const qrCanvas = document.getElementById('qr-custom-canvas');
+        if (inp) inp.value = item.text;
+        if (out) out.value = item.text;
+        if (wrap) wrap.style.display = 'block';
+        if (qrCanvas) drawCustomQRCodeOnCanvas(qrCanvas, item.text);
+        showComfortToast('QR কোড পুনরায় তৈরি করা হয়েছে!', '🏁', 2000);
+    };
+
+    listEl.querySelectorAll('.cs-qr-history-item').forEach(row => {
+        row.addEventListener('click', (e) => {
+            if (e.target.closest('button') || e.target.closest('a')) return;
+            const item = items[parseInt(row.dataset.qrIdx, 10)];
+            if (item) regenerateFromItem(item);
+        });
+    });
+
+    listEl.querySelectorAll('.btn-qr-hist-copy').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = items[parseInt(btn.dataset.qrIdx, 10)];
+            if (!item) return;
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(item.text).then(() => showComfortToast('QR টেক্সট কপি হয়েছে!', '📋', 1800));
+            }
+        });
+    });
+
+    listEl.querySelectorAll('.btn-qr-hist-regen').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = items[parseInt(btn.dataset.qrIdx, 10)];
+            if (item) regenerateFromItem(item);
+        });
+    });
+
+    listEl.querySelectorAll('.btn-qr-hist-del').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(btn.dataset.qrIdx, 10);
+            const next = getQrHistory();
+            next.splice(idx, 1);
+            try { localStorage.setItem('camlab_qr_history', JSON.stringify(next)); } catch (err) { /* ignore */ }
+            renderQrHistory();
+        });
+    });
+}
+
+/**
+ * -------------------------------------------------------------------------
+ * 26. MODULE 8: TEXT / HTML -> A4 PDF & CACHE DEEP CLEAN
+ * -------------------------------------------------------------------------
+ */
+function sanitizeHtmlForPreview(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '<span style="color:#94A3B8;">প্রিভিউ দেখতে উপরে টেক্সট বা HTML লিখুন...</span>';
+    if (!/<\/?[a-z][\s\S]*>/i.test(trimmed)) {
+        return escapeHtmlSafe(trimmed).replace(/\r?\n/g, '<br>');
+    }
+    try {
+        const doc = new DOMParser().parseFromString(trimmed, 'text/html');
+        doc.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
+        doc.querySelectorAll('*').forEach(el => {
+            Array.from(el.attributes).forEach(attr => {
+                const name = attr.name.toLowerCase();
+                if (name.startsWith('on') || (name === 'href' && /^\s*javascript:/i.test(attr.value))) {
+                    el.removeAttribute(attr.name);
+                }
+            });
+        });
+        return doc.body.innerHTML;
+    } catch (e) {
+        return escapeHtmlSafe(trimmed).replace(/\r?\n/g, '<br>');
+    }
+}
+
+function openHtmlToPdfModal() {
+    const modal = document.getElementById('cs-htmlpdf-modal');
+    if (!modal) return;
+    const titleEl = document.getElementById('htmlpdf-title');
+    if (titleEl && !titleEl.value.trim()) {
+        titleEl.value = csEngine.generateDefaultDocTitle('Note');
+    }
+    const inputEl = document.getElementById('htmlpdf-input');
+    const previewEl = document.getElementById('htmlpdf-preview');
+    if (previewEl && inputEl) {
+        previewEl.innerHTML = sanitizeHtmlForPreview(inputEl.value);
+    }
+    modal.style.display = 'flex';
+}
+
+function setupHtmlToPdfModal() {
+    const modal = document.getElementById('cs-htmlpdf-modal');
+    if (!modal) return;
+    const titleEl = document.getElementById('htmlpdf-title');
+    const inputEl = document.getElementById('htmlpdf-input');
+    const previewEl = document.getElementById('htmlpdf-preview');
+    const fontSel = document.getElementById('htmlpdf-fontsize');
+
+    const updatePreview = () => {
+        if (previewEl && inputEl) {
+            previewEl.innerHTML = sanitizeHtmlForPreview(inputEl.value);
+        }
+    };
+
+    inputEl?.addEventListener('input', updatePreview);
+    document.getElementById('btn-close-htmlpdf-modal')?.addEventListener('click', () => { modal.style.display = 'none'; });
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
+
+    document.getElementById('btn-htmlpdf-tpl-note')?.addEventListener('click', () => {
+        if (titleEl) titleEl.value = `${csEngine.getDocNamePrefix()}মিটিং_নোট`;
+        if (inputEl) {
+            inputEl.value = `# আজকের মিটিং সারসংক্ষেপ\n\nতারিখ: ${new Date().toLocaleDateString('bn-BD')}\n\n## আলোচ্য বিষয়সমূহ\n- ডকুমেন্ট স্ক্যানিং ও আর্কাইভ আপডেট\n- মাসিক রসিদ ও খরচের হিসাব মিলিয়ে নেওয়া\n- আগামী সপ্তাহের কাজের তালিকা চূড়ান্ত করা\n\n---\nনোট প্রস্তুতকারী: camlab ব্যবহারকারী`;
+        }
+        updatePreview();
+    });
+
+    document.getElementById('btn-htmlpdf-tpl-html')?.addEventListener('click', () => {
+        if (titleEl) titleEl.value = `${csEngine.getDocNamePrefix()}Invoice`;
+        if (inputEl) {
+            inputEl.value = `<h1>অফিশিয়াল বিল / ইনভয়েস</h1>\n<p>প্রতিষ্ঠান: <b>camlab ডিজিটাল স্টুডিও</b></p>\n<table>\n  <tr><th>বিবরণ</th><th>পরিমাণ</th><th>মূল্য (৳)</th></tr>\n  <tr><td>ডকুমেন্ট স্ক্যান ও PDF</td><td>১০ পেজ</td><td>২০০.০০</td></tr>\n  <tr><td>পাসপোর্ট ফটো A4 প্রিন্ট</td><td>১ শিট</td><td>১০০.০০</td></tr>\n  <tr><th>মোট</th><th></th><th>৩০০.০০</th></tr>\n</table>\n<p>ধন্যবাদ!</p>`;
+        }
+        updatePreview();
+    });
+
+    document.getElementById('btn-htmlpdf-clear')?.addEventListener('click', () => {
+        if (inputEl) inputEl.value = '';
+        updatePreview();
+    });
+
+    document.getElementById('btn-htmlpdf-export')?.addEventListener('click', async () => {
+        const content = inputEl?.value || '';
+        if (!content.trim()) {
+            alert('প্রথমে কিছু টেক্সট বা HTML লিখুন!');
+            return;
+        }
+        const title = (titleEl?.value || '').trim() || csEngine.generateDefaultDocTitle('Note');
+        const fontSize = parseInt(fontSel?.value, 10) || 26;
+        const safeFile = title.replace(/[^\w\u0980-\u09FF\-]+/g, '_') + '.pdf';
+        await PDFExporter.exportTextOrHtmlToPDF(title, content, safeFile, { fontSize });
+        showComfortToast('A4 PDF সফলভাবে ডাউনলোড হয়েছে!', '📄');
+    });
+
+    document.getElementById('btn-htmlpdf-print')?.addEventListener('click', () => {
+        const content = inputEl?.value || '';
+        if (!content.trim()) {
+            alert('প্রথমে কিছু টেক্সট বা HTML লিখুন!');
+            return;
+        }
+        const title = (titleEl?.value || '').trim() || csEngine.generateDefaultDocTitle('Note');
+        const fontSize = parseInt(fontSel?.value, 10) || 26;
+        const canvases = PDFExporter.renderTextOrHtmlToA4Canvases(title, content, { fontSize });
+        PDFExporter.printCanvasListAsPDF(canvases, title);
+    });
+
+    document.getElementById('btn-htmlpdf-save-doc')?.addEventListener('click', () => {
+        const content = inputEl?.value || '';
+        if (!content.trim()) {
+            alert('প্রথমে কিছু টেক্সট বা HTML লিখুন!');
+            return;
+        }
+        const title = (titleEl?.value || '').trim() || csEngine.generateDefaultDocTitle('Note');
+        const fontSize = parseInt(fontSel?.value, 10) || 26;
+        const canvases = PDFExporter.renderTextOrHtmlToA4Canvases(title, content, { fontSize });
+        const pages = canvases.map(c => c.toDataURL('image/jpeg', 0.92));
+        const newDoc = {
+            id: 'doc_' + Date.now(),
+            title,
+            category: 'Official',
+            date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
+            pageCount: pages.length,
+            locked: false,
+            thumbnail: pages[0],
+            pages
+        };
+        csEngine.documents.unshift(newDoc);
+        csEngine.currentDocId = newDoc.id;
+        csEngine.saveToStorage();
+        modal.style.display = 'none';
+        renderDocumentLibrary();
+        openDocumentDetail(newDoc.id, true);
+        showComfortToast(`"${title}" (${pages.length} পেজ) লাইব্রেরিতে সেভ হয়েছে!`, '📚');
+    });
+}
+
+function formatBytesBn(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function estimateAppCacheBytes() {
+    let bytes = 0;
+    try {
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            bytes += ((k || '').length + (sessionStorage.getItem(k) || '').length) * 2;
+        }
+    } catch (e) { /* ignore */ }
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) || '';
+            if (/^(camlab_cache_|cs_cache_|camlab_tmp_|cs_tmp_)/.test(k)) {
+                bytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
+            }
+        }
+    } catch (e) { /* ignore */ }
+
+    // Estimate in-memory working buffers & temp canvases
+    const estCanvas = (c) => (c && c.width && c.height) ? c.width * c.height * 4 : 0;
+    bytes += estCanvas(csEngine.baseCroppedCanvas);
+    bytes += estCanvas(csEngine.processedCanvas);
+    bytes += estCanvas(passportStudio.cutoutCanvas);
+    bytes += (watermarkStudio.markupUndoStack || []).reduce((acc, imgD) => acc + (imgD?.data?.length || 0), 0);
+    bytes += (cameraSessionPages || []).reduce((acc, s) => acc + (s?.length || 0), 0);
+    bytes += (cropBatchQueue || []).reduce((acc, s) => acc + (s?.length || 0), 0);
+    if (prevFrameGray) bytes += prevFrameGray.length;
+    if (lastCapturedGray) bytes += lastCapturedGray.length;
+    return bytes;
+}
+
+async function cleanAppCache() {
+    const beforeBytes = estimateAppCacheBytes();
+    try { sessionStorage.clear(); } catch (e) { /* ignore */ }
+
+    // Remove only temporary cache keys from localStorage; never touch saved docs/folders/receipts/settings
+    try {
+        const tempKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) || '';
+            if (/^(camlab_cache_|cs_cache_|camlab_tmp_|cs_tmp_)/.test(k)) tempKeys.push(k);
+        }
+        tempKeys.forEach(k => localStorage.removeItem(k));
+    } catch (e) { /* ignore */ }
+
+    // Clear browser Cache API temp caches if supported
+    if (typeof caches !== 'undefined' && caches.keys) {
+        try {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(k => caches.delete(k)));
+        } catch (e) { /* ignore */ }
+    }
+
+    // Release temporary in-memory image working buffers (saved docs in csEngine.documents remain untouched!)
+    csEngine.baseCroppedCanvas = null;
+    csEngine.processedCanvas = null;
+    csEngine.currentImage = null;
+    passportStudio.cutoutCanvas = null;
+    watermarkStudio.markupUndoStack = [];
+    cameraSessionPages = [];
+    cropBatchQueue = [];
+    prevFrameGray = null;
+    lastCapturedGray = null;
+
+    updateMeStorageMeter();
+    showComfortToast(`ক্যাশ পরিষ্কার সম্পন্ন! (${formatBytesBn(beforeBytes)} মুক্ত হয়েছে — সেভ করা ডকুমেন্ট নিরাপদ)`, '🧹', 3500);
 }

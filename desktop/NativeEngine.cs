@@ -1082,6 +1082,479 @@ public static class NativeEngine
         return outBmp;
     }
 
+    /// <summary>
+    /// Module 1: Erases colored handwriting ink (blue/red/green pen markings) to pure white
+    /// while darkening low-saturation printed black text for crisp printable exam/question papers.
+    /// </summary>
+    public static Bitmap EraseHandwriting(Bitmap src)
+    {
+        var outBmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp)) g.DrawImage(src, 0, 0, src.Width, src.Height);
+        byte[] buf = ExtractBgraBytes(outBmp, out int stride);
+        int w = outBmp.Width, h = outBmp.Height;
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int off = row + x * 4;
+                int b = buf[off];
+                int gCol = buf[off + 1];
+                int r = buf[off + 2];
+
+                int maxC = Math.Max(r, Math.Max(gCol, b));
+                int minC = Math.Min(r, Math.Min(gCol, b));
+                int sat = maxC - minC;
+                int lum = (r * 299 + gCol * 587 + b * 114) / 1000;
+
+                bool isColoredInk = sat > 45 || (b - r) > 22 || (r - b) > 24 || (gCol - Math.Max(r, b)) > 20;
+                if (isColoredInk)
+                {
+                    buf[off] = 255;
+                    buf[off + 1] = 255;
+                    buf[off + 2] = 255;
+                    buf[off + 3] = 255;
+                }
+                else if (lum < 130 && sat < 35)
+                {
+                    byte v = (byte)Math.Clamp((int)Math.Round(lum * 0.62), 0, 255);
+                    buf[off] = v;
+                    buf[off + 1] = v;
+                    buf[off + 2] = v;
+                    buf[off + 3] = 255;
+                }
+                else if (lum > 186 && sat < 35)
+                {
+                    buf[off] = 255;
+                    buf[off + 1] = 255;
+                    buf[off + 2] = 255;
+                    buf[off + 3] = 255;
+                }
+                else
+                {
+                    buf[off + 3] = 255;
+                }
+            }
+        }
+
+        WriteBgraBytes(outBmp, buf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Module 2: Screen De-Moiré filter using 3x3 edge-preserving bilateral chroma smoothing
+    /// (suppresses rainbow moiré lines from photographed screens while keeping text luminance edges sharp).
+    /// </summary>
+    public static Bitmap RemoveMoire(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp)) g.DrawImage(src, 0, 0, w, h);
+
+        byte[] srcBuf = ExtractBgraBytes(outBmp, out int stride);
+        byte[] dstBuf = new byte[srcBuf.Length];
+
+        float[] yArr = new float[w * h];
+        float[] cbArr = new float[w * h];
+        float[] crArr = new float[w * h];
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            int idxRow = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int off = row + x * 4;
+                float b = srcBuf[off];
+                float gCol = srcBuf[off + 1];
+                float r = srcBuf[off + 2];
+                int idx = idxRow + x;
+
+                yArr[idx] = 0.299f * r + 0.587f * gCol + 0.114f * b;
+                cbArr[idx] = -0.168736f * r - 0.331264f * gCol + 0.5f * b;
+                crArr[idx] = 0.5f * r - 0.418688f * gCol - 0.081312f * b;
+            }
+        }
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * stride;
+            int idxRow = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int cIdx = idxRow + x;
+                float cY = yArr[cIdx];
+
+                float sumCb = 0f, sumCr = 0f, wChromaSum = 0f;
+                float sumY = 0f, wLumaSum = 0f;
+
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int ny = Math.Clamp(y + dy, 0, h - 1);
+                    int nRow = ny * w;
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = Math.Clamp(x + dx, 0, w - 1);
+                        int nIdx = nRow + nx;
+                        float nY = yArr[nIdx];
+                        float diffY = Math.Abs(nY - cY);
+
+                        // Edge-preserving bilateral weights: broad for chroma, tight for luma
+                        float wc = 1f / (1f + diffY * 0.05f);
+                        sumCb += cbArr[nIdx] * wc;
+                        sumCr += crArr[nIdx] * wc;
+                        wChromaSum += wc;
+
+                        float wy = 1f / (1f + diffY * diffY * 0.008f);
+                        sumY += nY * wy;
+                        wLumaSum += wy;
+                    }
+                }
+
+                float cleanY = cY * 0.72f + (sumY / Math.Max(0.0001f, wLumaSum)) * 0.28f;
+                float outY = (cleanY - 128f) * 1.08f + 131f;
+                float outCb = (sumCb / Math.Max(0.0001f, wChromaSum)) * 0.85f;
+                float outCr = (sumCr / Math.Max(0.0001f, wChromaSum)) * 0.85f;
+
+                float rOut = outY + 1.402f * outCr;
+                float gOut = outY - 0.344136f * outCb - 0.714136f * outCr;
+                float bOut = outY + 1.772f * outCb;
+
+                int off = row + x * 4;
+                dstBuf[off] = (byte)Math.Clamp(Math.Round(bOut), 0, 255);
+                dstBuf[off + 1] = (byte)Math.Clamp(Math.Round(gOut), 0, 255);
+                dstBuf[off + 2] = (byte)Math.Clamp(Math.Round(rOut), 0, 255);
+                dstBuf[off + 3] = 255;
+            }
+        }
+
+        WriteBgraBytes(outBmp, dstBuf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Module 2: HD Sharpen Restore using a 3x3 Gaussian unsharp mask (amount 1.35) + contrast boost.
+    /// </summary>
+    public static Bitmap HdRestoreSharpen(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp)) g.DrawImage(src, 0, 0, w, h);
+
+        byte[] srcBuf = ExtractBgraBytes(outBmp, out int stride);
+        byte[] dstBuf = new byte[srcBuf.Length];
+
+        const float amount = 1.35f;
+        const float contrast = 1.12f;
+
+        for (int y = 0; y < h; y++)
+        {
+            int yPrev = Math.Max(0, y - 1) * stride;
+            int yCurr = y * stride;
+            int yNext = Math.Min(h - 1, y + 1) * stride;
+
+            for (int x = 0; x < w; x++)
+            {
+                int xPrev = Math.Max(0, x - 1) * 4;
+                int xCurr = x * 4;
+                int xNext = Math.Min(w - 1, x + 1) * 4;
+
+                int o00 = yPrev + xPrev, o10 = yPrev + xCurr, o20 = yPrev + xNext;
+                int o01 = yCurr + xPrev, o11 = yCurr + xCurr, o21 = yCurr + xNext;
+                int o02 = yNext + xPrev, o12 = yNext + xCurr, o22 = yNext + xNext;
+
+                float blurB = (srcBuf[o00] + 2f * srcBuf[o10] + srcBuf[o20] +
+                               2f * srcBuf[o01] + 4f * srcBuf[o11] + 2f * srcBuf[o21] +
+                               srcBuf[o02] + 2f * srcBuf[o12] + srcBuf[o22]) / 16f;
+                float blurG = (srcBuf[o00 + 1] + 2f * srcBuf[o10 + 1] + srcBuf[o20 + 1] +
+                               2f * srcBuf[o01 + 1] + 4f * srcBuf[o11 + 1] + 2f * srcBuf[o21 + 1] +
+                               srcBuf[o02 + 1] + 2f * srcBuf[o12 + 1] + srcBuf[o22 + 1]) / 16f;
+                float blurR = (srcBuf[o00 + 2] + 2f * srcBuf[o10 + 2] + srcBuf[o20 + 2] +
+                               2f * srcBuf[o01 + 2] + 4f * srcBuf[o11 + 2] + 2f * srcBuf[o21 + 2] +
+                               srcBuf[o02 + 2] + 2f * srcBuf[o12 + 2] + srcBuf[o22 + 2]) / 16f;
+
+                float origB = srcBuf[o11];
+                float origG = srcBuf[o11 + 1];
+                float origR = srcBuf[o11 + 2];
+
+                float sharpB = origB + amount * (origB - blurB);
+                float sharpG = origG + amount * (origG - blurG);
+                float sharpR = origR + amount * (origR - blurR);
+
+                float finalB = (sharpB - 128f) * contrast + 132f;
+                float finalG = (sharpG - 128f) * contrast + 132f;
+                float finalR = (sharpR - 128f) * contrast + 132f;
+
+                dstBuf[o11] = (byte)Math.Clamp(Math.Round(finalB), 0, 255);
+                dstBuf[o11 + 1] = (byte)Math.Clamp(Math.Round(finalG), 0, 255);
+                dstBuf[o11 + 2] = (byte)Math.Clamp(Math.Round(finalR), 0, 255);
+                dstBuf[o11 + 3] = 255;
+            }
+        }
+
+        WriteBgraBytes(outBmp, dstBuf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// Module 3: Pixelates a brushed circular region directly on the bitmap into aligned blockSize x blockSize mosaic tiles.
+    /// </summary>
+    public static void ApplyMosaicBrush(Bitmap bmp, Point center, int radius = 24, int blockSize = 14)
+    {
+        if (bmp == null || bmp.Width <= 0 || bmp.Height <= 0) return;
+        blockSize = Math.Max(4, blockSize);
+        radius = Math.Max(blockSize, radius);
+
+        int minBx = Math.Max(0, (center.X - radius) / blockSize);
+        int maxBx = Math.Min((bmp.Width - 1) / blockSize, (center.X + radius) / blockSize);
+        int minBy = Math.Max(0, (center.Y - radius) / blockSize);
+        int maxBy = Math.Min((bmp.Height - 1) / blockSize, (center.Y + radius) / blockSize);
+
+        int x0 = minBx * blockSize;
+        int y0 = minBy * blockSize;
+        int x1 = Math.Min(bmp.Width, (maxBx + 1) * blockSize);
+        int y1 = Math.Min(bmp.Height, (maxBy + 1) * blockSize);
+        if (x1 <= x0 || y1 <= y0) return;
+
+        var rect = new Rectangle(x0, y0, x1 - x0, y1 - y0);
+        BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = data.Stride;
+            byte[] buf = new byte[stride * rect.Height];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+
+            float reachSq = (radius + blockSize * 0.45f) * (radius + blockSize * 0.45f);
+
+            for (int by = minBy; by <= maxBy; by++)
+            {
+                int py0 = Math.Max(y0, by * blockSize);
+                int py1 = Math.Min(y1, (by + 1) * blockSize);
+                float bcy = (py0 + py1) * 0.5f;
+
+                for (int bx = minBx; bx <= maxBx; bx++)
+                {
+                    int px0 = Math.Max(x0, bx * blockSize);
+                    int px1 = Math.Min(x1, (bx + 1) * blockSize);
+                    float bcx = (px0 + px1) * 0.5f;
+
+                    float dx = bcx - center.X;
+                    float dy = bcy - center.Y;
+                    if (dx * dx + dy * dy > reachSq) continue;
+
+                    long sumB = 0, sumG = 0, sumR = 0, cnt = 0;
+                    for (int py = py0; py < py1; py++)
+                    {
+                        int rOff = (py - y0) * stride;
+                        for (int px = px0; px < px1; px++)
+                        {
+                            int off = rOff + (px - x0) * 4;
+                            sumB += buf[off];
+                            sumG += buf[off + 1];
+                            sumR += buf[off + 2];
+                            cnt++;
+                        }
+                    }
+
+                    if (cnt == 0) continue;
+                    byte avgB = (byte)(sumB / cnt);
+                    byte avgG = (byte)(sumG / cnt);
+                    byte avgR = (byte)(sumR / cnt);
+
+                    for (int py = py0; py < py1; py++)
+                    {
+                        int rOff = (py - y0) * stride;
+                        for (int px = px0; px < px1; px++)
+                        {
+                            int off = rOff + (px - x0) * 4;
+                            buf[off] = avgB;
+                            buf[off + 1] = avgG;
+                            buf[off + 2] = avgR;
+                            buf[off + 3] = 255;
+                        }
+                    }
+                }
+            }
+
+            Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
+    }
+
+    /// <summary>
+    /// Module 6: Offline connected-component centroid detector for counting discrete objects in an image.
+    /// Returns normalized [0..1] object centroids ordered top-to-bottom, left-to-right.
+    /// </summary>
+    public static List<PointF> CountObjects(Bitmap src)
+    {
+        var centroids = new List<PointF>();
+        if (src == null || src.Width < 16 || src.Height < 16) return centroids;
+
+        const int maxDim = 320;
+        double scale = Math.Min(1.0, (double)maxDim / Math.Max(src.Width, src.Height));
+        int sw = Math.Max(32, (int)Math.Round(src.Width * scale));
+        int sh = Math.Max(32, (int)Math.Round(src.Height * scale));
+
+        using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(small))
+        {
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.DrawImage(src, 0, 0, sw, sh);
+        }
+
+        byte[] buf = ExtractBgraBytes(small, out int stride);
+        byte[] lum = new byte[sw * sh];
+        int[] hist = new int[256];
+
+        long bgB = 0, bgG = 0, bgR = 0, bgCnt = 0;
+        for (int y = 0; y < sh; y++)
+        {
+            int row = y * stride;
+            int idxRow = y * sw;
+            for (int x = 0; x < sw; x++)
+            {
+                int off = row + x * 4;
+                byte b = buf[off], gCol = buf[off + 1], r = buf[off + 2];
+                byte l = (byte)((299 * r + 587 * gCol + 114 * b) / 1000);
+                lum[idxRow + x] = l;
+                hist[l]++;
+
+                if (x <= 2 || x >= sw - 3 || y <= 2 || y >= sh - 3)
+                {
+                    bgB += b;
+                    bgG += gCol;
+                    bgR += r;
+                    bgCnt++;
+                }
+            }
+        }
+
+        double avgBgB = (double)bgB / Math.Max(1, bgCnt);
+        double avgBgG = (double)bgG / Math.Max(1, bgCnt);
+        double avgBgR = (double)bgR / Math.Max(1, bgCnt);
+        double bgLum = (299.0 * avgBgR + 587.0 * avgBgG + 114.0 * avgBgB) / 1000.0;
+
+        // Otsu threshold on luminance
+        int totalPx = sw * sh;
+        double sumAll = 0;
+        for (int t = 0; t < 256; t++) sumAll += t * hist[t];
+        double sumB = 0, maxVar = -1;
+        int wB = 0, otsuT = 128;
+        for (int t = 0; t < 256; t++)
+        {
+            wB += hist[t];
+            if (wB == 0) continue;
+            int wF = totalPx - wB;
+            if (wF == 0) break;
+            sumB += t * hist[t];
+            double mB = sumB / wB;
+            double mF = (sumAll - sumB) / wF;
+            double between = (double)wB * wF * (mB - mF) * (mB - mF);
+            if (between > maxVar)
+            {
+                maxVar = between;
+                otsuT = t;
+            }
+        }
+
+        bool[] rawFg = new bool[totalPx];
+        for (int y = 1; y < sh - 1; y++)
+        {
+            int row = y * stride;
+            int idxRow = y * sw;
+            for (int x = 1; x < sw - 1; x++)
+            {
+                int off = row + x * 4;
+                double colorDist = Math.Abs(buf[off] - avgBgB) + Math.Abs(buf[off + 1] - avgBgG) + Math.Abs(buf[off + 2] - avgBgR);
+                byte l = lum[idxRow + x];
+                bool lumaFg = bgLum > 128.0
+                    ? l < Math.Min(otsuT, bgLum - 26.0)
+                    : l > Math.Max(otsuT, bgLum + 26.0);
+                rawFg[idxRow + x] = colorDist > 52.0 || lumaFg;
+            }
+        }
+
+        // Single 3x3 morphological cleanup pass to remove speckles & separate lightly touching edges
+        bool[] fg = new bool[totalPx];
+        for (int y = 1; y < sh - 1; y++)
+        {
+            int idxRow = y * sw;
+            for (int x = 1; x < sw - 1; x++)
+            {
+                if (!rawFg[idxRow + x]) continue;
+                int nb = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int nRow = (y + dy) * sw;
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        if (rawFg[nRow + x + dx]) nb++;
+                    }
+                }
+                fg[idxRow + x] = nb >= 4;
+            }
+        }
+
+        bool[] visited = new bool[totalPx];
+        var queue = new Queue<int>();
+        int minArea = Math.Max(14, totalPx / 2400);
+        int maxArea = (int)(totalPx * 0.42);
+
+        for (int y = 1; y < sh - 1; y++)
+        {
+            for (int x = 1; x < sw - 1; x++)
+            {
+                int start = y * sw + x;
+                if (!fg[start] || visited[start]) continue;
+
+                visited[start] = true;
+                queue.Enqueue(start);
+
+                long sumX = 0, sumY = 0;
+                int area = 0;
+                while (queue.Count > 0)
+                {
+                    int cur = queue.Dequeue();
+                    int cx = cur % sw;
+                    int cy = cur / sw;
+                    sumX += cx;
+                    sumY += cy;
+                    area++;
+
+                    if (cx + 1 < sw && fg[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = true; queue.Enqueue(cur + 1); }
+                    if (cx - 1 >= 0 && fg[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = true; queue.Enqueue(cur - 1); }
+                    if (cy + 1 < sh && fg[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = true; queue.Enqueue(cur + sw); }
+                    if (cy - 1 >= 0 && fg[cur - sw] && !visited[cur - sw]) { visited[cur - sw] = true; queue.Enqueue(cur - sw); }
+                }
+
+                if (area >= minArea && area <= maxArea)
+                {
+                    float nx = Math.Clamp((float)sumX / area / sw, 0.01f, 0.99f);
+                    float ny = Math.Clamp((float)sumY / area / sh, 0.01f, 0.99f);
+                    centroids.Add(new PointF(nx, ny));
+                }
+            }
+        }
+
+        centroids.Sort((a, b) =>
+        {
+            int bandA = (int)Math.Round(a.Y / 0.06f);
+            int bandB = (int)Math.Round(b.Y / 0.06f);
+            int cmp = bandA.CompareTo(bandB);
+            return cmp != 0 ? cmp : a.X.CompareTo(b.X);
+        });
+
+        if (centroids.Count > 250)
+            centroids.RemoveRange(250, centroids.Count - 250);
+
+        return centroids;
+    }
+
     public static Bitmap DrawOfficialStamp(Bitmap src, string stampLabel)
     {
         var outBmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);

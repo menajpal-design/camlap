@@ -8,12 +8,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -87,9 +90,11 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout toolsGroupsContainer;
 
     // Me views
-    private TextView tvMeName, tvMeStorage, tvPrefFilterVal, tvPrefPdfSizeVal, tvPrefPdfQualityVal;
+    private TextView tvMeName, tvMeStorage, tvMeCacheSize, tvPrefFilterVal, tvPrefPdfSizeVal, tvPrefPdfQualityVal;
+    private TextView tvPrefDocPrefixVal, tvPrefMasterPinVal;
     private ProgressBar pbMeStorage;
     private SwitchCompat switchAutoCrop, switchAutoCapture;
+    private Bitmap cachedLockedThumb;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -154,10 +159,13 @@ public class MainActivity extends AppCompatActivity {
 
         tvMeName = findViewById(R.id.tv_me_name);
         tvMeStorage = findViewById(R.id.tv_me_storage);
+        tvMeCacheSize = findViewById(R.id.tv_me_cache_size);
         pbMeStorage = findViewById(R.id.pb_me_storage);
         tvPrefFilterVal = findViewById(R.id.tv_pref_filter_val);
         tvPrefPdfSizeVal = findViewById(R.id.tv_pref_pdf_size_val);
         tvPrefPdfQualityVal = findViewById(R.id.tv_pref_pdf_quality_val);
+        tvPrefDocPrefixVal = findViewById(R.id.tv_pref_doc_prefix_val);
+        tvPrefMasterPinVal = findViewById(R.id.tv_pref_master_pin_val);
         switchAutoCrop = findViewById(R.id.switch_pref_autocrop);
         switchAutoCapture = findViewById(R.id.switch_pref_autocapture);
     }
@@ -217,6 +225,9 @@ public class MainActivity extends AppCompatActivity {
             executor.execute(() -> {
                 Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, first, 1200);
                 String decoded = NativeImageUtils.decodeQrFromBitmap(bmp);
+                if (decoded != null && !decoded.trim().isEmpty()) {
+                    OcrActivity.recordQrHistory(this, "স্ক্যান", decoded);
+                }
                 runOnUiThread(() -> {
                     String msg = decoded.isEmpty() ? "কোনো QR বা বারকোড শনাক্ত হয়নি।" : decoded;
                     new AlertDialog.Builder(this)
@@ -228,16 +239,9 @@ public class MainActivity extends AppCompatActivity {
                 });
             });
         } else if ("count".equals(mode)) {
-            Uri first = Uri.parse(uris.get(0));
-            executor.execute(() -> {
-                Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, first, 1200);
-                int count = NativeImageUtils.countObjectsInBitmap(bmp);
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("🔢 অবজেক্ট কাউন্ট ফলাফল")
-                        .setMessage("ছবিতে আনুমানিক " + count + "টি বস্তু শনাক্ত হয়েছে।")
-                        .setPositiveButton("ঠিক আছে", null)
-                        .show());
-            });
+            Intent ci = new Intent(this, CountObjectsActivity.class);
+            ci.putExtra(CountObjectsActivity.EXTRA_IMAGE_URI, uris.get(0));
+            startActivity(ci);
         } else if ("ocr".equals(mode) || "word".equals(mode) || "excel".equals(mode)) {
             final String targetMode = mode;
             Uri first = Uri.parse(uris.get(0));
@@ -583,8 +587,12 @@ public class MainActivity extends AppCompatActivity {
         thumb.setLayoutParams(tlp);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackgroundColor(Color.parseColor("#E2E8F0"));
-        Bitmap tb = DocumentStore.loadThumbnail(this, doc, 180);
-        if (tb != null) thumb.setImageBitmap(tb);
+        if (doc.locked) {
+            thumb.setImageBitmap(getLockedThumbBitmap());
+        } else {
+            Bitmap tb = DocumentStore.loadThumbnail(this, doc, 180);
+            if (tb != null) thumb.setImageBitmap(tb);
+        }
         card.addView(thumb);
 
         LinearLayout info = new LinearLayout(this);
@@ -592,7 +600,7 @@ public class MainActivity extends AppCompatActivity {
         info.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText(doc.title);
+        title.setText((doc.locked ? "🔒 " : "") + doc.title);
         title.setTextColor(Color.parseColor("#0F172A"));
         title.setTextSize(14f);
         title.setTypeface(null, Typeface.BOLD);
@@ -602,8 +610,8 @@ public class MainActivity extends AppCompatActivity {
 
         int pageCount = doc.pages != null ? doc.pages.size() : 0;
         TextView meta = new TextView(this);
-        meta.setText(sdf.format(new Date(doc.updated)) + "  •  " + pageCount + " পেজ");
-        meta.setTextColor(Color.parseColor("#64748B"));
+        meta.setText(sdf.format(new Date(doc.updated)) + "  •  " + pageCount + " পেজ" + (doc.locked ? "  •  🔒 লক করা" : ""));
+        meta.setTextColor(Color.parseColor(doc.locked ? "#B45309" : "#64748B"));
         meta.setTextSize(11.5f);
         meta.setPadding(0, Math.round(3 * density), 0, 0);
         info.addView(meta);
@@ -664,8 +672,12 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.round(135 * density)));
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackgroundColor(Color.parseColor("#E2E8F0"));
-        Bitmap tb = DocumentStore.loadThumbnail(this, doc, 260);
-        if (tb != null) thumb.setImageBitmap(tb);
+        if (doc.locked) {
+            thumb.setImageBitmap(getLockedThumbBitmap());
+        } else {
+            Bitmap tb = DocumentStore.loadThumbnail(this, doc, 260);
+            if (tb != null) thumb.setImageBitmap(tb);
+        }
         card.addView(thumb);
 
         LinearLayout bottomRow = new LinearLayout(this);
@@ -678,7 +690,8 @@ public class MainActivity extends AppCompatActivity {
         info.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText((selectMode ? (selectedDocIds.contains(doc.id) ? "☑️ " : "⬜ ") : "") + doc.title);
+        title.setText((selectMode ? (selectedDocIds.contains(doc.id) ? "☑️ " : "⬜ ") : "")
+                + (doc.locked ? "🔒 " : "") + doc.title);
         title.setTextColor(Color.parseColor("#0F172A"));
         title.setTextSize(13f);
         title.setTypeface(null, Typeface.BOLD);
@@ -688,8 +701,8 @@ public class MainActivity extends AppCompatActivity {
 
         int pageCount = doc.pages != null ? doc.pages.size() : 0;
         TextView meta = new TextView(this);
-        meta.setText(sdf.format(new Date(doc.updated)) + " • " + pageCount + " পেজ");
-        meta.setTextColor(Color.parseColor("#64748B"));
+        meta.setText(sdf.format(new Date(doc.updated)) + " • " + pageCount + " পেজ" + (doc.locked ? " • 🔒" : ""));
+        meta.setTextColor(Color.parseColor(doc.locked ? "#B45309" : "#64748B"));
         meta.setTextSize(10.5f);
         info.addView(meta);
 
@@ -718,10 +731,101 @@ public class MainActivity extends AppCompatActivity {
         return card;
     }
 
+    private Bitmap getLockedThumbBitmap() {
+        if (cachedLockedThumb != null && !cachedLockedThumb.isRecycled()) return cachedLockedThumb;
+        Bitmap bmp = Bitmap.createBitmap(180, 220, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.parseColor("#1E293B"));
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.parseColor("#F59E0B"));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(54f);
+        c.drawText("🔒", 90f, 118f, p);
+        p.setColor(Color.parseColor("#94A3B8"));
+        p.setTextSize(20f);
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        c.drawText("লক করা", 90f, 160f, p);
+        cachedLockedThumb = bmp;
+        return bmp;
+    }
+
     private void openDocDetail(String docId) {
+        DocumentStore.DocItem doc = DocumentStore.getById(this, docId);
+        if (doc != null && doc.locked) {
+            verifyPinAndRun("🔐 ডকুমেন্ট আনলক করুন", () -> launchDocDetailDirectly(docId));
+            return;
+        }
+        launchDocDetailDirectly(docId);
+    }
+
+    private void launchDocDetailDirectly(String docId) {
         Intent i = new Intent(this, DocScannerActivity.class);
         i.putExtra(DocScannerActivity.EXTRA_DOC_ID, docId);
         startActivity(i);
+    }
+
+    private void verifyPinAndRun(String title, Runnable onSuccess) {
+        String masterPin = DocumentStore.getMasterPin(this);
+        if (masterPin.isEmpty()) {
+            onSuccess.run();
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setHint("৪–৬ ডিজিটের পিন দিন");
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(input)
+                .setPositiveButton("যাচাই করুন", (d, w) -> {
+                    String entered = input.getText().toString().trim();
+                    if (masterPin.equals(entered)) {
+                        onSuccess.run();
+                    } else {
+                        Toast.makeText(this, "❌ ভুল পিন! আবার চেষ্টা করুন", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private void toggleDocPinLock(DocumentStore.DocItem doc) {
+        String masterPin = DocumentStore.getMasterPin(this);
+        if (doc.locked) {
+            verifyPinAndRun("🔓 পিন আনলক করুন", () -> {
+                DocumentStore.setDocLocked(this, doc.id, false);
+                refreshHomeDocs();
+                refreshFilesTab();
+                Toast.makeText(this, "🔓 ডকুমেন্ট আনলক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+            });
+        } else if (masterPin.isEmpty()) {
+            EditText input = new EditText(this);
+            input.setHint("৪–৬ ডিজিটের নতুন মাস্টার পিন লিখুন");
+            input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            new AlertDialog.Builder(this)
+                    .setTitle("🔐 মাস্টার পিন সেট ও লক করুন")
+                    .setMessage("প্রথমবার লক করার জন্য একটি ৪–৬ ডিজিটের পিন দিন:")
+                    .setView(input)
+                    .setPositiveButton("সেট ও লক", (d, w) -> {
+                        String pin = input.getText().toString().trim();
+                        if (pin.length() < 4 || pin.length() > 6) {
+                            Toast.makeText(this, "পিন ৪ থেকে ৬ ডিজিটের হতে হবে!", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        DocumentStore.setMasterPin(this, pin);
+                        DocumentStore.setDocLocked(this, doc.id, true);
+                        refreshHomeDocs();
+                        refreshFilesTab();
+                        refreshMeTab();
+                        Toast.makeText(this, "🔒 পিন সেট ও ডকুমেন্ট লক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        } else {
+            DocumentStore.setDocLocked(this, doc.id, true);
+            refreshHomeDocs();
+            refreshFilesTab();
+            Toast.makeText(this, "🔒 ডকুমেন্ট পিন লক করা হয়েছে!", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showDocPopupMenu(View anchor, DocumentStore.DocItem doc, boolean isTrash) {
@@ -734,12 +838,20 @@ public class MainActivity extends AppCompatActivity {
             pm.getMenu().add(0, 2, 1, "✏️ রিনেম করুন");
             pm.getMenu().add(0, 3, 2, "📁 ফোল্ডারে সরান");
             pm.getMenu().add(0, 4, 3, "📄 PDF এক্সপোর্ট");
-            pm.getMenu().add(0, 5, 4, "🗑️ ট্র্যাশে পাঠান");
+            pm.getMenu().add(0, 6, 4, doc.locked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
+            pm.getMenu().add(0, 5, 5, "🗑️ ট্র্যাশে পাঠান");
         }
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == 1 || id == 4) {
-                exportDocAsPdf(doc, id == 1);
+                final boolean share = (id == 1);
+                if (doc.locked) {
+                    verifyPinAndRun("🔐 পিন দিয়ে এক্সপোর্ট করুন", () -> exportDocAsPdf(doc, share));
+                } else {
+                    exportDocAsPdf(doc, share);
+                }
+            } else if (id == 6) {
+                toggleDocPinLock(doc);
             } else if (id == 2) {
                 EditText input = new EditText(this);
                 input.setText(doc.title);
@@ -1047,7 +1159,17 @@ public class MainActivity extends AppCompatActivity {
         convertTools.add(new ToolSpec("📽️", "PDF → PPT", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
         convertTools.add(new ToolSpec("🖼️", "PDF → JPG", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
         convertTools.add(new ToolSpec("📜", "লং ইমেজ", () -> startActivity(new Intent(this, DocScannerActivity.class))));
+        convertTools.add(new ToolSpec("🌐", "টেক্সট → PDF", this::showTextToPdfDialog));
         addToolGroup("🔄 কনভার্ট", convertTools);
+
+        List<ToolSpec> aiEditTools = new ArrayList<>();
+        aiEditTools.add(new ToolSpec("📝", "হাতের লেখা মোছা", () -> launchDocAutoAction("erase_hw", "📝 হাতের লেখা মোছা")));
+        aiEditTools.add(new ToolSpec("📺", "মোয়ারে রিমুভ", () -> launchDocAutoAction("moire", "📺 মোয়ারে রিমুভ")));
+        aiEditTools.add(new ToolSpec("✨", "HD রিস্টোর", () -> launchDocAutoAction("hd_restore", "✨ HD রিস্টোর")));
+        aiEditTools.add(new ToolSpec("🎨", "ডুডল ও মোজাইক", () -> startActivity(new Intent(this, WatermarkActivity.class))));
+        aiEditTools.add(new ToolSpec("🧾", "রসিদ ও খরচ", () -> startActivity(new Intent(this, ReceiptTrackerActivity.class))));
+        aiEditTools.add(new ToolSpec("🔢", "কাউন্ট", () -> startActivity(new Intent(this, CountObjectsActivity.class))));
+        addToolGroup("✨ এডিটিং ও AI", aiEditTools);
 
         List<ToolSpec> pdfEditTools = new ArrayList<>();
         pdfEditTools.add(new ToolSpec("🔗", "PDF মার্জ", () -> startActivity(new Intent(this, PdfToolsActivity.class))));
@@ -1060,13 +1182,78 @@ public class MainActivity extends AppCompatActivity {
 
         List<ToolSpec> otherTools = new ArrayList<>();
         otherTools.add(new ToolSpec("🔤", "টেক্সট (OCR)", () -> startActivity(new Intent(this, OcrActivity.class))));
-        otherTools.add(new ToolSpec("🔢", "কাউন্ট", () -> launchCameraWithMode("count")));
+        otherTools.add(new ToolSpec("🏁", "QR হিস্ট্রি", () -> startActivity(new Intent(this, OcrActivity.class))));
         otherTools.add(new ToolSpec("🗑️", "ট্র্যাশ", () -> {
             filesFilterType = "trash";
             filesFilterValue = "";
             switchTab(1);
         }));
-        addToolGroup("✨ অন্যান্য", otherTools);
+        addToolGroup("🧰 অন্যান্য", otherTools);
+    }
+
+    private void launchDocAutoAction(String actionKey, String title) {
+        String[] opts = new String[]{"📷 ক্যামেরা দিয়ে স্ক্যান", "🖼️ গ্যালারি থেকে ছবি নির্বাচন"};
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(opts, (d, which) -> {
+                    Intent i = new Intent(this, DocScannerActivity.class);
+                    i.putExtra(DocScannerActivity.EXTRA_AUTO_ACTION, actionKey);
+                    if (which == 0) {
+                        i.putExtra(DocScannerActivity.EXTRA_AUTO_CAMERA, true);
+                    } else {
+                        i.putExtra(DocScannerActivity.EXTRA_AUTO_GALLERY, true);
+                    }
+                    startActivity(i);
+                })
+                .show();
+    }
+
+    private void showTextToPdfDialog() {
+        float d = getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * d);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+
+        EditText etTitle = new EditText(this);
+        etTitle.setHint("ডকুমেন্টের শিরোনাম (যেমন: নোটিশ / নোট)");
+        etTitle.setSingleLine(true);
+        box.addView(etTitle);
+
+        EditText etBody = new EditText(this);
+        etBody.setHint("বাংলা/ইংরেজি টেক্সট বা HTML কোড এখানে লিখুন বা পেস্ট করুন...");
+        etBody.setMinLines(6);
+        etBody.setMaxLines(12);
+        etBody.setGravity(Gravity.TOP | Gravity.START);
+        etBody.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        box.addView(etBody);
+
+        new AlertDialog.Builder(this)
+                .setTitle("🌐 টেক্সট / HTML → PDF")
+                .setView(box)
+                .setPositiveButton("📄 PDF তৈরি করুন", (dialog, which) -> {
+                    final String title = etTitle.getText().toString().trim();
+                    final String body = etBody.getText().toString().trim();
+                    if (body.isEmpty()) {
+                        Toast.makeText(this, "অনুগ্রহ করে কিছু টেক্সট লিখুন!", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Toast.makeText(this, "📄 A4 PDF তৈরি হচ্ছে...", Toast.LENGTH_SHORT).show();
+                    executor.execute(() -> {
+                        try {
+                            String fname = DocumentStore.getDocNamePrefix(this) + "Text_" + System.currentTimeMillis() + ".pdf";
+                            File pdf = NativePdfUtils.exportTextToPdf(this, title, body, fname);
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, "✅ PDF সংরক্ষিত: Downloads/camlab/" + fname, Toast.LENGTH_LONG).show();
+                                if (pdf != null) NativePdfUtils.shareFile(this, pdf, "application/pdf");
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> Toast.makeText(this, "PDF তৈরি ব্যর্থ: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                        }
+                    });
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
     }
 
     private void addToolGroup(String title, List<ToolSpec> tools) {
@@ -1198,6 +1385,39 @@ public class MainActivity extends AppCompatActivity {
                     .show();
         });
 
+        findViewById(R.id.row_pref_doc_prefix).setOnClickListener(v -> {
+            EditText input = new EditText(this);
+            input.setText(DocumentStore.getDocNamePrefix(this));
+            input.setHint("যেমন: camlab_");
+            new AlertDialog.Builder(this)
+                    .setTitle("🏷️ ডকুমেন্ট নাম প্রিফিক্স")
+                    .setMessage("নতুন স্ক্যান করা ডকুমেন্টের নামের শুরুতে এই প্রিফিক্স যুক্ত হবে:")
+                    .setView(input)
+                    .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                        DocumentStore.setDocNamePrefix(this, input.getText().toString().trim());
+                        refreshMeTab();
+                        Toast.makeText(this, "✅ নাম প্রিফিক্স আপডেট হয়েছে!", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("বাতিল", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_pref_master_pin).setOnClickListener(v -> promptMasterPinSettings());
+
+        findViewById(R.id.btn_me_clean_cache).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("🧹 ক্যাশ পরিষ্কার করবেন?")
+                .setMessage("শুধুমাত্র অস্থায়ী ক্যাশ ফাইল মুছে ফেলা হবে। আপনার সংরক্ষিত ডকুমেন্ট ও PDF সম্পূর্ণ নিরাপদ থাকবে।")
+                .setPositiveButton("পরিষ্কার করুন", (d, w) -> executor.execute(() -> {
+                    long freed = DocumentStore.cleanAppCache(this);
+                    String freedLabel = formatBytes(freed);
+                    runOnUiThread(() -> {
+                        refreshMeTab();
+                        Toast.makeText(this, "✅ ক্যাশ পরিষ্কার সম্পন্ন! " + freedLabel + " মুক্ত হয়েছে", Toast.LENGTH_LONG).show();
+                    });
+                }))
+                .setNegativeButton("বাতিল", null)
+                .show());
+
         findViewById(R.id.btn_me_backup_export).setOnClickListener(v -> executor.execute(() -> {
             try {
                 File f = DocumentStore.exportBackupJson(this);
@@ -1214,6 +1434,57 @@ public class MainActivity extends AppCompatActivity {
                 backupRestoreLauncher.launch("*/*"));
     }
 
+    private void promptMasterPinSettings() {
+        String existingPin = DocumentStore.getMasterPin(this);
+        if (existingPin.isEmpty()) {
+            showNewPinInputDialog();
+        } else {
+            verifyPinAndRun("🔐 বর্তমান পিন যাচাই করুন", () -> {
+                String[] opts = new String[]{"🔄 নতুন পিন সেট করুন", "🔓 মাস্টার পিন মুছুন"};
+                new AlertDialog.Builder(this)
+                        .setTitle("🔐 মাস্টার পিন সেটিংস")
+                        .setItems(opts, (d, which) -> {
+                            if (which == 0) {
+                                showNewPinInputDialog();
+                            } else {
+                                DocumentStore.setMasterPin(this, "");
+                                refreshMeTab();
+                                Toast.makeText(this, "🔓 মাস্টার পিন মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .show();
+            });
+        }
+    }
+
+    private void showNewPinInputDialog() {
+        EditText input = new EditText(this);
+        input.setHint("৪–৬ ডিজিটের পিন লিখুন");
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        new AlertDialog.Builder(this)
+                .setTitle("🔐 নতুন মাস্টার পিন সেট করুন")
+                .setView(input)
+                .setPositiveButton("সংরক্ষণ", (d, w) -> {
+                    String pin = input.getText().toString().trim();
+                    if (pin.length() < 4 || pin.length() > 6) {
+                        Toast.makeText(this, "পিন ৪ থেকে ৬ ডিজিটের হতে হবে!", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    DocumentStore.setMasterPin(this, pin);
+                    refreshMeTab();
+                    Toast.makeText(this, "✅ মাস্টার পিন সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes >= 1024L * 1024L) {
+            return String.format(Locale.getDefault(), "%.2f MB", bytes / (1024.0 * 1024.0));
+        }
+        return String.format(Locale.getDefault(), "%.1f KB", bytes / 1024.0);
+    }
+
     private void refreshMeTab() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         tvMeName.setText(prefs.getString("profile_name", "camlab ব্যবহারকারী"));
@@ -1226,12 +1497,17 @@ public class MainActivity extends AppCompatActivity {
         switchAutoCapture.setChecked(prefs.getBoolean("auto_capture", true));
         tvPrefPdfSizeVal.setText(prefs.getString("pdf_size", "A4") + " ›");
         tvPrefPdfQualityVal.setText(prefs.getString("pdf_quality", "উচ্চ") + " ›");
+        tvPrefDocPrefixVal.setText(DocumentStore.getDocNamePrefix(this) + " ›");
+        tvPrefMasterPinVal.setText(DocumentStore.getMasterPin(this).isEmpty() ? "সেট নেই ›" : "সেট আছে 🔒 ›");
 
         DocumentStore.StorageStats stats = DocumentStore.getStorageStats(this);
         double mb = stats.totalBytes / (1024.0 * 1024.0);
         tvMeStorage.setText(String.format(Locale.getDefault(),
                 "%dটি ডকুমেন্ট (%d পেজ) • %.2f MB ব্যবহৃত", stats.activeDocCount, stats.totalPages, mb));
         pbMeStorage.setProgress(Math.min(100, Math.max(4, (int) Math.round(mb * 2))));
+
+        long cacheBytes = DocumentStore.getCacheSizeBytes(this);
+        tvMeCacheSize.setText("অস্থায়ী ক্যাশ: " + formatBytes(cacheBytes));
     }
 
     private void requestAppPermissions() {

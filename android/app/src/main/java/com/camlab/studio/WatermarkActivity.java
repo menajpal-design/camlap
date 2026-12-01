@@ -6,46 +6,48 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Watermark & Signature Studio Activity — matches the Web App's ওয়াটারমার্ক ও সিগনেচার screen.
- * Supports: custom text watermark, opacity, font size, diagonal / center / corner placement,
- * color selection, and export (PDF + JPG).
+ * Watermark, Signature & Document Annotation Studio Activity.
+ * Supports: Freehand Pen, Yellow Highlighter, Mosaic/Pixelate Redaction Brush,
+ * Custom Draggable Text Overlay, Text Watermark, Official Stamps, Smart Eraser,
+ * Signature Pad, and Export (JPG, PDF, Print).
  */
 public class WatermarkActivity extends AppCompatActivity {
+
+    public static final String EXTRA_IMAGE_URI = "image_uri";
 
     private Bitmap rawBitmap;
     private Bitmap processedBitmap;
 
-    private ImageView ivWatermarkPreview;
+    private DocumentDoodleView doodleView;
     private EditText etWatermarkText;
     private SeekBar sbOpacity, sbFontSize;
     private TextView tvOpacityVal, tvFontVal, tvStatus;
     private Button btnPlaceDiag, btnPlaceCenter, btnPlaceCorner;
     private Button btnColorWhite, btnColorBlack, btnColorRed, btnColorBlue;
+    private Button btnDoodleView, btnDoodlePen, btnDoodleHighlight, btnDoodleMosaic;
+    private Button btnDoodleBlack, btnDoodleRed, btnDoodleBlue;
 
     private int placement = 0; // 0=Diagonal, 1=Center, 2=CornerBottomRight
     private int wmColor = Color.WHITE;
@@ -63,7 +65,7 @@ public class WatermarkActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_watermark);
 
-        ivWatermarkPreview = findViewById(R.id.iv_wm_preview);
+        doodleView = findViewById(R.id.doodle_view);
         etWatermarkText = findViewById(R.id.et_wm_text);
         sbOpacity = findViewById(R.id.sb_wm_opacity);
         sbFontSize = findViewById(R.id.sb_wm_font);
@@ -77,6 +79,14 @@ public class WatermarkActivity extends AppCompatActivity {
         btnColorBlack = findViewById(R.id.btn_wm_color_black);
         btnColorRed = findViewById(R.id.btn_wm_color_red);
         btnColorBlue = findViewById(R.id.btn_wm_color_blue);
+
+        btnDoodleView = findViewById(R.id.btn_doodle_view);
+        btnDoodlePen = findViewById(R.id.btn_doodle_pen);
+        btnDoodleHighlight = findViewById(R.id.btn_doodle_highlight);
+        btnDoodleMosaic = findViewById(R.id.btn_doodle_mosaic);
+        btnDoodleBlack = findViewById(R.id.btn_doodle_black);
+        btnDoodleRed = findViewById(R.id.btn_doodle_red);
+        btnDoodleBlue = findViewById(R.id.btn_doodle_blue);
 
         cameraLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
             if (res.getResultCode() == RESULT_OK && res.getData() != null && res.getData().getData() != null) {
@@ -94,6 +104,27 @@ public class WatermarkActivity extends AppCompatActivity {
         findViewById(R.id.btn_wm_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_wm_camera).setOnClickListener(v -> checkCameraAndLaunch());
         findViewById(R.id.btn_wm_gallery).setOnClickListener(v -> galleryLauncher.launch("image/*"));
+
+        // Doodle, Highlighter, Mosaic Redact & Text Overlay Controls
+        btnDoodleView.setOnClickListener(v -> setDoodleMode(DocumentDoodleView.MODE_NONE));
+        btnDoodlePen.setOnClickListener(v -> setDoodleMode(DocumentDoodleView.MODE_PEN));
+        btnDoodleHighlight.setOnClickListener(v -> setDoodleMode(DocumentDoodleView.MODE_HIGHLIGHTER));
+        btnDoodleMosaic.setOnClickListener(v -> setDoodleMode(DocumentDoodleView.MODE_MOSAIC));
+
+        btnDoodleBlack.setOnClickListener(v -> setDoodleColor(Color.parseColor("#0F172A")));
+        btnDoodleRed.setOnClickListener(v -> setDoodleColor(Color.parseColor("#DC2626")));
+        btnDoodleBlue.setOnClickListener(v -> setDoodleColor(Color.parseColor("#1D4ED8")));
+
+        findViewById(R.id.btn_doodle_text).setOnClickListener(v -> promptAddTextBox());
+        findViewById(R.id.btn_doodle_undo).setOnClickListener(v -> {
+            if (doodleView.undo()) {
+                tvStatus.setText("↩️ শেষ অঙ্কন বাতিল করা হয়েছে");
+            }
+        });
+        findViewById(R.id.btn_doodle_clear).setOnClickListener(v -> {
+            doodleView.clearDoodles();
+            tvStatus.setText("🧹 ডুডল ও টেক্সট পরিষ্কার করা হয়েছে");
+        });
 
         sbOpacity.setMax(100);
         sbOpacity.setProgress(opacity);
@@ -147,6 +178,72 @@ public class WatermarkActivity extends AppCompatActivity {
 
         updatePlacementHighlights();
         updateColorHighlights();
+        updateDoodleModeHighlights();
+        updateDoodleColorHighlights();
+
+        String passedUri = getIntent().getStringExtra(EXTRA_IMAGE_URI);
+        if (passedUri != null && !passedUri.isEmpty()) {
+            loadUri(Uri.parse(passedUri));
+        }
+    }
+
+    private void setDoodleMode(int mode) {
+        doodleView.setDrawMode(mode);
+        updateDoodleModeHighlights();
+        if (mode == DocumentDoodleView.MODE_PEN) {
+            tvStatus.setText("🖊️ কলম মোড: ডকুমেন্টের ওপর আঙুল দিয়ে আঁকুন");
+        } else if (mode == DocumentDoodleView.MODE_HIGHLIGHTER) {
+            tvStatus.setText("🖍️ হাইলাইটার মোড: গুরুত্বপূর্ণ অংশ হলুদ দাগ দিন");
+        } else if (mode == DocumentDoodleView.MODE_MOSAIC) {
+            tvStatus.setText("🔲 মোজাইক ব্লার: গোপন তথ্য (NID/ফোন) ঢাকতে ঘষুন");
+        } else {
+            tvStatus.setText("👆 স্ক্রল মোড (টেক্সট বক্স টেনে সরাতে পারবেন)");
+        }
+    }
+
+    private void setDoodleColor(int color) {
+        doodleView.setPenColor(color);
+        updateDoodleColorHighlights();
+        if (doodleView.getDrawMode() == DocumentDoodleView.MODE_NONE) {
+            setDoodleMode(DocumentDoodleView.MODE_PEN);
+        }
+    }
+
+    private void updateDoodleModeHighlights() {
+        int m = doodleView.getDrawMode();
+        setChipActive(btnDoodleView, m == DocumentDoodleView.MODE_NONE);
+        setChipActive(btnDoodlePen, m == DocumentDoodleView.MODE_PEN);
+        setChipActive(btnDoodleHighlight, m == DocumentDoodleView.MODE_HIGHLIGHTER);
+        setChipActive(btnDoodleMosaic, m == DocumentDoodleView.MODE_MOSAIC);
+    }
+
+    private void updateDoodleColorHighlights() {
+        int c = doodleView.getPenColor();
+        setChipActive(btnDoodleBlack, c == Color.parseColor("#0F172A"));
+        setChipActive(btnDoodleRed, c == Color.parseColor("#DC2626"));
+        setChipActive(btnDoodleBlue, c == Color.parseColor("#1D4ED8"));
+    }
+
+    private void promptAddTextBox() {
+        if (rawBitmap == null) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট ছবি ইমপোর্ট করুন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setHint("ডকুমেন্টের ওপর লেখার টেক্সট লিখুন...");
+        new AlertDialog.Builder(this)
+                .setTitle("🔤 টেক্সট বক্স যোগ করুন")
+                .setView(input)
+                .setPositiveButton("যোগ করুন", (d, w) -> {
+                    String txt = input.getText().toString().trim();
+                    if (!txt.isEmpty()) {
+                        doodleView.addTextBox(txt, doodleView.getPenColor());
+                        setDoodleMode(DocumentDoodleView.MODE_NONE);
+                        tvStatus.setText("🔤 টেক্সট বক্স যোগ হয়েছে — টেনে অবস্থান ঠিক করুন!");
+                    }
+                })
+                .setNegativeButton("বাতিল", null)
+                .show();
     }
 
     private void applyStampToDocument(String label) {
@@ -159,7 +256,7 @@ public class WatermarkActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 rawBitmap = stamped;
                 processedBitmap = stamped;
-                ivWatermarkPreview.setImageBitmap(processedBitmap);
+                doodleView.setBaseBitmap(processedBitmap);
                 tvStatus.setText("💮 অফিশিয়াল সিল (" + label + ") যোগ করা হয়েছে!");
             });
         });
@@ -187,7 +284,7 @@ public class WatermarkActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 rawBitmap = out;
                 processedBitmap = out;
-                ivWatermarkPreview.setImageBitmap(processedBitmap);
+                doodleView.setBaseBitmap(processedBitmap);
                 tvStatus.setText("✒️ ডিজিটাল সিগনেচার ডকুমেন্টে বসানো হয়েছে!");
             });
         });
@@ -203,7 +300,7 @@ public class WatermarkActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 rawBitmap = cleaned;
                 processedBitmap = cleaned;
-                ivWatermarkPreview.setImageBitmap(processedBitmap);
+                doodleView.setBaseBitmap(processedBitmap);
                 tvStatus.setText("🧹 স্মার্ট ইরেজার: দাগ ও ছায়া পরিষ্কার হয়েছে!");
             });
         });
@@ -226,11 +323,17 @@ public class WatermarkActivity extends AppCompatActivity {
     private void loadUri(Uri uri) {
         tvStatus.setText("ছবি লোড হচ্ছে...");
         executor.execute(() -> {
-            Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 2400);
+            Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 2000);
             runOnUiThread(() -> {
-                if (bmp == null) { Toast.makeText(this, "ছবি খোলা যায়নি", Toast.LENGTH_SHORT).show(); return; }
+                if (bmp == null) {
+                    Toast.makeText(this, "ছবি খোলা যায়নি", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 rawBitmap = bmp;
-                applyWatermark();
+                processedBitmap = bmp;
+                doodleView.clearDoodles();
+                doodleView.setBaseBitmap(bmp);
+                tvStatus.setText("✅ ছবি লোড হয়েছে — কলম/মোজাইক আঁকুন বা ওয়াটারমার্ক দিন");
             });
         });
     }
@@ -262,7 +365,6 @@ public class WatermarkActivity extends AppCompatActivity {
             float textW = paint.measureText(wmText);
 
             if (wmPlacement == 0) {
-                // Diagonal tiled watermark
                 canvas.save();
                 canvas.rotate(-35f, w / 2f, h / 2f);
                 float stepX = textW * 1.5f;
@@ -274,12 +376,10 @@ public class WatermarkActivity extends AppCompatActivity {
                 }
                 canvas.restore();
             } else if (wmPlacement == 1) {
-                // Center single
                 float x = (w - textW) / 2f;
                 float y = h / 2f;
                 canvas.drawText(wmText, x, y, paint);
             } else {
-                // Bottom-right corner
                 float margin = 24f * densityScale;
                 float x = w - textW - margin;
                 float y = h - margin;
@@ -288,10 +388,16 @@ public class WatermarkActivity extends AppCompatActivity {
 
             runOnUiThread(() -> {
                 processedBitmap = result;
-                ivWatermarkPreview.setImageBitmap(processedBitmap);
+                doodleView.setBaseBitmap(processedBitmap);
                 tvStatus.setText("ওয়াটারমার্ক প্রযুক্ত হয়েছে");
             });
         });
+    }
+
+    private Bitmap buildFinalBitmap() {
+        Bitmap annotated = doodleView.exportAnnotatedBitmap();
+        if (annotated != null) return annotated;
+        return processedBitmap != null ? processedBitmap : rawBitmap;
     }
 
     private void setChipActive(Button btn, boolean active) {
@@ -314,14 +420,20 @@ public class WatermarkActivity extends AppCompatActivity {
     }
 
     private void saveImage() {
-        if (processedBitmap == null) { applyWatermark(); return; }
+        Bitmap finalBmp = buildFinalBitmap();
+        if (finalBmp == null) {
+            Toast.makeText(this, "আগে একটি ছবি লোড করুন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
         tvStatus.setText("সংরক্ষণ হচ্ছে...");
-        final Bitmap finalBmp = processedBitmap;
         executor.execute(() -> {
             try {
-                String name = "camlab_Watermark_" + System.currentTimeMillis() + ".jpg";
+                String name = DocumentStore.getDocNamePrefix(this) + "Edited_" + System.currentTimeMillis() + ".jpg";
                 NativePdfUtils.saveBitmapImage(this, finalBmp, name, Bitmap.CompressFormat.JPEG);
-                runOnUiThread(() -> { tvStatus.setText("✅ JPG সংরক্ষিত!"); Toast.makeText(this, "✅ সংরক্ষিত!", Toast.LENGTH_SHORT).show(); });
+                runOnUiThread(() -> {
+                    tvStatus.setText("✅ JPG সংরক্ষিত!");
+                    Toast.makeText(this, "✅ সংরক্ষিত: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "সংরক্ষণ ব্যর্থ", Toast.LENGTH_SHORT).show());
             }
@@ -329,16 +441,22 @@ public class WatermarkActivity extends AppCompatActivity {
     }
 
     private void savePdf() {
-        if (processedBitmap == null) { applyWatermark(); return; }
+        Bitmap finalBmp = buildFinalBitmap();
+        if (finalBmp == null) {
+            Toast.makeText(this, "আগে একটি ছবি লোড করুন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
         tvStatus.setText("PDF তৈরি হচ্ছে...");
-        final Bitmap finalBmp = processedBitmap;
         executor.execute(() -> {
             try {
                 List<Bitmap> pages = new ArrayList<>();
                 pages.add(finalBmp);
-                String name = "camlab_Watermark_" + System.currentTimeMillis() + ".pdf";
+                String name = DocumentStore.getDocNamePrefix(this) + "Edited_" + System.currentTimeMillis() + ".pdf";
                 NativePdfUtils.saveBitmapsToPdf(this, pages, name, true);
-                runOnUiThread(() -> { tvStatus.setText("✅ PDF সংরক্ষিত!"); Toast.makeText(this, "✅ PDF সংরক্ষিত!", Toast.LENGTH_SHORT).show(); });
+                runOnUiThread(() -> {
+                    tvStatus.setText("✅ PDF সংরক্ষিত!");
+                    Toast.makeText(this, "✅ PDF সংরক্ষিত: Downloads/camlab/" + name, Toast.LENGTH_LONG).show();
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "PDF তৈরি ব্যর্থ", Toast.LENGTH_SHORT).show());
             }
@@ -346,8 +464,17 @@ public class WatermarkActivity extends AppCompatActivity {
     }
 
     private void print() {
-        if (processedBitmap == null) { applyWatermark(); return; }
-        NativePdfUtils.printBitmap(this, processedBitmap, "camlab Watermark Print", true);
+        Bitmap finalBmp = buildFinalBitmap();
+        if (finalBmp == null) {
+            Toast.makeText(this, "আগে একটি ছবি লোড করুন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        NativePdfUtils.printBitmap(this, finalBmp, "camlab Studio Print", true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdown();
     }
 }
-

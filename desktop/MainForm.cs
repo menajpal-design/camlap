@@ -89,6 +89,7 @@ public sealed partial class MainForm : Form
     private TrackBar _tbContrast = null!;
     private Label _lblBrightnessVal = null!;
     private Label _lblContrastVal = null!;
+    private Button _btnDocPinLock = null!;
 
     private static readonly string[] FilterNames =
     {
@@ -97,7 +98,10 @@ public sealed partial class MainForm : Form
 
     // === Me View State ===
     private TextBox _txtProfileName = null!;
+    private TextBox _txtDocPrefix = null!;
     private Label _lblStorageInfo = null!;
+    private Label _lblCacheInfo = null!;
+    private Label _lblPinStatus = null!;
     private ProgressBar _pbStorage = null!;
     private ComboBox _cbSetFilter = null!;
     private CheckBox _chkSetAutoCrop = null!;
@@ -121,6 +125,7 @@ public sealed partial class MainForm : Form
         ApplyThemeToControls();
         RefreshAllDocumentViews();
         RefreshVaultList();
+        RefreshMeView();
         NavigateTo("home", "হোম", showBack: false);
     }
 
@@ -641,6 +646,7 @@ public sealed partial class MainForm : Form
             {
                 var d = getDoc();
                 if (d == null) return;
+                if (d.Locked && !VerifyMasterPinForAccess($"\"{d.Title}\" রিনেম করতে পিন দিন:")) return;
                 string? name = PromptInputDialog("ডকুমেন্ট রিনেম", "নতুন নাম লিখুন:", d.Title);
                 if (!string.IsNullOrWhiteSpace(name)) { _store.RenameDocument(d.Id, name); RefreshAllDocumentViews(); }
             });
@@ -654,11 +660,17 @@ public sealed partial class MainForm : Form
                 var d = getDoc();
                 if (d != null) ExportDocRecordAsPdf(d);
             });
+            menu.Items.Add("🔒 পিন লক / আনলক", null, (s, e) =>
+            {
+                var d = getDoc();
+                if (d != null) ToggleDocumentPinLock(d);
+            });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("🗑️ ট্র্যাশে পাঠান", null, (s, e) =>
             {
                 var d = getDoc();
                 if (d == null) return;
+                if (d.Locked && !VerifyMasterPinForAccess($"\"{d.Title}\" ট্র্যাশে পাঠাতে পিন দিন:")) return;
                 _store.MoveToTrash(d.Id);
                 RefreshAllDocumentViews();
             });
@@ -747,8 +759,12 @@ public sealed partial class MainForm : Form
             thumb.Dispose();
 
             string tagStr = doc.Tags.Count > 0 ? string.Join(", ", doc.Tags) : "সাধারণ";
-            string label = $"{doc.Title}\n({doc.Pages.Count} পেজ)";
-            var item = new ListViewItem(lv.View == View.Details ? doc.Title : label, doc.Id)
+            if (doc.Locked) tagStr = $"🔒 লক করা • {tagStr}";
+            string displayTitle = doc.Locked ? $"🔒 {doc.Title}" : doc.Title;
+            string label = doc.Locked
+                ? $"🔒 {doc.Title}\n(লক করা • {doc.Pages.Count} পেজ)"
+                : $"{doc.Title}\n({doc.Pages.Count} পেজ)";
+            var item = new ListViewItem(lv.View == View.Details ? displayTitle : label, doc.Id)
             {
                 Tag = doc
             };
@@ -776,6 +792,8 @@ public sealed partial class MainForm : Form
     {
         var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
         if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+        if (checkedDocs.Any(d => d.Locked) && !VerifyMasterPinForAccess("লক করা ডকুমেন্টসহ মার্জ PDF তৈরি করতে পিন দিন:"))
+            return;
 
         var allPages = new List<Bitmap>();
         try
@@ -808,6 +826,8 @@ public sealed partial class MainForm : Form
     {
         var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
         if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+        if (checkedDocs.Any(d => d.Locked) && !VerifyMasterPinForAccess("লক করা ডকুমেন্ট ফোল্ডারে সরাতে পিন দিন:"))
+            return;
         string? folderId = PromptPickFolderId();
         if (folderId == "__CANCEL__") return;
         foreach (var d in checkedDocs) _store.MoveDocumentToFolder(d.Id, folderId);
@@ -818,6 +838,8 @@ public sealed partial class MainForm : Form
     {
         var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
         if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
+        if (checkedDocs.Any(d => d.Locked) && !VerifyMasterPinForAccess("লক করা ডকুমেন্ট ট্র্যাশে পাঠাতে পিন দিন:"))
+            return;
         foreach (var d in checkedDocs) _store.MoveToTrash(d.Id);
         RefreshAllDocumentViews();
     }
@@ -1154,6 +1176,19 @@ public sealed partial class MainForm : Form
         quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser });
         enhFlow.Controls.Add(quickEditRow);
 
+        enhFlow.Controls.Add(CreateFieldLabel("✨ AI পুনরুদ্ধার ও সুরক্ষা:"));
+        var aiEditRow = new FlowLayoutPanel { Width = 256, AutoSize = true, Margin = new Padding(0, 2, 0, 4) };
+        var btnEraseHw = CreateOutlineButton("📝 লেখা মোছা", 122);
+        btnEraseHw.Click += (s, e) => EraseHandwritingCurrentDoc();
+        var btnMoire = CreateOutlineButton("📺 মোয়ারে", 122);
+        btnMoire.Click += (s, e) => RemoveMoireCurrentDoc();
+        var btnHdRestore = CreateOutlineButton("✨ HD শার্প", 122);
+        btnHdRestore.Click += (s, e) => HdRestoreCurrentDoc();
+        _btnDocPinLock = CreateOutlineButton("🔒 পিন লক", 122);
+        _btnDocPinLock.Click += (s, e) => ToggleCurrentEditingDocPinLock();
+        aiEditRow.Controls.AddRange(new Control[] { btnEraseHw, btnMoire, btnHdRestore, _btnDocPinLock });
+        enhFlow.Controls.Add(aiEditRow);
+
         enhFlow.Controls.Add(CreateFieldLabel("🎨 ফিল্টার নির্বাচন (৭টি মোড):"));
         var filterFlow = new FlowLayoutPanel { Width = 256, AutoSize = true };
         for (int i = 0; i < 7; i++)
@@ -1213,6 +1248,7 @@ public sealed partial class MainForm : Form
         _docPageContrast.Clear();
         _docCurrentIndex = 0;
         _editingDocId = null;
+        UpdateDocPinButtonState();
     }
 
     private void PopulateDocFolderCombo(string? selectedFolderId)
@@ -1244,7 +1280,7 @@ public sealed partial class MainForm : Form
         if (ofd.ShowDialog() != DialogResult.OK) return;
 
         ClearDocEditorState();
-        _txtDocTitle.Text = $"camlab_{DateTime.Now:yyyyMMdd_HHmm}";
+        _txtDocTitle.Text = _store.BuildDefaultDocTitle();
         PopulateDocFolderCombo(null);
         _cbDocTag.SelectedIndex = 0;
 
@@ -1294,10 +1330,14 @@ public sealed partial class MainForm : Form
 
     private void OpenDocumentInDetail(DocRecord doc)
     {
+        if (doc.Locked && !VerifyMasterPinForAccess($"\"{doc.Title}\" খুলতে পিন দিন:"))
+            return;
+
         ClearDocEditorState();
         _editingDocId = doc.Id;
         _txtDocTitle.Text = doc.Title;
         PopulateDocFolderCombo(doc.FolderId);
+        UpdateDocPinButtonState();
 
         int tagIdx = 0;
         if (doc.Tags.Count > 0)
@@ -1408,6 +1448,98 @@ public sealed partial class MainForm : Form
         _docRawPages[_docCurrentIndex].Dispose();
         _docRawPages[_docCurrentIndex] = cleaned;
         ReprocessCurrentDocPage();
+    }
+
+    private void EraseHandwritingCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var cleaned = NativeEngine.EraseHandwriting(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = cleaned;
+        _docPageFilters[_docCurrentIndex] = 0;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("✅ রঙিন হাতের লেখা মুছে পরিষ্কার প্রশ্নপত্র তৈরি হয়েছে!", "camlab");
+    }
+
+    private void RemoveMoireCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var cleaned = NativeEngine.RemoveMoire(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = cleaned;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("✅ স্ক্রিনের মোয়ারে ও রঙের দাগ পরিষ্কার করা হয়েছে!", "camlab");
+    }
+
+    private void HdRestoreCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var sharp = NativeEngine.HdRestoreSharpen(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = sharp;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("✅ HD শার্প রিস্টোর সম্পন্ন হয়েছে!", "camlab");
+    }
+
+    private void ImportAndApplyAiTool(string toolTitle, string suffix, Func<Bitmap, Bitmap> processor)
+    {
+        using var ofd = new OpenFileDialog
+        {
+            Title = $"camlab — {toolTitle} করার জন্য ছবি নির্বাচন করুন",
+            Multiselect = true,
+            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp"
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        ClearDocEditorState();
+        _txtDocTitle.Text = _store.BuildDefaultDocTitle(suffix);
+        PopulateDocFolderCombo(null);
+        _cbDocTag.SelectedIndex = 0;
+
+        foreach (string f in ofd.FileNames)
+        {
+            using var raw = NativeEngine.LoadBitmapOriented(f, 1800);
+            var processed = processor(raw);
+            _docRawPages.Add(processed);
+            _docPageFilters.Add(0);
+            _docPageBrightness.Add(0);
+            _docPageContrast.Add(0);
+            _docFilteredPages.Add(new Bitmap(processed));
+        }
+
+        _docCurrentIndex = 0;
+        NavigateTo("doc_detail", $"✨ {toolTitle}", showBack: true);
+        RefreshDocEditorUi();
+        MessageBox.Show($"✅ {ofd.FileNames.Length}টি ছবিতে \"{toolTitle}\" প্রয়োগ করা হয়েছে!", "camlab");
+    }
+
+    private void UpdateDocPinButtonState()
+    {
+        if (_btnDocPinLock == null) return;
+        var doc = string.IsNullOrEmpty(_editingDocId)
+            ? null
+            : _store.Index.Documents.FirstOrDefault(d => d.Id == _editingDocId);
+        bool locked = doc?.Locked == true;
+        _btnDocPinLock.Text = locked ? "🔓 আনলক করুন" : "🔒 পিন লক";
+    }
+
+    private void ToggleCurrentEditingDocPinLock()
+    {
+        if (_docRawPages.Count == 0)
+        {
+            MessageBox.Show("প্রথমে একটি ডকুমেন্ট যোগ করুন!", "camlab");
+            return;
+        }
+        if (string.IsNullOrEmpty(_editingDocId))
+        {
+            SaveCurrentDocToStore(showConfirmation: false);
+        }
+        var doc = string.IsNullOrEmpty(_editingDocId)
+            ? null
+            : _store.Index.Documents.FirstOrDefault(d => d.Id == _editingDocId);
+        if (doc == null) return;
+        ToggleDocumentPinLock(doc);
+        UpdateDocPinButtonState();
     }
 
     private void ApplyFilterToCurrentPage(int mode)
@@ -1588,6 +1720,7 @@ public sealed partial class MainForm : Form
 
         _editingDocId = saved.Id;
         _lblScreenTitle.Text = $"📄 {saved.Title}";
+        UpdateDocPinButtonState();
         RefreshAllDocumentViews();
 
         if (showConfirmation)
@@ -1609,6 +1742,9 @@ public sealed partial class MainForm : Form
 
     private void ExportDocRecordAsPdf(DocRecord doc)
     {
+        if (doc.Locked && !VerifyMasterPinForAccess($"\"{doc.Title}\" PDF এক্সপোর্ট করতে পিন দিন:"))
+            return;
+
         var raws = _store.LoadDocumentRawPages(doc);
         if (raws.Count == 0) { MessageBox.Show("এই ডকুমেন্টে কোনো পেজ পাওয়া যায়নি।"); return; }
 
@@ -1715,10 +1851,19 @@ public sealed partial class MainForm : Form
             ("📄", "PDF ইমপোর্ট", () => ImportExternalPdfToVault())
         });
 
+        AddGroup("✨ এডিটিং ও AI", new (string, string, Action)[]
+        {
+            ("📝", "হাতের লেখা মোছা", () => ImportAndApplyAiTool("হাতের লেখা মোছা", "CleanPaper", NativeEngine.EraseHandwriting)),
+            ("📺", "মোয়ারে রিমুভ", () => ImportAndApplyAiTool("মোয়ারে রিমুভ", "DeMoire", NativeEngine.RemoveMoire)),
+            ("✨", "HD রিস্টোর", () => ImportAndApplyAiTool("HD রিস্টোর", "HD", NativeEngine.HdRestoreSharpen)),
+            ("🔲", "মোজাইক ব্লার / ডুডল", () => OpenWatermarkStudioWithDrawMode(3))
+        });
+
         AddGroup("🔄 কনভার্ট", new (string, string, Action)[]
         {
             ("📝", "ডকুমেন্ট → Word", () => NavigateTo("studio_ocr", "🔤 OCR → Word (.doc)", showBack: true)),
             ("📊", "ছবি → Excel (.csv)", () => NavigateTo("studio_ocr", "🔤 OCR → Excel (.csv)", showBack: true)),
+            ("🌐", "টেক্সট → PDF", () => OpenTextToPdfDialog()),
             ("📽️", "PPT স্লাইড ডেক", () => NavigateTo("studio_pdftools", "📑 PDF টুলস ও PPT স্লাইড", showBack: true)),
             ("🖼️", "লং ইমেজ স্টিচ", () => NavigateTo("studio_pdftools", "📑 লং ইমেজ স্টিচ", showBack: true))
         });
@@ -1727,12 +1872,15 @@ public sealed partial class MainForm : Form
         {
             ("📑", "PDF মার্জ ও স্প্লিট", () => NavigateTo("studio_pdftools", "📑 PDF মার্জ ও স্প্লিট", showBack: true)),
             ("🗜️", "PDF কম্প্রেস", () => NavigateTo("studio_pdftools", "📑 PDF কম্প্রেসর", showBack: true)),
-            ("✍️", "সিগনেচার ও সিল", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, সিগনেচার ও সিল", showBack: true)),
-            ("💧", "ওয়াটারমার্ক", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক স্টুডিও", showBack: true))
+            ("✍️", "সিগনেচার ও সিল", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, ডুডল, মোজাইক ও সিগনেচার", showBack: true)),
+            ("💧", "ওয়াটারমার্ক", () => NavigateTo("studio_watermark", "✍️ ওয়াটারমার্ক, ডুডল, মোজাইক ও সিগনেচার", showBack: true))
         });
 
         AddGroup("🧰 অন্যান্য", new (string, string, Action)[]
         {
+            ("🧾", "রসিদ ও খরচ", () => OpenReceiptTrackerDialog()),
+            ("🔢", "কাউন্ট", () => OpenObjectCounterDialog()),
+            ("📜", "QR হিস্ট্রি", () => OpenQrHistoryDialog()),
             ("🔤", "টেক্সট বের (OCR)", () => NavigateTo("studio_ocr", "🔤 অফলাইন OCR টেক্সট রিডার", showBack: true)),
             ("🧩", "কোলাজ A4", () => NavigateTo("studio_pdftools", "📑 কোলাজ A4 স্টুডিও", showBack: true)),
             ("🗑️", "ট্র্যাশ খুলুন", () =>
@@ -1778,23 +1926,30 @@ public sealed partial class MainForm : Form
         profileBox.Controls.Add(profRow);
         scroll.Controls.Add(profileBox);
 
-        // Storage Meter Card
-        var storageBox = CreateSectionPanel("💾 লোকাল স্টোরেজ (অফলাইন ভল্ট)", 760, 126);
+        // Storage Meter & Cache Deep Clean Card
+        var storageBox = CreateSectionPanel("💾 লোকাল স্টোরেজ ও ক্যাশ (অফলাইন ভল্ট)", 760, 162);
         var storFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 4, 8, 4) };
         _lblStorageInfo = new Label { AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = _teal, Text = "হিসাব করা হচ্ছে..." };
-        _pbStorage = new ProgressBar { Width = 710, Height = 16, Minimum = 0, Maximum = 100, Value = 5, Margin = new Padding(0, 6, 0, 6) };
+        _pbStorage = new ProgressBar { Width = 710, Height = 16, Minimum = 0, Maximum = 100, Value = 5, Margin = new Padding(0, 6, 0, 4) };
+        _lblCacheInfo = new Label { AutoSize = true, Font = new Font("Segoe UI", 8.5f), ForeColor = _textDim, Text = "অস্থায়ী ক্যাশ (camlab_*): 0.0 KB", Margin = new Padding(0, 0, 0, 6) };
+        var storBtnRow = new FlowLayoutPanel { Width = 710, AutoSize = true, WrapContents = false };
         var btnOpenVaultLoc = CreateOutlineButton("📂 ভল্ট ফোল্ডার খুলুন (Downloads\\camlab\\vault)", 320);
         btnOpenVaultLoc.Click += (s, e) => { try { Process.Start("explorer.exe", _store.RootDir); } catch { } };
-        storFlow.Controls.AddRange(new Control[] { _lblStorageInfo, _pbStorage, btnOpenVaultLoc });
+        var btnCleanCache = CreateAccentButton("🧹 ক্যাশ পরিষ্কার", 160);
+        btnCleanCache.Height = 34;
+        btnCleanCache.Margin = new Padding(10, 0, 0, 0);
+        btnCleanCache.Click += (s, e) => CleanTempCache();
+        storBtnRow.Controls.AddRange(new Control[] { btnOpenVaultLoc, btnCleanCache });
+        storFlow.Controls.AddRange(new Control[] { _lblStorageInfo, _pbStorage, _lblCacheInfo, storBtnRow });
         storageBox.Controls.Add(storFlow);
         scroll.Controls.Add(storageBox);
 
         // Settings Card
-        var setBox = CreateSectionPanel("⚙️ অ্যাপ সেটিংস", 760, 270);
+        var setBox = CreateSectionPanel("⚙️ অ্যাপ সেটিংস ও প্রাইভেসি পিন", 760, 386);
         var setFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 4, 8, 4) };
 
         var r1 = new FlowLayoutPanel { Width = 720, AutoSize = true };
-        r1.Controls.Add(new Label { Text = "ডিফল্ট স্ক্যান ফিল্টার:", Width = 170, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        r1.Controls.Add(new Label { Text = "ডিফল্ট স্ক্যান ফিল্টার:", Width = 190, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
         _cbSetFilter = new ComboBox { Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
         foreach (var fn in FilterNames) _cbSetFilter.Items.Add(fn);
         _cbSetFilter.SelectedIndex = Math.Clamp(_store.Settings.DefaultFilter, 0, FilterNames.Length - 1);
@@ -1803,7 +1958,7 @@ public sealed partial class MainForm : Form
         setFlow.Controls.Add(r1);
 
         var r2 = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-        r2.Controls.Add(new Label { Text = "ডিফল্ট PDF পেজ সাইজ:", Width = 170, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        r2.Controls.Add(new Label { Text = "ডিফল্ট PDF পেজ সাইজ:", Width = 190, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
         _cbSetPdfSize = new ComboBox { Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
         _cbSetPdfSize.Items.AddRange(new object[] { "A4", "Letter", "Auto" });
         int szIdx = _cbSetPdfSize.Items.IndexOf(_store.Settings.PdfPageSize);
@@ -1812,8 +1967,36 @@ public sealed partial class MainForm : Form
         r2.Controls.Add(_cbSetPdfSize);
         setFlow.Controls.Add(r2);
 
+        var rPrefix = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        rPrefix.Controls.Add(new Label { Text = "🏷️ ডকুমেন্ট নাম প্রিফিক্স:", Width = 190, Padding = new Padding(0, 6, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        _txtDocPrefix = new TextBox { Width = 180, Font = new Font("Segoe UI", 10f), Text = _store.Settings.DocNamePrefix };
+        var btnSavePrefix = CreateOutlineButton("💾 প্রিফিক্স সেভ", 120);
+        btnSavePrefix.Height = 30;
+        btnSavePrefix.Margin = new Padding(8, 0, 0, 0);
+        btnSavePrefix.Click += (s, e) =>
+        {
+            _store.Settings.DocNamePrefix = string.IsNullOrWhiteSpace(_txtDocPrefix.Text) ? "camlab_" : _txtDocPrefix.Text.Trim();
+            _txtDocPrefix.Text = _store.Settings.DocNamePrefix;
+            _store.SaveSettings();
+            MessageBox.Show($"✅ ডকুমেন্ট নাম প্রিফিক্স \"{_store.Settings.DocNamePrefix}\" সংরক্ষিত হয়েছে!", "camlab");
+        };
+        rPrefix.Controls.AddRange(new Control[] { _txtDocPrefix, btnSavePrefix });
+        setFlow.Controls.Add(rPrefix);
+
+        var rPin = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        var btnSetPin = CreateAccentButton("🔐 মাস্টার পিন সেট", 168);
+        btnSetPin.Height = 34;
+        btnSetPin.Click += (s, e) => PromptSetMasterPin();
+        var btnClearPin = CreateOutlineButton("🔓 পিন মুছুন", 110);
+        btnClearPin.Height = 34;
+        btnClearPin.Margin = new Padding(8, 0, 0, 0);
+        btnClearPin.Click += (s, e) => PromptRemoveMasterPin();
+        _lblPinStatus = new Label { AutoSize = true, Padding = new Padding(10, 8, 0, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = _tealDark };
+        rPin.Controls.AddRange(new Control[] { btnSetPin, btnClearPin, _lblPinStatus });
+        setFlow.Controls.Add(rPin);
+
         var r3 = new FlowLayoutPanel { Width = 720, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
-        _lblSetPdfQuality = new Label { Text = $"PDF কোয়ালিটি: {_store.Settings.PdfQuality}%", Width = 170, Padding = new Padding(0, 8, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        _lblSetPdfQuality = new Label { Text = $"PDF কোয়ালিটি: {_store.Settings.PdfQuality}%", Width = 190, Padding = new Padding(0, 8, 0, 0), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
         _tbSetPdfQuality = new TrackBar { Width = 240, Minimum = 30, Maximum = 100, Value = Math.Clamp(_store.Settings.PdfQuality, 30, 100), TickFrequency = 10 };
         _tbSetPdfQuality.Scroll += (s, e) =>
         {
@@ -1896,6 +2079,221 @@ public sealed partial class MainForm : Form
         _lblStorageInfo.Text = $"সক্রিয় ডকুমেন্ট: {stats.ActiveDocs}টি  •  ট্র্যাশে: {stats.TrashedDocs}টি  •  ব্যবহৃত জায়গা: {stats.TotalMb:0.00} MB";
         _pbStorage.Value = Math.Clamp((int)Math.Round(stats.TotalMb / 5.0), 2, 100);
         _txtProfileName.Text = _store.Settings.UserName;
+        if (_txtDocPrefix != null)
+            _txtDocPrefix.Text = string.IsNullOrWhiteSpace(_store.Settings.DocNamePrefix) ? "camlab_" : _store.Settings.DocNamePrefix;
+        if (_lblPinStatus != null)
+            _lblPinStatus.Text = string.IsNullOrWhiteSpace(_store.Settings.MasterPin)
+                ? "মাস্টার পিন: সেট করা নেই"
+                : $"মাস্টার পিন: সক্রিয় ({new string('•', _store.Settings.MasterPin.Length)})";
+        if (_lblCacheInfo != null)
+        {
+            var (cacheFiles, cacheKb) = GetCamlabCacheStats();
+            _lblCacheInfo.Text = $"অস্থায়ী ক্যাশ (Temp\\camlab_*): {cacheFiles}টি ফাইল • {cacheKb:0.1} KB";
+        }
+    }
+
+    // =========================================================================
+    // MODULES 4, 5, 6, 8 DIALOG LAUNCHERS, PIN LOCK & CACHE CLEANER
+    // =========================================================================
+    private void OpenReceiptTrackerDialog()
+    {
+        using var dlg = new ReceiptTrackerDialog(_store.RootDir, SaveCopyToVault);
+        dlg.ShowDialog(this);
+    }
+
+    private void OpenObjectCounterDialog()
+    {
+        using var dlg = new ObjectCounterDialog(SaveCopyToVault);
+        dlg.ShowDialog(this);
+    }
+
+    private void OpenTextToPdfDialog()
+    {
+        using var dlg = new TextToPdfDialog(
+            _store.Settings.DocNamePrefix,
+            _store.Settings.PdfQuality,
+            SaveCopyToVault,
+            (title, pages) =>
+            {
+                var filters = Enumerable.Repeat(0, pages.Count).ToList();
+                var zeros = Enumerable.Repeat(0, pages.Count).ToList();
+                _store.SaveDocument(null, title, null, new List<string>(), pages, filters, zeros, zeros);
+                RefreshAllDocumentViews();
+            });
+        dlg.ShowDialog(this);
+    }
+
+    private string? PromptPinDialog(string title, string prompt)
+    {
+        using var dlg = new Form
+        {
+            Text = title,
+            Size = new Size(370, 180),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            Padding = new Padding(14),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        var lbl = new Label { Dock = DockStyle.Top, Height = 28, Text = prompt, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        var txt = new TextBox
+        {
+            Dock = DockStyle.Top,
+            UseSystemPasswordChar = true,
+            MaxLength = 6,
+            PlaceholderText = "৪–৬ সংখ্যার পিন",
+            Font = new Font("Segoe UI", 12f, FontStyle.Bold)
+        };
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
+        var ok = CreateAccentButton("নিশ্চিত করুন", 110);
+        ok.DialogResult = DialogResult.OK;
+        var cancel = CreateOutlineButton("বাতিল", 82);
+        cancel.DialogResult = DialogResult.Cancel;
+        bottom.Controls.AddRange(new Control[] { ok, cancel });
+
+        dlg.Controls.Add(txt);
+        dlg.Controls.Add(lbl);
+        dlg.Controls.Add(bottom);
+        dlg.AcceptButton = ok;
+
+        return dlg.ShowDialog(this) == DialogResult.OK ? txt.Text.Trim() : null;
+    }
+
+    private bool VerifyMasterPinForAccess(string prompt)
+    {
+        if (string.IsNullOrWhiteSpace(_store.Settings.MasterPin))
+            return true;
+
+        string? entered = PromptPinDialog("🔐 পিন যাচাই", prompt);
+        if (entered == null) return false;
+
+        if (!string.Equals(entered, _store.Settings.MasterPin, StringComparison.Ordinal))
+        {
+            MessageBox.Show("❌ ভুল পিন! আবার চেষ্টা করুন।", "camlab", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+        return true;
+    }
+
+    private bool PromptSetMasterPin()
+    {
+        if (!string.IsNullOrWhiteSpace(_store.Settings.MasterPin))
+        {
+            if (!VerifyMasterPinForAccess("বর্তমান মাস্টার পিন লিখুন:"))
+                return false;
+        }
+
+        string? pin1 = PromptPinDialog("🔐 মাস্টার পিন সেট করুন", "নতুন ৪–৬ সংখ্যার পিন লিখুন:");
+        if (pin1 == null) return false;
+        if (pin1.Length < 4 || pin1.Length > 6 || !pin1.All(char.IsDigit))
+        {
+            MessageBox.Show("পিন অবশ্যই ৪ থেকে ৬ সংখ্যার (0-9) হতে হবে।", "camlab", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+
+        string? pin2 = PromptPinDialog("🔐 পিন নিশ্চিত করুন", "একই পিন আবার লিখুন:");
+        if (pin2 == null) return false;
+        if (!string.Equals(pin1, pin2, StringComparison.Ordinal))
+        {
+            MessageBox.Show("❌ দুটি পিন মেলেনি! আবার চেষ্টা করুন।", "camlab", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+
+        _store.Settings.MasterPin = pin1;
+        _store.SaveSettings();
+        RefreshMeView();
+        MessageBox.Show("✅ মাস্টার পিন সফলভাবে সেট করা হয়েছে!", "camlab");
+        return true;
+    }
+
+    private void PromptRemoveMasterPin()
+    {
+        if (string.IsNullOrWhiteSpace(_store.Settings.MasterPin))
+        {
+            MessageBox.Show("কোনো মাস্টার পিন সেট করা নেই।", "camlab");
+            return;
+        }
+        if (!VerifyMasterPinForAccess("মাস্টার পিন সরাতে বর্তমান পিন লিখুন:"))
+            return;
+
+        _store.Settings.MasterPin = "";
+        _store.SaveSettings();
+        foreach (var d in _store.Index.Documents.Where(d => d.Locked))
+            d.Locked = false;
+        _store.SaveIndex();
+        RefreshAllDocumentViews();
+        RefreshMeView();
+        MessageBox.Show("🔓 মাস্টার পিন মুছে ফেলা হয়েছে এবং সব লক করা ডকুমেন্ট আনলক করা হয়েছে।", "camlab");
+    }
+
+    private void ToggleDocumentPinLock(DocRecord doc)
+    {
+        if (!doc.Locked)
+        {
+            if (string.IsNullOrWhiteSpace(_store.Settings.MasterPin))
+            {
+                if (!PromptSetMasterPin()) return;
+            }
+            _store.SetDocumentLocked(doc.Id, true);
+            RefreshAllDocumentViews();
+            MessageBox.Show($"🔒 \"{doc.Title}\" পিন দিয়ে লক করা হয়েছে!", "camlab");
+        }
+        else
+        {
+            if (!VerifyMasterPinForAccess($"\"{doc.Title}\" আনলক করতে পিন দিন:"))
+                return;
+            _store.SetDocumentLocked(doc.Id, false);
+            RefreshAllDocumentViews();
+            MessageBox.Show($"🔓 \"{doc.Title}\" আনলক করা হয়েছে!", "camlab");
+        }
+    }
+
+    private static (int FileCount, double TotalKb) GetCamlabCacheStats()
+    {
+        int count = 0;
+        long bytes = 0;
+        try
+        {
+            string tempDir = Path.GetTempPath();
+            foreach (string f in Directory.EnumerateFiles(tempDir, "camlab_*"))
+            {
+                try
+                {
+                    bytes += new FileInfo(f).Length;
+                    count++;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return (count, bytes / 1024.0);
+    }
+
+    private void CleanTempCache()
+    {
+        int removed = 0;
+        long freedBytes = 0;
+        try
+        {
+            string tempDir = Path.GetTempPath();
+            foreach (string f in Directory.EnumerateFiles(tempDir, "camlab_*"))
+            {
+                try
+                {
+                    long len = new FileInfo(f).Length;
+                    File.Delete(f);
+                    removed++;
+                    freedBytes += len;
+                }
+                catch { }
+            }
+        }
+        catch { }
+
+        RefreshStorageBadges();
+        RefreshMeView();
+        MessageBox.Show($"✅ ক্যাশ পরিষ্কার সম্পন্ন!\n{removed}টি অস্থায়ী ফাইল ({freedBytes / 1024.0:0.1} KB) মুছে ফেলা হয়েছে।", "camlab");
     }
 
     // =========================================================================

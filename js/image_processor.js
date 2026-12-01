@@ -582,9 +582,252 @@ class ImageProcessor {
                 // Convolution Sharpen
                 ImageProcessor.applySharpen(imageData);
                 break;
+
+            case 'erase_handwriting':
+                ImageProcessor.applyEraseHandwritingData(imageData);
+                break;
+
+            case 'demoire':
+                ImageProcessor.applyRemoveMoireData(imageData);
+                break;
+
+            case 'hd_restore':
+                ImageProcessor.applyHdRestoreData(imageData);
+                break;
         }
 
         return imageData;
+    }
+
+    /**
+     * Module 1: Erase Handwriting (wrongscan) — 100% offline
+     * Suppresses blue/red/green ballpoint ink (high chroma/saturation or strong R/B/G color cast)
+     * to pure white #FFFFFF while darkening low-saturation black printed text sharply.
+     */
+    static applyEraseHandwritingData(imageData) {
+        const d = imageData.data;
+        const len = d.length;
+        for (let i = 0; i < len; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            const chroma = maxC - minC;
+            const satPct = maxC > 0 ? (chroma / maxC) * 100 : 0;
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+            const isBlueInk = (b - r) > 22;
+            const isRedInk = (r - b) > 24;
+            const isGreenInk = (g - Math.max(r, b)) > 20;
+            const isHighSatInk = (chroma > 28 && satPct > 45) || chroma > 45;
+
+            if (isBlueInk || isRedInk || isGreenInk || isHighSatInk) {
+                d[i] = 255;
+                d[i + 1] = 255;
+                d[i + 2] = 255;
+            } else if (lum < 130 && chroma < 35) {
+                // Darken low-saturation black printed question text for crisp output
+                const dark = Math.max(0, Math.round(lum * 0.55 - 10));
+                d[i] = dark;
+                d[i + 1] = dark;
+                d[i + 2] = dark;
+            } else if (lum > 168) {
+                // Whiten paper background seamlessly
+                d[i] = 255;
+                d[i + 1] = 255;
+                d[i + 2] = 255;
+            } else {
+                // Smooth crisp anti-aliased edge transition for printed glyphs
+                const v = Math.min(255, Math.max(0, Math.round((lum - 130) * 3.5 + 118)));
+                d[i] = v;
+                d[i + 1] = v;
+                d[i + 2] = v;
+            }
+        }
+        return imageData;
+    }
+
+    static eraseHandwriting(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyEraseHandwritingData(imgData);
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * Module 2A: Screen De-Moiré — 100% offline
+     * Separates YCbCr channels, applies 5x5 separable smoothing to Cb/Cr chroma (eliminates rainbow
+     * moiré banding), applies edge-preserving bilateral filtering on Y luminance to preserve sharp
+     * text strokes, and lifts contrast slightly.
+     */
+    static applyRemoveMoireData(imageData) {
+        const w = imageData.width;
+        const h = imageData.height;
+        const d = imageData.data;
+        const n = w * h;
+
+        const yBuf = new Float32Array(n);
+        const cbBuf = new Float32Array(n);
+        const crBuf = new Float32Array(n);
+
+        for (let i = 0, p = 0; i < n; i++, p += 4) {
+            const r = d[p], g = d[p + 1], b = d[p + 2];
+            yBuf[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+            cbBuf[i] = -0.168736 * r - 0.331264 * g + 0.5 * b + 128;
+            crBuf[i] = 0.5 * r - 0.418688 * g - 0.081312 * b + 128;
+        }
+
+        // Separable 5-tap Gaussian blur [1, 4, 6, 4, 1] / 16 for chroma channels
+        const blurChannel5 = (src) => {
+            const tmp = new Float32Array(n);
+            const out = new Float32Array(n);
+            for (let y = 0; y < h; y++) {
+                const row = y * w;
+                for (let x = 0; x < w; x++) {
+                    const xm2 = x > 1 ? x - 2 : 0;
+                    const xm1 = x > 0 ? x - 1 : 0;
+                    const xp1 = x + 1 < w ? x + 1 : w - 1;
+                    const xp2 = x + 2 < w ? x + 2 : w - 1;
+                    tmp[row + x] = (src[row + xm2] + 4 * src[row + xm1] + 6 * src[row + x] + 4 * src[row + xp1] + src[row + xp2]) * 0.0625;
+                }
+            }
+            for (let y = 0; y < h; y++) {
+                const ym2 = (y > 1 ? y - 2 : 0) * w;
+                const ym1 = (y > 0 ? y - 1 : 0) * w;
+                const y0 = y * w;
+                const yp1 = (y + 1 < h ? y + 1 : h - 1) * w;
+                const yp2 = (y + 2 < h ? y + 2 : h - 1) * w;
+                for (let x = 0; x < w; x++) {
+                    out[y0 + x] = (tmp[ym2 + x] + 4 * tmp[ym1 + x] + 6 * tmp[y0 + x] + 4 * tmp[yp1 + x] + tmp[yp2 + x]) * 0.0625;
+                }
+            }
+            return out;
+        };
+
+        // Two passes of chroma smoothing strongly suppress rainbow moiré fringes
+        const cbSmooth = blurChannel5(blurChannel5(cbBuf));
+        const crSmooth = blurChannel5(blurChannel5(crBuf));
+
+        // 3x3 edge-preserving bilateral filter on Y to tame fine pixel-grid ripples while preserving text
+        const yOut = new Float32Array(n);
+        const invTwoSigma2 = 1 / (2 * 24 * 24);
+        for (let y = 0; y < h; y++) {
+            const y0 = y > 0 ? y - 1 : 0;
+            const y1 = y + 1 < h ? y + 1 : h - 1;
+            for (let x = 0; x < w; x++) {
+                const idx = y * w + x;
+                const center = yBuf[idx];
+                const x0 = x > 0 ? x - 1 : 0;
+                const x1 = x + 1 < w ? x + 1 : w - 1;
+                let wSum = 0;
+                let vSum = 0;
+                for (let ny = y0; ny <= y1; ny++) {
+                    const rowOff = ny * w;
+                    for (let nx = x0; nx <= x1; nx++) {
+                        const val = yBuf[rowOff + nx];
+                        const diff = val - center;
+                        const weight = (nx === x && ny === y) ? 2.0 : Math.exp(-(diff * diff) * invTwoSigma2);
+                        vSum += val * weight;
+                        wSum += weight;
+                    }
+                }
+                // Slight contrast lift
+                const yf = wSum > 0 ? (vSum / wSum) : center;
+                yOut[idx] = Math.min(255, Math.max(0, 1.08 * (yf - 128) + 132));
+            }
+        }
+
+        // Convert YCbCr back to RGB
+        for (let i = 0, p = 0; i < n; i++, p += 4) {
+            const Y = yOut[i];
+            const Cb = cbSmooth[i] - 128;
+            const Cr = crSmooth[i] - 128;
+            d[p] = Math.min(255, Math.max(0, Math.round(Y + 1.402 * Cr)));
+            d[p + 1] = Math.min(255, Math.max(0, Math.round(Y - 0.344136 * Cb - 0.714136 * Cr)));
+            d[p + 2] = Math.min(255, Math.max(0, Math.round(Y + 1.772 * Cb)));
+        }
+        return imageData;
+    }
+
+    static removeMoire(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyRemoveMoireData(imgData);
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * Module 2B: HD Sharpen Restore — 100% offline
+     * Unsharp Mask (original + 1.35 * (original - gaussianBlur(original))) + local contrast boost
+     */
+    static applyHdRestoreData(imageData) {
+        const w = imageData.width;
+        const h = imageData.height;
+        const d = imageData.data;
+        const n = w * h;
+        const src = new Uint8ClampedArray(d);
+        const tmp = new Float32Array(n * 3);
+        const blur = new Float32Array(n * 3);
+
+        // Horizontal 5-tap Gaussian [1, 4, 6, 4, 1] / 16
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            for (let x = 0; x < w; x++) {
+                const xm2 = (row + (x > 1 ? x - 2 : 0)) * 4;
+                const xm1 = (row + (x > 0 ? x - 1 : 0)) * 4;
+                const x0 = (row + x) * 4;
+                const xp1 = (row + (x + 1 < w ? x + 1 : w - 1)) * 4;
+                const xp2 = (row + (x + 2 < w ? x + 2 : w - 1)) * 4;
+                const outIdx = (row + x) * 3;
+                for (let c = 0; c < 3; c++) {
+                    tmp[outIdx + c] = (src[xm2 + c] + 4 * src[xm1 + c] + 6 * src[x0 + c] + 4 * src[xp1 + c] + src[xp2 + c]) * 0.0625;
+                }
+            }
+        }
+
+        // Vertical 5-tap Gaussian [1, 4, 6, 4, 1] / 16
+        for (let y = 0; y < h; y++) {
+            const ym2 = (y > 1 ? y - 2 : 0) * w;
+            const ym1 = (y > 0 ? y - 1 : 0) * w;
+            const y0 = y * w;
+            const yp1 = (y + 1 < h ? y + 1 : h - 1) * w;
+            const yp2 = (y + 2 < h ? y + 2 : h - 1) * w;
+            for (let x = 0; x < w; x++) {
+                const o = (y0 + x) * 3;
+                const i1 = (ym2 + x) * 3;
+                const i2 = (ym1 + x) * 3;
+                const i3 = (y0 + x) * 3;
+                const i4 = (yp1 + x) * 3;
+                const i5 = (yp2 + x) * 3;
+                for (let c = 0; c < 3; c++) {
+                    blur[o + c] = (tmp[i1 + c] + 4 * tmp[i2 + c] + 6 * tmp[i3 + c] + 4 * tmp[i4 + c] + tmp[i5 + c]) * 0.0625;
+                }
+            }
+        }
+
+        // Unsharp mask (amount = 1.35) + local contrast boost (1.14)
+        const amount = 1.35;
+        for (let i = 0, p = 0, bIdx = 0; i < n; i++, p += 4, bIdx += 3) {
+            for (let c = 0; c < 3; c++) {
+                const orig = src[p + c];
+                const sharp = orig + amount * (orig - blur[bIdx + c]);
+                const boosted = 1.14 * (sharp - 128) + 128;
+                d[p + c] = boosted < 0 ? 0 : (boosted > 255 ? 255 : Math.round(boosted));
+            }
+        }
+        return imageData;
+    }
+
+    static hdRestoreSharpen(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyHdRestoreData(imgData);
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
     }
 
     /**

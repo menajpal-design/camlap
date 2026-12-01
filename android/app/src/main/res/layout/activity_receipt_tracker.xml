@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F5F7FA"
+    android:fitsSystemWindows="true">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FFFFFF"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:gravity="center_vertical"
+        android:elevation="2dp">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_receipt_back"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="← পেছনে"
+            android:textAllCaps="false"
+            android:background="@drawable/bg_btn_outline"
+            android:textColor="#0F172A"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:text="🧾 রসিদ ও খরচ"
+            android:textColor="#0F172A"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_receipt_export_csv"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="📊 Excel CSV"
+            android:textAllCaps="false"
+            android:textColor="#00896C"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:background="@drawable/bg_chip" />
+    </LinearLayout>
+
+    <!-- Running Total Expense Summary Banner -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_pill_teal"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="মোট খরচ (Total Expense)"
+            android:textColor="#E2F7F0"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tv_receipt_total_amount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="৳ 0.00"
+            android:textColor="#FFFFFF"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_receipt_count_meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="0টি সংরক্ষিত রসিদ"
+            android:textColor="#CCFBF1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Action Buttons -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_receipt_camera"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1.15"
+            android:layout_marginEnd="6dp"
+            android:text="📷 রসিদ স্ক্যান"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:background="@drawable/bg_btn_primary" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_receipt_gallery"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:text="🖼️ গ্যালারি"
+            android:textAllCaps="false"
+            android:textColor="#0F172A"
+            android:textSize="12sp"
+            android:background="@drawable/bg_btn_outline" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btn_receipt_manual"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:text="➕ ম্যানুয়াল"
+            android:textAllCaps="false"
+            android:textColor="#00896C"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:background="@drawable/bg_chip" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/pb_receipt"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:indeterminate="true"
+        android:progressTint="#00A884"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tv_receipt_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp"
+        android:text="রসিদের ছবি স্ক্যান করুন — তারিখ, প্রতিষ্ঠান ও মোট টাকা অটো-শনাক্ত হবে"
+        android:textColor="#64748B"
+        android:textSize="12sp" />
+
+    <!-- Scrollable Ledger -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="24dp">
+
+            <TextView
+                android:id="@+id/tv_receipt_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center"
+                android:padding="28dp"
+                android:text="🧾 এখনো কোনো রসিদ যোগ করা হয়নি।\nউপরের 📷 রসিদ স্ক্যান বাটনে চাপ দিন!"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:id="@+id/receipt_list_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
