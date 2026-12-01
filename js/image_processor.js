@@ -295,10 +295,17 @@ class ImageProcessor {
                 ];
                 corners.splice(0, corners.length, ...fallbackCorners);
             } else {
-                // Stage 3: Center-Seeded BFS Paper FloodFill (catches A4 sheet on any desk/bed/wood surface)
-                const cx = Math.floor(dw / 2);
-                const cy = Math.floor(dh / 2);
-                const seedIdx = cy * dw + cx;
+                // Stage 3: Clean-Paper-Seeded BFS FloodFill (picks brightest non-ink paper pixel in center 30% + checks rectangularity)
+                let seedX = Math.floor(dw / 2), seedY = Math.floor(dh / 2), bestLum = -1;
+                const sx0 = Math.floor(dw * 0.35), sx1 = Math.floor(dw * 0.65);
+                const sy0 = Math.floor(dh * 0.35), sy1 = Math.floor(dh * 0.65);
+                for (let y = sy0; y <= sy1; y += 2) {
+                    for (let x = sx0; x <= sx1; x += 2) {
+                        const l = dilated[y * dw + x];
+                        if (l > bestLum) { bestLum = l; seedX = x; seedY = y; }
+                    }
+                }
+                const seedIdx = seedY * dw + seedX;
                 const seedLum = dilated[seedIdx];
                 const seedP = seedIdx * 4;
                 const seedR = d[seedP], seedG = d[seedP + 1], seedB = d[seedP + 2];
@@ -309,7 +316,7 @@ class ImageProcessor {
                 queue[qTail++] = seedIdx;
                 visited[seedIdx] = 1;
 
-                let pMinX = cx, pMaxX = cx, pMinY = cy, pMaxY = cy, pHits = 0;
+                let pMinX = seedX, pMaxX = seedX, pMinY = seedY, pMaxY = seedY, pHits = 0;
                 while (qHead < qTail) {
                     const cur = queue[qHead++];
                     const x = cur % dw;
@@ -332,14 +339,16 @@ class ImageProcessor {
                         const lumDiff = Math.abs(dilated[n] - seedLum);
                         const np = n * 4;
                         const colDiff = Math.abs(d[np] - seedR) + Math.abs(d[np + 1] - seedG) + Math.abs(d[np + 2] - seedB);
-                        if (lumDiff < 32 && colDiff < 95) {
+                        if (lumDiff < 28 && colDiff < 82) {
                             visited[n] = 1;
                             queue[qTail++] = n;
                         }
                     }
                 }
                 const ratio = pHits / Math.max(1, dw * dh);
-                if (ratio >= 0.12 && ratio <= 0.94 && (pMaxX - pMinX) > dw * 0.24 && (pMaxY - pMinY) > dh * 0.24) {
+                const boxArea = Math.max(1, (pMaxX - pMinX + 1) * (pMaxY - pMinY + 1));
+                const rectangularity = pHits / boxArea;
+                if (ratio >= 0.14 && ratio <= 0.92 && rectangularity >= 0.68 && (pMaxX - pMinX) > dw * 0.24 && (pMaxY - pMinY) > dh * 0.24) {
                     fallbackDetected = true;
                     const fx0 = pMinX * invScale, fx1 = pMaxX * invScale;
                     const fy0 = pMinY * invScale, fy1 = pMaxY * invScale;

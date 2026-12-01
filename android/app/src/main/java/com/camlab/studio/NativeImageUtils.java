@@ -726,19 +726,120 @@ public final class NativeImageUtils {
         return sorted;
     }
 
-    private static PointF[] extractQuadFromContours(List<MatOfPoint> contours, int sw, int sh) {
+    private static final class ScoredQuad {
+        final PointF[] quad;
+        final double score;
+        ScoredQuad(PointF[] quad, double score) {
+            this.quad = quad;
+            this.score = score;
+        }
+    }
+
+    private static double polygonArea(Point[] pts) {
+        double a = 0;
+        for (int i = 0; i < 4; i++) {
+            Point p1 = pts[i];
+            Point p2 = pts[(i + 1) % 4];
+            a += (p1.x * p2.y - p2.x * p1.y);
+        }
+        return Math.abs(a) * 0.5;
+    }
+
+    private static double cornerAngleDeg(Point prev, Point cur, Point next) {
+        double ax = prev.x - cur.x, ay = prev.y - cur.y;
+        double bx = next.x - cur.x, by = next.y - cur.y;
+        double la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la < 1e-3 || lb < 1e-3) return 0;
+        double cos = Math.max(-1.0, Math.min(1.0, (ax * bx + ay * by) / (la * lb)));
+        return Math.toDegrees(Math.acos(cos));
+    }
+
+    /**
+     * Scores a 4-corner candidate quad by:
+     * 1) Edge gradient support along all 4 sides (real paper borders sit on strong gradients)
+     * 2) Rectangularity (contourArea / quadArea >= 0.72)
+     * 3) Corner angle validity (all 4 angles within 55..125 degrees)
+     * 4) Area & centering prior
+     */
+    private static double evaluateQuadCandidate(Point[] pts, double contourArea, byte[] gradBytes, int sw, int sh) {
         double totalArea = sw * (double) sh;
-        double minArea = totalArea * 0.12;
-        double maxArea = totalArea * 0.96;
+        double qArea = polygonArea(pts);
+        if (qArea < totalArea * 0.14 || qArea > totalArea * 0.94) return -1;
+
+        double rectangularity = Math.min(1.0, contourArea / Math.max(1.0, qArea));
+        if (rectangularity < 0.72) return -1;
+
+        double topW = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        double botW = Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y);
+        double leftH = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
+        double rightH = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+        double avgW = (topW + botW) * 0.5;
+        double avgH = (leftH + rightH) * 0.5;
+        if (avgW < sw * 0.22 || avgH < sh * 0.22) return -1;
+        double aspect = avgW / Math.max(1.0, avgH);
+        if (aspect < 0.38 || aspect > 2.6) return -1;
+
+        // Check all 4 interior angles (real perspective A4/ID/Book corners are ~60..120 deg)
+        double anglePenalty = 0;
+        for (int i = 0; i < 4; i++) {
+            double ang = cornerAngleDeg(pts[(i + 3) % 4], pts[i], pts[(i + 1) % 4]);
+            if (ang < 52 || ang > 128) return -1;
+            anglePenalty += Math.abs(90.0 - ang) / 38.0;
+        }
+        double angleScore = Math.max(0.0, 1.0 - (anglePenalty / 4.0));
+
+        // Sample gradient magnitude along all 4 sides (20 points per side, checking 3x3 neighborhood max)
+        double sideSupportSum = 0;
+        int strongSides = 0;
+        for (int side = 0; side < 4; side++) {
+            Point p0 = pts[side];
+            Point p1 = pts[(side + 1) % 4];
+            double sideGrad = 0;
+            int samples = 20;
+            for (int s = 1; s < samples; s++) {
+                double t = (double) s / samples;
+                int px = Math.max(1, Math.min(sw - 2, (int) Math.round(p0.x + (p1.x - p0.x) * t)));
+                int py = Math.max(1, Math.min(sh - 2, (int) Math.round(p0.y + (p1.y - p0.y) * t)));
+                int maxG = 0;
+                for (int dy = -1; dy <= 1; dy++) {
+                    int row = (py + dy) * sw;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int g = gradBytes[row + px + dx] & 0xFF;
+                        if (g > maxG) maxG = g;
+                    }
+                }
+                sideGrad += maxG;
+            }
+            double avgSideGrad = sideGrad / (samples - 1);
+            if (avgSideGrad >= 24.0) strongSides++;
+            sideSupportSum += Math.min(1.0, avgSideGrad / 75.0);
+        }
+        if (strongSides < 2) return -1;
+        double edgeScore = sideSupportSum / 4.0;
+
+        // Centering + ideal area bonus (documents usually cover 22%..82% and sit near center)
+        double cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) * 0.25 / sw;
+        double cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) * 0.25 / sh;
+        double centerDist = Math.hypot(cx - 0.5, cy - 0.5);
+        double centerScore = Math.max(0.0, 1.0 - centerDist * 1.6);
+        double areaFrac = qArea / totalArea;
+        double areaScore = (areaFrac >= 0.22 && areaFrac <= 0.85) ? 1.0 : 0.72;
+
+        return edgeScore * 0.50 + rectangularity * 0.25 + angleScore * 0.15 + (centerScore * 0.5 + areaScore * 0.5) * 0.10;
+    }
+
+    private static void collectScoredQuads(List<MatOfPoint> contours, byte[] gradBytes, int sw, int sh, List<ScoredQuad> outList) {
+        double totalArea = sw * (double) sh;
+        double minArea = totalArea * 0.14;
+        double maxArea = totalArea * 0.94;
 
         contours.sort((a, b) -> Double.compare(Imgproc.contourArea(b), Imgproc.contourArea(a)));
-        for (int i = 0; i < Math.min(6, contours.size()); i++) {
+        for (int i = 0; i < Math.min(5, contours.size()); i++) {
             MatOfPoint cnt = contours.get(i);
             double area = Imgproc.contourArea(cnt);
             if (area < minArea) break;
             if (area > maxArea) continue;
 
-            // Compute convex hull so fingers/shadows on border don't break the 4-corner polygon
             org.opencv.core.MatOfInt hullIdx = new org.opencv.core.MatOfInt();
             Imgproc.convexHull(cnt, hullIdx);
             Point[] cntPts = cnt.toArray();
@@ -749,29 +850,58 @@ public final class NativeImageUtils {
 
             MatOfPoint2f hull2f = new MatOfPoint2f(hullPts);
             double peri = Imgproc.arcLength(hull2f, true);
-            for (double eps : new double[]{0.02, 0.035, 0.05, 0.07}) {
+            boolean addedPoly = false;
+            for (double eps : new double[]{0.02, 0.035, 0.055}) {
                 MatOfPoint2f approx = new MatOfPoint2f();
                 Imgproc.approxPolyDP(hull2f, approx, eps * peri, true);
                 if (approx.total() == 4) {
                     Point[] pts = orderQuadPoints(approx.toArray());
-                    hull2f.release();
+                    double sc = evaluateQuadCandidate(pts, area, gradBytes, sw, sh);
+                    if (sc > 0.35) {
+                        outList.add(new ScoredQuad(normalizeQuad(pts, sw, sh), sc));
+                        addedPoly = true;
+                    }
                     approx.release();
-                    return normalizeQuad(pts, sw, sh);
+                    if (addedPoly) break;
+                } else {
+                    approx.release();
                 }
-                approx.release();
             }
 
-            // Fallback: Rotated minimum-area bounding rectangle of the document contour
-            if (area >= totalArea * 0.18) {
+            if (!addedPoly && area >= totalArea * 0.20) {
                 org.opencv.core.RotatedRect rr = Imgproc.minAreaRect(hull2f);
                 Point[] rectPts = new Point[4];
                 rr.points(rectPts);
-                hull2f.release();
-                return normalizeQuad(orderQuadPoints(rectPts), sw, sh);
+                Point[] ordered = orderQuadPoints(rectPts);
+                double sc = evaluateQuadCandidate(ordered, area, gradBytes, sw, sh);
+                if (sc > 0.38) {
+                    outList.add(new ScoredQuad(normalizeQuad(ordered, sw, sh), sc * 0.94));
+                }
             }
             hull2f.release();
         }
-        return null;
+    }
+
+    /**
+     * Picks a clean paper seed inside the center 30% (brightest non-ink pixel) so floodFill never seeds on black printed text!
+     */
+    private static Point findCleanPaperSeed(Mat closedGray, int sw, int sh) {
+        int x0 = (int) (sw * 0.35), x1 = (int) (sw * 0.65);
+        int y0 = (int) (sh * 0.35), y1 = (int) (sh * 0.65);
+        byte[] g = new byte[sw * sh];
+        closedGray.get(0, 0, g);
+        int bestX = sw / 2, bestY = sh / 2, bestLum = -1;
+        for (int y = y0; y <= y1; y += 3) {
+            for (int x = x0; x <= x1; x += 3) {
+                int lum = g[y * sw + x] & 0xFF;
+                if (lum > bestLum) {
+                    bestLum = lum;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        }
+        return new Point(bestX, bestY);
     }
 
     private static PointF[] normalizeQuad(Point[] pts, int sw, int sh) {
@@ -786,12 +916,9 @@ public final class NativeImageUtils {
     }
 
     /**
-     * CamScanner-grade 4-stage A4/Document quad detector:
-     * Stage 1: HSV Saturation + Value + Grayscale multi-channel Canny + MORPH_CLOSE (catches white A4 on beige/wood/colored desks)
-     * Stage 2: Adaptive Threshold + MORPH_CLOSE (catches A4 under uneven shadows)
-     * Stage 3: Otsu Bright-Paper Segmentation
-     * Stage 4: Pure-Java border-contrast fallback (never silently fails if OpenCV is unavailable)
-     * Returns normalized [0..1] corners [TL, TR, BR, BL], or null if no document found.
+     * High-Precision Multi-Candidate Scored A4/Document Quad Detector:
+     * Generates candidates from Clean-Seed RGB FloodFill (tol=22, 34), Multi-Channel Canny (Gray+Sat), and Otsu,
+     * then scores every candidate by Edge Gradient Support, Rectangularity, Corner Angles, and Centering to pick the true A4 border.
      */
     public static PointF[] detectDocumentQuadLive(Bitmap frame) {
         if (frame == null) return null;
@@ -810,8 +937,6 @@ public final class NativeImageUtils {
             Imgproc.resize(rgba, small, new Size(sw, sh));
             Mat rgb = new Mat();
             Imgproc.cvtColor(small, rgb, Imgproc.COLOR_RGBA2RGB);
-            Mat gray = new Mat();
-            Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY);
 
             // Erase interior printed text/lines so paper is a solid uniform region
             Mat closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(11, 11));
@@ -822,10 +947,49 @@ public final class NativeImageUtils {
             Mat closedGray = new Mat();
             Imgproc.cvtColor(closedRgb, closedGray, Imgproc.COLOR_RGB2GRAY);
 
-            // Stage 0 (Primary — Center-Seeded Paper FloodFill on text-erased RGB):
-            // Fills the connected A4 sheet from center (sw/2, sh/2) and stops cleanly at all 4 paper edges!
-            PointF[] out = null;
-            for (int tol : new int[]{18, 28, 40}) {
+            // Compute combined Gray + Saturation Sobel gradient magnitude for scoring true paper edges
+            Mat hsv = new Mat();
+            Imgproc.cvtColor(closedRgb, hsv, Imgproc.COLOR_RGB2HSV);
+            List<Mat> hsvCh = new ArrayList<>();
+            Core.split(hsv, hsvCh);
+
+            Mat gx = new Mat(), gy = new Mat(), absGx = new Mat(), absGy = new Mat(), gradGray = new Mat();
+            Imgproc.Sobel(closedGray, gx, CvType.CV_16S, 1, 0, 3);
+            Imgproc.Sobel(closedGray, gy, CvType.CV_16S, 0, 1, 3);
+            Core.convertScaleAbs(gx, absGx);
+            Core.convertScaleAbs(gy, absGy);
+            Core.addWeighted(absGx, 0.5, absGy, 0.5, 0, gradGray);
+
+            Mat sx = new Mat(), sy = new Mat(), absSx = new Mat(), absSy = new Mat(), gradSat = new Mat();
+            Imgproc.Sobel(hsvCh.get(1), sx, CvType.CV_16S, 1, 0, 3);
+            Imgproc.Sobel(hsvCh.get(1), sy, CvType.CV_16S, 0, 1, 3);
+            Core.convertScaleAbs(sx, absSx);
+            Core.convertScaleAbs(sy, absSy);
+            Core.addWeighted(absSx, 0.5, absSy, 0.5, 0, gradSat);
+
+            Mat gradMax = new Mat();
+            Core.max(gradGray, gradSat, gradMax);
+            byte[] gradBytes = new byte[sw * sh];
+            gradMax.get(0, 0, gradBytes);
+
+            List<ScoredQuad> candidates = new ArrayList<>();
+
+            // Candidate Source 1: Multi-channel Canny edges (Gray + Saturation)
+            Mat edgesGray = new Mat(), edgesSat = new Mat(), edges = new Mat();
+            Imgproc.Canny(closedGray, edgesGray, 25, 95);
+            Imgproc.Canny(hsvCh.get(1), edgesSat, 25, 95);
+            Core.bitwise_or(edgesGray, edgesSat, edges);
+            Mat bridgeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(7, 7));
+            Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, bridgeKernel);
+            Mat dilKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5));
+            Imgproc.dilate(edges, edges, dilKernel);
+            List<MatOfPoint> edgeContours = new ArrayList<>();
+            Imgproc.findContours(edges, edgeContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            collectScoredQuads(edgeContours, gradBytes, sw, sh, candidates);
+
+            // Candidate Source 2: Clean-Paper-Seeded RGB FloodFill at tol=22 and tol=34
+            Point paperSeed = findCleanPaperSeed(closedGray, sw, sh);
+            for (int tol : new int[]{22, 34}) {
                 Mat ffMask = Mat.zeros(sh + 2, sw + 2, CvType.CV_8UC1);
                 Mat ffWork = closedRgb.clone();
                 org.opencv.core.Rect compRect = new org.opencv.core.Rect();
@@ -833,7 +997,7 @@ public final class NativeImageUtils {
                 Imgproc.floodFill(
                         ffWork,
                         ffMask,
-                        new Point(sw / 2.0, sh / 2.0),
+                        paperSeed,
                         new org.opencv.core.Scalar(255, 255, 255),
                         compRect,
                         new org.opencv.core.Scalar(tol, tol, tol),
@@ -844,65 +1008,35 @@ public final class NativeImageUtils {
                 Imgproc.morphologyEx(innerMask, innerMask, Imgproc.MORPH_CLOSE, closeKernel);
                 List<MatOfPoint> ffContours = new ArrayList<>();
                 Imgproc.findContours(innerMask, ffContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                out = extractQuadFromContours(ffContours, sw, sh);
+                collectScoredQuads(ffContours, gradBytes, sw, sh, candidates);
                 ffWork.release();
                 ffMask.release();
                 innerMask.release();
-                if (out != null) break;
             }
 
-            // Stage 1: Multi-channel edges (Gray + HSV Saturation) if FloodFill didn't isolate paper
-            Mat hsv = null;
-            List<Mat> hsvCh = null;
-            Mat edgesGray = null, edgesSat = null, edges = null, bridgeKernel = null, dilKernel = null;
-            if (out == null) {
-                hsv = new Mat();
-                Imgproc.cvtColor(closedRgb, hsv, Imgproc.COLOR_RGB2HSV);
-                hsvCh = new ArrayList<>();
-                Core.split(hsv, hsvCh);
+            // Candidate Source 3: Otsu Bright-Paper Threshold
+            Mat thresh = new Mat();
+            Imgproc.threshold(closedGray, thresh, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
+            Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, closeKernel);
+            List<MatOfPoint> paperContours = new ArrayList<>();
+            Imgproc.findContours(thresh, paperContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+            collectScoredQuads(paperContours, gradBytes, sw, sh, candidates);
 
-                edgesGray = new Mat();
-                Imgproc.Canny(closedGray, edgesGray, 25, 95);
-                edgesSat = new Mat();
-                Imgproc.Canny(hsvCh.get(1), edgesSat, 25, 95);
-                edges = new Mat();
-                Core.bitwise_or(edgesGray, edgesSat, edges);
+            // Release all temporary OpenCV Mats
+            rgba.release(); small.release(); rgb.release(); closeKernel.release();
+            closedRgb.release(); closedGray.release(); hsv.release();
+            for (Mat m : hsvCh) m.release();
+            gx.release(); gy.release(); absGx.release(); absGy.release(); gradGray.release();
+            sx.release(); sy.release(); absSx.release(); absSy.release(); gradSat.release();
+            gradMax.release(); edgesGray.release(); edgesSat.release(); edges.release();
+            bridgeKernel.release(); dilKernel.release(); thresh.release();
 
-                bridgeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(7, 7));
-                Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_CLOSE, bridgeKernel);
-                dilKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5));
-                Imgproc.dilate(edges, edges, dilKernel);
-
-                List<MatOfPoint> edgeContours = new ArrayList<>();
-                Imgproc.findContours(edges, edgeContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                out = extractQuadFromContours(edgeContours, sw, sh);
+            // Select the highest-scoring verified document quad
+            ScoredQuad best = null;
+            for (ScoredQuad sq : candidates) {
+                if (best == null || sq.score > best.score) best = sq;
             }
-
-            // Stage 2: Otsu Bright-Paper Threshold
-            if (out == null) {
-                Mat thresh = new Mat();
-                Imgproc.threshold(closedGray, thresh, 0, 255, Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
-                Imgproc.morphologyEx(thresh, thresh, Imgproc.MORPH_CLOSE, closeKernel);
-                List<MatOfPoint> paperContours = new ArrayList<>();
-                Imgproc.findContours(thresh, paperContours, new Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
-                out = extractQuadFromContours(paperContours, sw, sh);
-                thresh.release();
-            }
-
-            rgba.release(); small.release(); rgb.release(); gray.release(); closeKernel.release();
-            closedRgb.release(); closedGray.release();
-            if (hsv != null) hsv.release();
-            if (hsvCh != null) for (Mat m : hsvCh) m.release();
-            if (edgesGray != null) edgesGray.release();
-            if (edgesSat != null) edgesSat.release();
-            if (edges != null) edges.release();
-            if (bridgeKernel != null) bridgeKernel.release();
-            if (dilKernel != null) dilKernel.release();
-
-            if (out == null) {
-                out = detectDocumentQuadJavaFallback(frame);
-            }
-            return out;
+            return best != null ? best.quad : null;
         } catch (Exception e) {
             return detectDocumentQuadJavaFallback(frame);
         }
