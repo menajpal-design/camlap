@@ -2442,7 +2442,7 @@ public final class NativeImageUtils {
      */
     public static Bitmap applyAiSuperFilter(Bitmap src) {
         if (src == null) return null;
-        if (!ensureOpenCV()) return applyDocumentFilter(src, "magic");
+        if (!ensureOpenCV()) return adjustBrightnessContrast(src, 10f, 1.24f);
         try {
             Mat rgba = new Mat();
             Utils.bitmapToMat(src, rgba);
@@ -2522,7 +2522,7 @@ public final class NativeImageUtils {
             blur.release(); sharp.release(); outRgba.release();
             return out;
         } catch (Exception e) {
-            return applyDocumentFilter(src, "magic");
+            return adjustBrightnessContrast(src, 10f, 1.24f);
         }
     }
 }
