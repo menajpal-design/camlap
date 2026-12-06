@@ -241,7 +241,10 @@ class AiDocDetector {
 
             if (!winner) return null;
 
-            const q = winner.quad;
+            let q = winner.quad;
+            if (typeof ImageProcessor !== 'undefined' && typeof ImageProcessor.refineQuadSubPixel === 'function') {
+                q = ImageProcessor.refineQuadSubPixel(sourceEl, q) || q;
+            }
             const tl = { x: Math.round(q[0].x * srcW), y: Math.round(q[0].y * srcH) };
             const tr = { x: Math.round(q[1].x * srcW), y: Math.round(q[1].y * srcH) };
             const br = { x: Math.round(q[2].x * srcW), y: Math.round(q[2].y * srcH) };

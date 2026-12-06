@@ -29,4 +29,5 @@ desktop/publish/
 # Large AI models downloaded automatically during CI release builds (avoids Git 100MB limit)
 models/u2net.onnx
 models/doc_aligner_fastvit_sa24.onnx
+models/tessdata/
 

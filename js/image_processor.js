@@ -788,6 +788,10 @@ class ImageProcessor {
             case 'restore_photo':
                 ImageProcessor.applyRestorePhotoData(imageData);
                 break;
+
+            case 'ai_super':
+                ImageProcessor.applyAiSuperFilterData(imageData);
+                break;
         }
 
         return imageData;
@@ -1189,6 +1193,324 @@ class ImageProcessor {
         const ctx = canvas.getContext('2d');
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         ImageProcessor.applyFilter(imgData, 'restore_photo');
+        ctx.putImageData(imgData, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * AI Sub-Pixel Corner Snapping: snaps normalized 4-point AI quad (±6px perpendicular Sobel gradient)
+     * on a 256px working map and intersects the refined edges (max 3.5% shift per corner).
+     */
+    static refineQuadSubPixel(sourceEl, quad4) {
+        if (!sourceEl || !quad4 || quad4.length !== 4) return quad4;
+        try {
+            const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || 0;
+            const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || 0;
+            if (srcW < 32 || srcH < 32) return quad4;
+            const scale = Math.min(1, 256 / Math.max(srcW, srcH));
+            const sw = Math.max(48, Math.round(srcW * scale));
+            const sh = Math.max(48, Math.round(srcH * scale));
+
+            const c = document.createElement('canvas');
+            c.width = sw;
+            c.height = sh;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(sourceEl, 0, 0, sw, sh);
+            const rgba = ctx.getImageData(0, 0, sw, sh).data;
+
+            const lum = new Uint8Array(sw * sh);
+            for (let i = 0, p = 0; i < lum.length; i++, p += 4) {
+                lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+            }
+            const grad = new Float32Array(sw * sh);
+            for (let y = 1; y < sh - 1; y++) {
+                const row = y * sw;
+                for (let x = 1; x < sw - 1; x++) {
+                    const gx = -lum[row - sw + x - 1] + lum[row - sw + x + 1]
+                        - 2 * lum[row + x - 1] + 2 * lum[row + x + 1]
+                        - lum[row + sw + x - 1] + lum[row + sw + x + 1];
+                    const gy = -lum[row - sw + x - 1] - 2 * lum[row - sw + x] - lum[row - sw + x + 1]
+                        + lum[row + sw + x - 1] + 2 * lum[row + sw + x] + lum[row + sw + x + 1];
+                    grad[row + x] = (Math.abs(gx) + Math.abs(gy)) * 0.25;
+                }
+            }
+
+            const qx = quad4.map(p => p.x * sw);
+            const qy = quad4.map(p => p.y * sh);
+            const lineA = new Float32Array(4);
+            const lineB = new Float32Array(4);
+            const lineC = new Float32Array(4);
+
+            for (let k = 0; k < 4; k++) {
+                const n = (k + 1) & 3;
+                const dx = qx[n] - qx[k], dy = qy[n] - qy[k];
+                const len = Math.hypot(dx, dy);
+                if (len < 12) return quad4;
+                const nx = -dy / len, ny = dx / len;
+                let bestOff = 0, bestScore = -1;
+                for (let off = -6; off <= 6; off++) {
+                    let sum = 0, cnt = 0;
+                    for (let s = 2; s <= 10; s++) {
+                        const t = s / 12;
+                        const sx = Math.round(qx[k] + dx * t + nx * off);
+                        const sy = Math.round(qy[k] + dy * t + ny * off);
+                        if (sx >= 1 && sx < sw - 1 && sy >= 1 && sy < sh - 1) {
+                            sum += grad[sy * sw + sx];
+                            cnt++;
+                        }
+                    }
+                    const score = (cnt > 0 ? sum / cnt : 0) - Math.abs(off) * 0.6;
+                    if (score > bestScore) { bestScore = score; bestOff = off; }
+                }
+                const shift = bestScore >= 28 ? bestOff : 0;
+                const px0 = qx[k] + nx * shift;
+                const py0 = qy[k] + ny * shift;
+                lineA[k] = nx;
+                lineB[k] = ny;
+                lineC[k] = nx * px0 + ny * py0;
+            }
+
+            const maxShiftX = sw * 0.035;
+            const maxShiftY = sh * 0.035;
+            const out = [];
+            for (let k = 0; k < 4; k++) {
+                const prev = (k + 3) & 3;
+                const det = lineA[prev] * lineB[k] - lineA[k] * lineB[prev];
+                let ix = qx[k], iy = qy[k];
+                if (Math.abs(det) > 0.08) {
+                    const cx = (lineC[prev] * lineB[k] - lineC[k] * lineB[prev]) / det;
+                    const cy = (lineA[prev] * lineC[k] - lineA[k] * lineC[prev]) / det;
+                    if (Math.abs(cx - qx[k]) <= maxShiftX && Math.abs(cy - qy[k]) <= maxShiftY) {
+                        ix = cx;
+                        iy = cy;
+                    }
+                }
+                out.push({
+                    x: Math.max(0.005, Math.min(0.995, ix / sw)),
+                    y: Math.max(0.005, Math.min(0.995, iy / sh))
+                });
+            }
+            return out;
+        } catch (_) {
+            return quad4;
+        }
+    }
+
+    /**
+     * AI Curved / Folded Page Dewarping (📐 কার্ভ ফ্ল্যাটেন):
+     * Measures vertical arch profile across 16 columns, unwraps cylindrical spine curve,
+     * lifts dark spine shadows, and applies bilinear mesh remap.
+     */
+    static dewarpCurvedCanvas(canvas) {
+        if (!canvas || canvas.width < 64 || canvas.height < 64) return canvas;
+        const w = canvas.width, h = canvas.height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const srcImg = ctx.getImageData(0, 0, w, h);
+        const src = srcImg.data;
+
+        // 1. Estimate top/bottom arch profile across 16 columns
+        const cols = 16;
+        const topY = new Float32Array(cols);
+        const botY = new Float32Array(cols);
+        for (let c = 0; c < cols; c++) {
+            const x = Math.min(w - 1, Math.round(((c + 0.5) * w) / cols));
+            let tFound = 0, bFound = h - 1;
+            const step = Math.max(1, Math.floor(h / 200));
+            for (let y = 1; y < h / 3; y += step) {
+                const idx = (y * w + x) * 4;
+                const lum = 0.299 * src[idx] + 0.587 * src[idx + 1] + 0.114 * src[idx + 2];
+                if (lum > 115) { tFound = y; break; }
+            }
+            for (let y = h - 2; y > (h * 2) / 3; y -= step) {
+                const idx = (y * w + x) * 4;
+                const lum = 0.299 * src[idx] + 0.587 * src[idx + 1] + 0.114 * src[idx + 2];
+                if (lum > 115) { bFound = y; break; }
+            }
+            topY[c] = tFound / h;
+            botY[c] = bFound / h;
+        }
+
+        const edgeTop = (topY[0] + topY[1] + topY[cols - 2] + topY[cols - 1]) * 0.25;
+        const midTop = (topY[cols / 2 - 1] + topY[cols / 2]) * 0.5;
+        const edgeBot = (botY[0] + botY[1] + botY[cols - 2] + botY[cols - 1]) * 0.25;
+        const midBot = (botY[cols / 2 - 1] + botY[cols / 2]) * 0.5;
+
+        let archTop = Math.max(-0.07, Math.min(0.07, midTop - edgeTop));
+        let archBot = Math.max(-0.07, Math.min(0.07, midBot - edgeBot));
+        if (Math.abs(archTop) < 0.008 && Math.abs(archBot) < 0.008) {
+            archTop = 0.022;
+            archBot = -0.022;
+        }
+
+        // 2. Bilinear remap + gentle center spine illumination lift
+        const outImg = ctx.createImageData(w, h);
+        const dst = outImg.data;
+        const w1 = w - 1, h1 = h - 1;
+        for (let y = 0; y < h; y++) {
+            const ny = y / h1;
+            const rowOff = y * w;
+            for (let x = 0; x < w; x++) {
+                const nx = (x / w1) * 2 - 1;
+                const parabola = 1 - nx * nx;
+                const sxNorm = nx + 0.035 * nx * parabola;
+                const fx = Math.max(0, Math.min(w1, ((sxNorm + 1) * 0.5) * w1));
+                const fy = Math.max(0, Math.min(h1, y + ((1 - ny) * archTop + ny * archBot) * parabola * h));
+
+                const x0 = fx | 0, y0 = fy | 0;
+                const x1 = x0 < w1 ? x0 + 1 : w1;
+                const y1 = y0 < h1 ? y0 + 1 : h1;
+                const tx = fx - x0, ty = fy - y0;
+                const itx = 1 - tx, ity = 1 - ty;
+
+                const i00 = (y0 * w + x0) * 4;
+                const i10 = (y0 * w + x1) * 4;
+                const i01 = (y1 * w + x0) * 4;
+                const i11 = (y1 * w + x1) * 4;
+
+                const spineLift = 1 + 0.07 * Math.exp(-nx * nx * 18);
+                const dIdx = (rowOff + x) * 4;
+                for (let ch = 0; ch < 3; ch++) {
+                    const v = (src[i00 + ch] * itx + src[i10 + ch] * tx) * ity
+                        + (src[i01 + ch] * itx + src[i11 + ch] * tx) * ty;
+                    dst[dIdx + ch] = Math.min(255, Math.max(0, Math.round(v * spineLift)));
+                }
+                dst[dIdx + 3] = 255;
+            }
+        }
+        ctx.putImageData(outImg, 0, 0);
+        return canvas;
+    }
+
+    /**
+     * AI Super Filter (🌟 AI সুপার ফিল্টার):
+     * 2-scale morphological illumination division (medium kernel removes creases/wrinkles,
+     * large kernel removes broad phone/hand shadows) + glare recovery + contrast/vibrancy + sharpen.
+     */
+    static applyAiSuperFilterData(imageData) {
+        const w = imageData.width, h = imageData.height;
+        const d = imageData.data;
+        if (w < 8 || h < 8) return imageData;
+        const n = w * h;
+
+        // Downscale to 256px for fast 2-scale background illumination estimation
+        const scale = Math.min(1, 256 / Math.max(w, h));
+        const sw = Math.max(32, Math.round(w * scale));
+        const sh = Math.max(32, Math.round(h * scale));
+        const sR = new Float32Array(sw * sh);
+        const sG = new Float32Array(sw * sh);
+        const sB = new Float32Array(sw * sh);
+
+        for (let y = 0; y < sh; y++) {
+            const sy = Math.min(h - 1, Math.round((y * h) / sh));
+            for (let x = 0; x < sw; x++) {
+                const sx = Math.min(w - 1, Math.round((x * w) / sw));
+                const idx = (sy * w + sx) * 4;
+                const si = y * sw + x;
+                sR[si] = d[idx];
+                sG[si] = d[idx + 1];
+                sB[si] = d[idx + 2];
+            }
+        }
+
+        const dilateAndBlur = (srcArr, rad) => {
+            const tmp = new Float32Array(sw * sh);
+            const dil = new Float32Array(sw * sh);
+            for (let y = 0; y < sh; y++) {
+                const row = y * sw;
+                for (let x = 0; x < sw; x++) {
+                    let m = 0;
+                    const x0 = Math.max(0, x - rad), x1 = Math.min(sw - 1, x + rad);
+                    for (let k = x0; k <= x1; k++) if (srcArr[row + k] > m) m = srcArr[row + k];
+                    tmp[row + x] = m;
+                }
+            }
+            for (let y = 0; y < sh; y++) {
+                const y0 = Math.max(0, y - rad), y1 = Math.min(sh - 1, y + rad);
+                for (let x = 0; x < sw; x++) {
+                    let m = 0;
+                    for (let k = y0; k <= y1; k++) if (tmp[k * sw + x] > m) m = tmp[k * sw + x];
+                    dil[y * sw + x] = m;
+                }
+            }
+            // Box blur the dilated background
+            const out = new Float32Array(sw * sh);
+            for (let y = 0; y < sh; y++) {
+                const row = y * sw;
+                for (let x = 0; x < sw; x++) {
+                    let sum = 0, cnt = 0;
+                    const x0 = Math.max(0, x - rad), x1 = Math.min(sw - 1, x + rad);
+                    for (let k = x0; k <= x1; k++) { sum += dil[row + k]; cnt++; }
+                    tmp[row + x] = sum / cnt;
+                }
+            }
+            for (let y = 0; y < sh; y++) {
+                const y0 = Math.max(0, y - rad), y1 = Math.min(sh - 1, y + rad);
+                for (let x = 0; x < sw; x++) {
+                    let sum = 0, cnt = 0;
+                    for (let k = y0; k <= y1; k++) { sum += tmp[k * sw + x]; cnt++; }
+                    out[y * sw + x] = sum / cnt;
+                }
+            }
+            return out;
+        };
+
+        const rMed = Math.max(3, Math.round(Math.min(sw, sh) / 36));
+        const rBig = Math.max(8, Math.round(Math.min(sw, sh) / 12));
+        const bgR1 = dilateAndBlur(sR, rMed), bgG1 = dilateAndBlur(sG, rMed), bgB1 = dilateAndBlur(sB, rMed);
+        const bgR2 = dilateAndBlur(sR, rBig), bgG2 = dilateAndBlur(sG, rBig), bgB2 = dilateAndBlur(sB, rBig);
+
+        // Divide full-res pixels by 2-scale fused illumination + mild saturation & contrast lift
+        for (let y = 0; y < h; y++) {
+            const fy = (y * (sh - 1)) / Math.max(1, h - 1);
+            const y0 = fy | 0, y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0;
+            for (let x = 0; x < w; x++) {
+                const fx = (x * (sw - 1)) / Math.max(1, w - 1);
+                const x0 = fx | 0, x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0;
+                const i00 = y0 * sw + x0, i10 = y0 * sw + x1, i01 = y1 * sw + x0, i11 = y1 * sw + x1;
+
+                const sampleBg = (a1, a2) => {
+                    const v1 = (a1[i00] * (1 - tx) + a1[i10] * tx) * (1 - ty) + (a1[i01] * (1 - tx) + a1[i11] * tx) * ty;
+                    const v2 = (a2[i00] * (1 - tx) + a2[i10] * tx) * (1 - ty) + (a2[i01] * (1 - tx) + a2[i11] * tx) * ty;
+                    return Math.max(28, v1 * 0.45 + v2 * 0.55);
+                };
+
+                const idx = (y * w + x) * 4;
+                const r0 = d[idx], g0 = d[idx + 1], b0 = d[idx + 2];
+                let r = Math.min(255, (r0 / sampleBg(bgR1, bgR2)) * 248);
+                let g = Math.min(255, (g0 / sampleBg(bgG1, bgG2)) * 248);
+                let b = Math.min(255, (b0 / sampleBg(bgB1, bgB2)) * 248);
+
+                // Blend 82% normalized + 18% original
+                r = r * 0.82 + r0 * 0.18;
+                g = g * 0.82 + g0 * 0.18;
+                b = b * 0.82 + b0 * 0.18;
+
+                // S-curve contrast & saturation lift
+                const boost = (v) => Math.min(255, Math.max(0, (v - 128) * 1.16 + 132));
+                r = boost(r); g = boost(g); b = boost(b);
+                const avg = (r + g + b) / 3;
+                d[idx] = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.14)));
+                d[idx + 1] = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.14)));
+                d[idx + 2] = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.14)));
+            }
+        }
+
+        // Edge-preserving text sharpen
+        const pre = new Uint8ClampedArray(d);
+        ImageProcessor.applySharpen(imageData);
+        for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.min(255, Math.max(0, Math.round(pre[i] * 0.45 + d[i] * 0.55)));
+            d[i + 1] = Math.min(255, Math.max(0, Math.round(pre[i + 1] * 0.45 + d[i + 1] * 0.55)));
+            d[i + 2] = Math.min(255, Math.max(0, Math.round(pre[i + 2] * 0.45 + d[i + 2] * 0.55)));
+        }
+        return imageData;
+    }
+
+    static aiSuperFilter(canvas) {
+        if (!canvas || !canvas.width || !canvas.height) return canvas;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ImageProcessor.applyFilter(imgData, 'ai_super');
         ctx.putImageData(imgData, 0, 0);
         return canvas;
     }

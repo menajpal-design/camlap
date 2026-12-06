@@ -1185,6 +1185,8 @@ public class MainActivity extends AppCompatActivity {
 
         List<ToolSpec> aiEditTools = new ArrayList<>();
         aiEditTools.add(new ToolSpec("📖", "ডকুমেন্ট রিডার", () -> startActivity(new Intent(this, DocumentReaderActivity.class))));
+        aiEditTools.add(new ToolSpec("🌟", "AI সুপার ফিল্টার", () -> launchDocAutoAction("ai_super", "🌟 AI সুপার ফিল্টার")));
+        aiEditTools.add(new ToolSpec("📐", "কার্ভ ফ্ল্যাটেন", () -> launchDocAutoAction("dewarp", "📐 কার্ভ ফ্ল্যাটেন")));
         aiEditTools.add(new ToolSpec("📝", "হাতের লেখা মোছা", () -> launchDocAutoAction("erase_hw", "📝 হাতের লেখা মোছা")));
         aiEditTools.add(new ToolSpec("🧼", "ওয়াটারমার্ক রিমুভ", () -> launchDocAutoAction("remove_watermark", "🧼 ওয়াটারমার্ক রিমুভ")));
         aiEditTools.add(new ToolSpec("🖼️", "ছবি রিস্টোর", () -> launchDocAutoAction("restore_photo", "🖼️ ছবি রিস্টোর")));

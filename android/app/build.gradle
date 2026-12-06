@@ -11,8 +11,8 @@ android {
         applicationId "com.camlab.studio"
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName "6.84.0"
+        versionCode 5
+        versionName "6.85.0"
 
         ndk {
             abiFilters "arm64-v8a", "armeabi-v7a"
@@ -74,6 +74,9 @@ dependencies {
 
     // Offline Neural AI Document Corner Detection Runtime (ONNX Runtime Android + Apache-2.0 DocAligner)
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.19.2'
+
+    // Offline Bengali + English Neural LSTM OCR Engine (Tesseract4Android 4.7.0, Apache-2.0)
+    implementation 'com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.7.0'
 
     // Bundled Offline Neural AI Models (ML Kit TFLite)
     implementation 'com.google.mlkit:face-detection:16.1.7'

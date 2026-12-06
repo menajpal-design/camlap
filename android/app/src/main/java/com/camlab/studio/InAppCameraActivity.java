@@ -406,9 +406,17 @@ public class InAppCameraActivity extends AppCompatActivity {
                 missedFrames = 0;
                 boolean steady = isQuadSteady(prevQuad, quad);
                 if (prevQuad != null) {
+                    // Adaptive Kalman-style deadband smoothing: rock-steady when still, fast snap on page change
+                    float maxDelta = 0f;
                     for (int i = 0; i < 4; i++) {
-                        quad[i].x = prevQuad[i].x * 0.45f + quad[i].x * 0.55f;
-                        quad[i].y = prevQuad[i].y * 0.45f + quad[i].y * 0.55f;
+                        float d = (float) Math.hypot(prevQuad[i].x - quad[i].x, prevQuad[i].y - quad[i].y);
+                        if (d > maxDelta) maxDelta = d;
+                    }
+                    float alpha = maxDelta < 0.008f ? 0.14f : (maxDelta < 0.035f ? 0.42f : 0.78f);
+                    float inv = 1.0f - alpha;
+                    for (int i = 0; i < 4; i++) {
+                        quad[i].x = prevQuad[i].x * inv + quad[i].x * alpha;
+                        quad[i].y = prevQuad[i].y * inv + quad[i].y * alpha;
                     }
                 }
                 prevQuad = quad;

@@ -36,12 +36,14 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models (FastViT-SA24 83MB + U2-Net 176MB) for Offline APK
+      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models + Offline Bengali/English OCR for APK
         run: |
-          mkdir -p models
+          mkdir -p models/tessdata
           curl -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
           curl -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
-          ls -lh models/
+          curl -fL --retry 3 -o models/tessdata/ben.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/ben.traineddata
+          curl -fL --retry 3 -o models/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+          ls -lh models/ models/tessdata/
 
       - name: Normalize Fixed Signing Keystore Alias
         run: |
@@ -76,13 +78,15 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models (FastViT-SA24 83MB + U2-Net 176MB) for Offline Desktop EXE
+      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models + Offline Bengali/English OCR for Desktop EXE
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path models | Out-Null
+          New-Item -ItemType Directory -Force -Path models/tessdata | Out-Null
           curl.exe -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
           curl.exe -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
-          Get-ChildItem models | Select-Object Name,Length
+          curl.exe -fL --retry 3 -o models/tessdata/ben.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/ben.traineddata
+          curl.exe -fL --retry 3 -o models/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+          Get-ChildItem models,models/tessdata | Select-Object Name,Length
 
       - name: Build Standalone Native Windows Desktop EXE
         run: dotnet publish desktop/CamLabDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o desktop/publish
@@ -117,10 +121,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: camlab v6.83.0 (Native Mobile APK + Windows Desktop EXE)
+          name: camlab v6.85.0 (Native Mobile APK + Windows Desktop EXE)
           body: |
-            - **camlab.apk**: ১০০% নেটিভ অফলাইন Android অ্যাপ (WebView ছাড়া — ইন-অ্যাপ ক্যামেরা স্ক্যানার, ডকুমেন্ট স্ক্যান, AI পাসপোর্ট ফটো, আইডি কার্ড, ওয়াটারমার্ক, OCR ও PDF টুলস)
-            - **camlab.exe**: ১০০% নেটিভ Windows Desktop অ্যাপ (Single-File .EXE — সম্পূর্ণ ৬টি ফিচার ও A4 প্রিন্ট স্টুডিও)
+            - **camlab.apk**: ১০০% নেটিভ অফলাইন Android অ্যাপ (Quad-Brain 277MB AI + Sub-Pixel Corner Snapping + Adaptive Kalman + Curved Page Dewarp + AI Super Filter + অফলাইন বাংলা+English OCR)
+            - **camlab.exe**: ১০০% নেটিভ Windows Desktop অ্যাপ (Single-File .EXE — Quad-Brain 277MB AI + Sub-Pixel Snapping + Curved Page Dewarp + AI Super Filter + অফলাইন বাংলা+English OCR)
           files: |
             release-files/camlab.apk
             release-files/camlab.exe

@@ -1178,6 +1178,10 @@ public sealed partial class MainForm : Form
 
         enhFlow.Controls.Add(CreateFieldLabel("✨ AI পুনরুদ্ধার ও সুরক্ষা:"));
         var aiEditRow = new FlowLayoutPanel { Width = 256, AutoSize = true, Margin = new Padding(0, 2, 0, 4) };
+        var btnAiSuper = CreateOutlineButton("🌟 AI সুপার", 122);
+        btnAiSuper.Click += (s, e) => AiSuperFilterCurrentDoc();
+        var btnDewarp = CreateOutlineButton("📐 কার্ভ ফ্ল্যাটেন", 122);
+        btnDewarp.Click += (s, e) => DewarpCurrentDoc();
         var btnEraseHw = CreateOutlineButton("📝 লেখা মোছা", 122);
         btnEraseHw.Click += (s, e) => EraseHandwritingCurrentDoc();
         var btnMoire = CreateOutlineButton("📺 মোয়ারে", 122);
@@ -1192,7 +1196,7 @@ public sealed partial class MainForm : Form
         btnReaderDoc.Click += (s, e) => OpenDocumentReaderDialog(_docFilteredPages.Count > 0 ? _docFilteredPages : _docRawPages, string.IsNullOrWhiteSpace(_txtDocTitle?.Text) ? "ডকুমেন্ট" : _txtDocTitle.Text);
         _btnDocPinLock = CreateOutlineButton("🔒 পিন লক", 122);
         _btnDocPinLock.Click += (s, e) => ToggleCurrentEditingDocPinLock();
-        aiEditRow.Controls.AddRange(new Control[] { btnEraseHw, btnMoire, btnHdRestore, btnRmWatermark, btnRestoreOld, btnReaderDoc, _btnDocPinLock });
+        aiEditRow.Controls.AddRange(new Control[] { btnAiSuper, btnDewarp, btnEraseHw, btnMoire, btnHdRestore, btnRmWatermark, btnRestoreOld, btnReaderDoc, _btnDocPinLock });
         enhFlow.Controls.Add(aiEditRow);
 
         enhFlow.Controls.Add(CreateFieldLabel("🎨 ফিল্টার নির্বাচন (৭টি মোড):"));
@@ -1507,6 +1511,28 @@ public sealed partial class MainForm : Form
         _docPageFilters[_docCurrentIndex] = 0;
         ReprocessCurrentDocPage();
         MessageBox.Show("✅ পুরনো ছবি ও ডকুমেন্ট রিস্টোর সম্পন্ন হয়েছে!", "camlab");
+    }
+
+    private void AiSuperFilterCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var enhanced = NativeEngine.ApplyAiSuperFilter(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = enhanced;
+        _docPageFilters[_docCurrentIndex] = 0;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("🌟 AI সুপার ফিল্টার সম্পন্ন হয়েছে — ছায়া ও ভাঁজ দূর হয়েছে!", "camlab");
+    }
+
+    private void DewarpCurrentDoc()
+    {
+        if (_docRawPages.Count == 0) return;
+        var flattened = NativeEngine.DewarpCurvedDocument(_docRawPages[_docCurrentIndex]);
+        _docRawPages[_docCurrentIndex].Dispose();
+        _docRawPages[_docCurrentIndex] = flattened;
+        _docPageFilters[_docCurrentIndex] = 0;
+        ReprocessCurrentDocPage();
+        MessageBox.Show("📐 বাঁকা পেজ ফ্ল্যাটেন (কার্ভ ডিওয়ার্প) সম্পন্ন হয়েছে!", "camlab");
     }
 
     private void ImportAndApplyAiTool(string toolTitle, string suffix, Func<Bitmap, Bitmap> processor)
@@ -1882,6 +1908,8 @@ public sealed partial class MainForm : Form
         AddGroup("✨ এডিটিং ও AI", new (string, string, Action)[]
         {
             ("📖", "ডকুমেন্ট রিডার", () => OpenDocumentReaderDialog(_docFilteredPages.Count > 0 ? _docFilteredPages : null, string.IsNullOrWhiteSpace(_txtDocTitle?.Text) ? "ডকুমেন্ট রিডার" : _txtDocTitle.Text)),
+            ("🌟", "AI সুপার ফিল্টার", () => ImportAndApplyAiTool("AI সুপার ফিল্টার", "AiSuper", NativeEngine.ApplyAiSuperFilter)),
+            ("📐", "কার্ভ ফ্ল্যাটেন", () => ImportAndApplyAiTool("কার্ভ ফ্ল্যাটেন", "Dewarped", NativeEngine.DewarpCurvedDocument)),
             ("📝", "হাতের লেখা মোছা", () => ImportAndApplyAiTool("হাতের লেখা মোছা", "CleanPaper", NativeEngine.EraseHandwriting)),
             ("🧼", "ওয়াটারমার্ক রিমুভ", () => ImportAndApplyAiTool("ওয়াটারমার্ক রিমুভ", "NoWatermark", NativeEngine.RemoveWatermark)),
             ("🖼️", "ছবি রিস্টোর", () => ImportAndApplyAiTool("ছবি রিস্টোর", "Restored", NativeEngine.RestoreOldPhoto)),

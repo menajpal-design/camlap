@@ -83,6 +83,10 @@ public final class AiDocumentDetector {
         WARMUP_EXEC.execute(() -> ensureLoaded(appContext));
     }
 
+    public static Context getAppContext() {
+        return appContext;
+    }
+
     public static boolean isReady() {
         return sa24Session != null || t8Session != null || pointSession != null || u2netSession != null;
     }

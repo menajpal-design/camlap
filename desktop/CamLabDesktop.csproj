@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>camlab</AssemblyName>
     <RootNamespace>CamLabDesktop</RootNamespace>
-    <Version>6.82.0</Version>
+    <Version>6.85.0</Version>
     <Product>camlab</Product>
     <Company>camlab Studio</Company>
     <Description>camlab Native Desktop Document &amp; Passport Studio</Description>
@@ -17,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.19.2" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="camlab_icon.png" />
@@ -25,6 +26,8 @@
     <EmbeddedResource Include="..\models\doc_aligner_fastvit_t8.onnx" LogicalName="CamLabDesktop.doc_aligner_fastvit_t8.onnx" />
     <EmbeddedResource Include="..\models\doc_aligner_point_lcnet050.onnx" LogicalName="CamLabDesktop.doc_aligner_point_lcnet050.onnx" />
     <EmbeddedResource Include="..\models\u2net.onnx" Condition="Exists('..\models\u2net.onnx')" LogicalName="CamLabDesktop.u2net.onnx" />
+    <EmbeddedResource Include="..\models\tessdata\ben.traineddata" Condition="Exists('..\models\tessdata\ben.traineddata')" LogicalName="CamLabDesktop.tessdata.ben.traineddata" />
+    <EmbeddedResource Include="..\models\tessdata\eng.traineddata" Condition="Exists('..\models\tessdata\eng.traineddata')" LogicalName="CamLabDesktop.tessdata.eng.traineddata" />
   </ItemGroup>
 </Project>
 

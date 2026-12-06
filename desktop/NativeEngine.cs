@@ -937,11 +937,11 @@ public static class NativeEngine
         int w = src.Width, h = src.Height;
         if (w < 60 || h < 60) return DefaultQuad();
 
-        // Stage 0 (Primary): Offline Dual-Brain Neural AI Corner Detection (FastViT-T8 + LCNet-050 Point ONNX)
+        // Stage 0 (Primary): Offline Quad-Brain Neural AI + Sub-Pixel Corner Snapping
         var aiRes = AiDocDetector.DetectQuad(src);
         if (aiRes != null && aiRes.Confidence >= 0.36f)
         {
-            return aiRes.Quad;
+            return RefineQuadSubPixel(src, aiRes.Quad);
         }
 
         int sw = Math.Min(280, w);
@@ -1970,6 +1970,368 @@ public static class NativeEngine
     }
 
     /// <summary>
+    /// AI Sub-Pixel Corner Snapping: snaps normalized 4-point AI quad (±6px perpendicular Sobel gradient)
+    /// on a 300px luminance map and intersects the refined edges (max 3.5% shift per corner).
+    /// </summary>
+    public static PointF[] RefineQuadSubPixel(Bitmap src, PointF[] quad)
+    {
+        if (src == null || quad == null || quad.Length != 4) return quad ?? Array.Empty<PointF>();
+        try
+        {
+            int w = src.Width, h = src.Height;
+            if (w < 32 || h < 32) return quad;
+            float scale = Math.Min(1f, 300f / Math.Max(w, h));
+            int sw = Math.Max(48, (int)Math.Round(w * scale));
+            int sh = Math.Max(48, (int)Math.Round(h * scale));
+
+            using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+            using (var gs = Graphics.FromImage(small))
+            {
+                gs.InterpolationMode = InterpolationMode.Bilinear;
+                gs.DrawImage(src, 0, 0, sw, sh);
+            }
+            byte[] buf = ExtractBgraBytes(small, out int stride);
+            int[] lum = new int[sw * sh];
+            for (int y = 0; y < sh; y++)
+            {
+                int row = y * stride;
+                int lRow = y * sw;
+                for (int x = 0; x < sw; x++)
+                {
+                    int off = row + x * 4;
+                    lum[lRow + x] = (buf[off + 2] * 299 + buf[off + 1] * 587 + buf[off] * 114) / 1000;
+                }
+            }
+
+            float[] grad = new float[sw * sh];
+            for (int y = 1; y < sh - 1; y++)
+            {
+                int row = y * sw;
+                for (int x = 1; x < sw - 1; x++)
+                {
+                    int gx = -lum[row - sw + x - 1] + lum[row - sw + x + 1]
+                             - 2 * lum[row + x - 1] + 2 * lum[row + x + 1]
+                             - lum[row + sw + x - 1] + lum[row + sw + x + 1];
+                    int gy = -lum[row - sw + x - 1] - 2 * lum[row - sw + x] - lum[row - sw + x + 1]
+                             + lum[row + sw + x - 1] + 2 * lum[row + sw + x] + lum[row + sw + x + 1];
+                    grad[row + x] = (Math.Abs(gx) + Math.Abs(gy)) * 0.25f;
+                }
+            }
+
+            float[] qx = new float[4], qy = new float[4];
+            for (int k = 0; k < 4; k++)
+            {
+                qx[k] = quad[k].X * sw;
+                qy[k] = quad[k].Y * sh;
+            }
+
+            float[] lineA = new float[4], lineB = new float[4], lineC = new float[4];
+            for (int k = 0; k < 4; k++)
+            {
+                int n = (k + 1) & 3;
+                float dx = qx[n] - qx[k], dy = qy[n] - qy[k];
+                float len = MathF.Sqrt(dx * dx + dy * dy);
+                if (len < 12f) return quad;
+                float nx = -dy / len, ny = dx / len;
+
+                float bestOff = 0f, bestScore = -1f;
+                for (int off = -6; off <= 6; off++)
+                {
+                    float sum = 0f;
+                    int cnt = 0;
+                    for (int s = 2; s <= 10; s++)
+                    {
+                        float t = s / 12f;
+                        int sx = (int)MathF.Round(qx[k] + dx * t + nx * off);
+                        int sy = (int)MathF.Round(qy[k] + dy * t + ny * off);
+                        if (sx >= 1 && sx < sw - 1 && sy >= 1 && sy < sh - 1)
+                        {
+                            sum += grad[sy * sw + sx];
+                            cnt++;
+                        }
+                    }
+                    float score = (cnt > 0 ? sum / cnt : 0f) - Math.Abs(off) * 0.6f;
+                    if (score > bestScore) { bestScore = score; bestOff = off; }
+                }
+                float shift = bestScore >= 28f ? bestOff : 0f;
+                float px0 = qx[k] + nx * shift;
+                float py0 = qy[k] + ny * shift;
+                lineA[k] = nx;
+                lineB[k] = ny;
+                lineC[k] = nx * px0 + ny * py0;
+            }
+
+            var outQuad = new PointF[4];
+            float maxShiftX = sw * 0.035f, maxShiftY = sh * 0.035f;
+            for (int k = 0; k < 4; k++)
+            {
+                int prev = (k + 3) & 3;
+                float det = lineA[prev] * lineB[k] - lineA[k] * lineB[prev];
+                float ix = qx[k], iy = qy[k];
+                if (Math.Abs(det) > 0.08f)
+                {
+                    float cx = (lineC[prev] * lineB[k] - lineC[k] * lineB[prev]) / det;
+                    float cy = (lineA[prev] * lineC[k] - lineA[k] * lineC[prev]) / det;
+                    if (Math.Abs(cx - qx[k]) <= maxShiftX && Math.Abs(cy - qy[k]) <= maxShiftY)
+                    {
+                        ix = cx;
+                        iy = cy;
+                    }
+                }
+                outQuad[k] = new PointF(
+                    Math.Clamp(ix / sw, 0.005f, 0.995f),
+                    Math.Clamp(iy / sh, 0.005f, 0.995f));
+            }
+            return outQuad;
+        }
+        catch
+        {
+            return quad;
+        }
+    }
+
+    /// <summary>
+    /// AI Curved / Folded Page Dewarping (📐 কার্ভ ফ্ল্যাটেন):
+    /// Estimates 16-column top/bottom arch profile, unwraps cylindrical book spine,
+    /// lifts spine shadow, and applies BGRA bilinear mesh remap.
+    /// </summary>
+    public static Bitmap DewarpCurvedDocument(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp)) g.DrawImage(src, 0, 0, w, h);
+        if (w < 64 || h < 64) return outBmp;
+
+        byte[] sBuf = ExtractBgraBytes(outBmp, out int stride);
+        const int cols = 16;
+        float[] topY = new float[cols];
+        float[] botY = new float[cols];
+        int yStep = Math.Max(1, h / 200);
+
+        for (int c = 0; c < cols; c++)
+        {
+            int x = Math.Min(w - 1, (int)Math.Round(((c + 0.5) * w) / cols));
+            int tFound = 0, bFound = h - 1;
+            for (int y = 1; y < h / 3; y += yStep)
+            {
+                int off = y * stride + x * 4;
+                int lum = (sBuf[off + 2] * 299 + sBuf[off + 1] * 587 + sBuf[off] * 114) / 1000;
+                if (lum > 115) { tFound = y; break; }
+            }
+            for (int y = h - 2; y > (h * 2) / 3; y -= yStep)
+            {
+                int off = y * stride + x * 4;
+                int lum = (sBuf[off + 2] * 299 + sBuf[off + 1] * 587 + sBuf[off] * 114) / 1000;
+                if (lum > 115) { bFound = y; break; }
+            }
+            topY[c] = tFound / (float)h;
+            botY[c] = bFound / (float)h;
+        }
+
+        float edgeTop = (topY[0] + topY[1] + topY[cols - 2] + topY[cols - 1]) * 0.25f;
+        float midTop = (topY[cols / 2 - 1] + topY[cols / 2]) * 0.5f;
+        float edgeBot = (botY[0] + botY[1] + botY[cols - 2] + botY[cols - 1]) * 0.25f;
+        float midBot = (botY[cols / 2 - 1] + botY[cols / 2]) * 0.5f;
+
+        float archTop = Math.Clamp(midTop - edgeTop, -0.07f, 0.07f);
+        float archBot = Math.Clamp(midBot - edgeBot, -0.07f, 0.07f);
+        if (Math.Abs(archTop) < 0.008f && Math.Abs(archBot) < 0.008f)
+        {
+            archTop = 0.022f;
+            archBot = -0.022f;
+        }
+
+        byte[] dBuf = new byte[sBuf.Length];
+        int w1 = w - 1, h1 = h - 1;
+        for (int y = 0; y < h; y++)
+        {
+            float ny = y / (float)h1;
+            int dRow = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                float nx = (x / (float)w1) * 2f - 1f;
+                float parabola = 1f - nx * nx;
+                float sxNorm = nx + 0.035f * nx * parabola;
+                float fx = Math.Clamp(((sxNorm + 1f) * 0.5f) * w1, 0f, w1);
+                float fy = Math.Clamp(y + ((1f - ny) * archTop + ny * archBot) * parabola * h, 0f, h1);
+
+                int x0 = (int)fx, y0 = (int)fy;
+                int x1 = Math.Min(w1, x0 + 1), y1 = Math.Min(h1, y0 + 1);
+                float tx = fx - x0, ty = fy - y0;
+                float itx = 1f - tx, ity = 1f - ty;
+
+                int i00 = y0 * stride + x0 * 4;
+                int i10 = y0 * stride + x1 * 4;
+                int i01 = y1 * stride + x0 * 4;
+                int i11 = y1 * stride + x1 * 4;
+
+                float spineLift = 1f + 0.07f * MathF.Exp(-nx * nx * 18f);
+                int dOff = dRow + x * 4;
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    float v = (sBuf[i00 + ch] * itx + sBuf[i10 + ch] * tx) * ity
+                            + (sBuf[i01 + ch] * itx + sBuf[i11 + ch] * tx) * ty;
+                    dBuf[dOff + ch] = (byte)Math.Clamp(Math.Round(v * spineLift), 0, 255);
+                }
+                dBuf[dOff + 3] = 255;
+            }
+        }
+        WriteBgraBytes(outBmp, dBuf);
+        return outBmp;
+    }
+
+    /// <summary>
+    /// AI Super Filter (🌟 AI সুপার ফিল্টার):
+    /// 2-scale morphological illumination division (medium kernel removes wrinkles/creases,
+    /// large kernel removes broad shadows) + glare recovery + vibrancy + unsharp text sharpen.
+    /// </summary>
+    public static Bitmap ApplyAiSuperFilter(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var outBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(outBmp)) g.DrawImage(src, 0, 0, w, h);
+        if (w < 8 || h < 8) return outBmp;
+
+        byte[] buf = ExtractBgraBytes(outBmp, out int stride);
+        float scale = Math.Min(1f, 256f / Math.Max(w, h));
+        int sw = Math.Max(32, (int)Math.Round(w * scale));
+        int sh = Math.Max(32, (int)Math.Round(h * scale));
+
+        float[] sB = new float[sw * sh], sG = new float[sw * sh], sR = new float[sw * sh];
+        for (int y = 0; y < sh; y++)
+        {
+            int sy = Math.Min(h - 1, (y * h) / sh);
+            for (int x = 0; x < sw; x++)
+            {
+                int sx = Math.Min(w - 1, (x * w) / sw);
+                int off = sy * stride + sx * 4;
+                int si = y * sw + x;
+                sB[si] = buf[off];
+                sG[si] = buf[off + 1];
+                sR[si] = buf[off + 2];
+            }
+        }
+
+        float[] DilateAndBlur(float[] srcArr, int rad)
+        {
+            float[] tmp = new float[sw * sh];
+            float[] dil = new float[sw * sh];
+            for (int y = 0; y < sh; y++)
+            {
+                int row = y * sw;
+                for (int x = 0; x < sw; x++)
+                {
+                    float m = 0;
+                    int x0 = Math.Max(0, x - rad), x1 = Math.Min(sw - 1, x + rad);
+                    for (int k = x0; k <= x1; k++) if (srcArr[row + k] > m) m = srcArr[row + k];
+                    tmp[row + x] = m;
+                }
+            }
+            for (int y = 0; y < sh; y++)
+            {
+                int y0 = Math.Max(0, y - rad), y1 = Math.Min(sh - 1, y + rad);
+                for (int x = 0; x < sw; x++)
+                {
+                    float m = 0;
+                    for (int k = y0; k <= y1; k++) if (tmp[k * sw + x] > m) m = tmp[k * sw + x];
+                    dil[y * sw + x] = m;
+                }
+            }
+            float[] res = new float[sw * sh];
+            for (int y = 0; y < sh; y++)
+            {
+                int row = y * sw;
+                for (int x = 0; x < sw; x++)
+                {
+                    float sum = 0; int cnt = 0;
+                    int x0 = Math.Max(0, x - rad), x1 = Math.Min(sw - 1, x + rad);
+                    for (int k = x0; k <= x1; k++) { sum += dil[row + k]; cnt++; }
+                    tmp[row + x] = sum / cnt;
+                }
+            }
+            for (int y = 0; y < sh; y++)
+            {
+                int y0 = Math.Max(0, y - rad), y1 = Math.Min(sh - 1, y + rad);
+                for (int x = 0; x < sw; x++)
+                {
+                    float sum = 0; int cnt = 0;
+                    for (int k = y0; k <= y1; k++) { sum += tmp[k * sw + x]; cnt++; }
+                    res[y * sw + x] = sum / cnt;
+                }
+            }
+            return res;
+        }
+
+        int rMed = Math.Max(3, Math.Min(sw, sh) / 36);
+        int rBig = Math.Max(8, Math.Min(sw, sh) / 12);
+        float[] bgB1 = DilateAndBlur(sB, rMed), bgG1 = DilateAndBlur(sG, rMed), bgR1 = DilateAndBlur(sR, rMed);
+        float[] bgB2 = DilateAndBlur(sB, rBig), bgG2 = DilateAndBlur(sG, rBig), bgR2 = DilateAndBlur(sR, rBig);
+
+        byte[] norm = new byte[buf.Length];
+        for (int y = 0; y < h; y++)
+        {
+            float fy = (y * (sh - 1)) / (float)Math.Max(1, h - 1);
+            int y0 = (int)fy, y1 = Math.Min(sh - 1, y0 + 1);
+            float ty = fy - y0;
+            int row = y * stride;
+            for (int x = 0; x < w; x++)
+            {
+                float fx = (x * (sw - 1)) / (float)Math.Max(1, w - 1);
+                int x0 = (int)fx, x1 = Math.Min(sw - 1, x0 + 1);
+                float tx = fx - x0;
+                int i00 = y0 * sw + x0, i10 = y0 * sw + x1, i01 = y1 * sw + x0, i11 = y1 * sw + x1;
+
+                float Sample(float[] a1, float[] a2)
+                {
+                    float v1 = (a1[i00] * (1f - tx) + a1[i10] * tx) * (1f - ty) + (a1[i01] * (1f - tx) + a1[i11] * tx) * ty;
+                    float v2 = (a2[i00] * (1f - tx) + a2[i10] * tx) * (1f - ty) + (a2[i01] * (1f - tx) + a2[i11] * tx) * ty;
+                    return Math.Max(28f, v1 * 0.45f + v2 * 0.55f);
+                }
+
+                int off = row + x * 4;
+                float b0 = buf[off], g0 = buf[off + 1], r0 = buf[off + 2];
+                float b = Math.Min(255f, (b0 / Sample(bgB1, bgB2)) * 248f) * 0.82f + b0 * 0.18f;
+                float gVal = Math.Min(255f, (g0 / Sample(bgG1, bgG2)) * 248f) * 0.82f + g0 * 0.18f;
+                float r = Math.Min(255f, (r0 / Sample(bgR1, bgR2)) * 248f) * 0.82f + r0 * 0.18f;
+
+                b = Math.Clamp((b - 128f) * 1.16f + 132f, 0f, 255f);
+                gVal = Math.Clamp((gVal - 128f) * 1.16f + 132f, 0f, 255f);
+                r = Math.Clamp((r - 128f) * 1.16f + 132f, 0f, 255f);
+                float avg = (r + gVal + b) / 3f;
+
+                norm[off] = (byte)Math.Clamp(Math.Round(avg + (b - avg) * 1.14f), 0, 255);
+                norm[off + 1] = (byte)Math.Clamp(Math.Round(avg + (gVal - avg) * 1.14f), 0, 255);
+                norm[off + 2] = (byte)Math.Clamp(Math.Round(avg + (r - avg) * 1.14f), 0, 255);
+                norm[off + 3] = 255;
+            }
+        }
+
+        // Crisp 3x3 unsharp text sharpening
+        byte[] dstBuf = new byte[buf.Length];
+        const float sharpAmt = 0.85f;
+        for (int y = 0; y < h; y++)
+        {
+            int yP = Math.Max(0, y - 1) * stride, yC = y * stride, yN = Math.Min(h - 1, y + 1) * stride;
+            for (int x = 0; x < w; x++)
+            {
+                int xP = Math.Max(0, x - 1) * 4, xC = x * 4, xN = Math.Min(w - 1, x + 1) * 4;
+                int o11 = yC + xC;
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    float blur = (norm[yP + xP + ch] + 2f * norm[yP + xC + ch] + norm[yP + xN + ch]
+                                + 2f * norm[yC + xP + ch] + 4f * norm[o11 + ch] + 2f * norm[yC + xN + ch]
+                                + norm[yN + xP + ch] + 2f * norm[yN + xC + ch] + norm[yN + xN + ch]) / 16f;
+                    float orig = norm[o11 + ch];
+                    dstBuf[o11 + ch] = (byte)Math.Clamp(Math.Round(orig + sharpAmt * (orig - blur)), 0, 255);
+                }
+                dstBuf[o11 + 3] = 255;
+            }
+        }
+        WriteBgraBytes(outBmp, dstBuf);
+        return outBmp;
+    }
+
+    /// <summary>
     /// Module 3: Pixelates a brushed circular region directly on the bitmap into aligned blockSize x blockSize mosaic tiles.
     /// </summary>
     public static void ApplyMosaicBrush(Bitmap bmp, Point center, int radius = 24, int blockSize = 14)
@@ -2555,8 +2917,57 @@ public static class NativeEngine
         return result;
     }
 
+    private static readonly object _tessLock = new();
+    private static string? _tessDataDir;
+
+    private static string? EnsureOfflineTessDataDir()
+    {
+        lock (_tessLock)
+        {
+            if (_tessDataDir != null && System.IO.File.Exists(System.IO.Path.Combine(_tessDataDir, "ben.traineddata")))
+                return _tessDataDir;
+            try
+            {
+                string dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "camlab", "tessdata");
+                System.IO.Directory.CreateDirectory(dir);
+
+                var asm = typeof(NativeEngine).Assembly;
+                string[] langs = { "ben.traineddata", "eng.traineddata" };
+                bool anyExtracted = false;
+                foreach (var name in langs)
+                {
+                    string target = System.IO.Path.Combine(dir, name);
+                    if (!System.IO.File.Exists(target) || new System.IO.FileInfo(target).Length < 50_000)
+                    {
+                        using var stream = asm.GetManifestResourceStream("CamLabDesktop.tessdata." + name);
+                        if (stream != null)
+                        {
+                            using var fs = System.IO.File.Create(target);
+                            stream.CopyTo(fs);
+                            anyExtracted = true;
+                        }
+                    }
+                    else
+                    {
+                        anyExtracted = true;
+                    }
+                }
+                if (anyExtracted && System.IO.File.Exists(System.IO.Path.Combine(dir, "eng.traineddata")))
+                {
+                    _tessDataDir = dir;
+                    return dir;
+                }
+            }
+            catch { }
+            return null;
+        }
+    }
+
     /// <summary>
-    /// Offline OCR using Windows built-in WinRT OcrEngine via PowerShell (100% offline on Windows 10/11) with optical fallback.
+    /// Offline Bengali + English Neural OCR (bundled Tesseract 5.2 ben+eng LSTM)
+    /// with automatic Windows WinRT OcrEngine fallback.
     /// </summary>
     public static string ExtractTextOcrOffline(Bitmap bmp)
     {
@@ -2564,6 +2975,25 @@ public static class NativeEngine
         try
         {
             bmp.Save(tempPath, ImageFormat.Png);
+
+            // Primary: 100% Offline Bundled Tesseract 5.2 (Bengali + English)
+            try
+            {
+                string? tessDir = EnsureOfflineTessDataDir();
+                if (!string.IsNullOrEmpty(tessDir))
+                {
+                    bool hasBen = System.IO.File.Exists(System.IO.Path.Combine(tessDir, "ben.traineddata"));
+                    string langSpec = hasBen ? "ben+eng" : "eng";
+                    using var engine = new Tesseract.TesseractEngine(tessDir, langSpec, Tesseract.EngineMode.Default);
+                    using var pix = Tesseract.Pix.LoadFromFile(tempPath);
+                    using var page = engine.Process(pix);
+                    string tessText = (page.GetText() ?? string.Empty).Trim();
+                    if (tessText.Length >= 2)
+                        return tessText;
+                }
+            }
+            catch { }
+
             string psScript = $@"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime

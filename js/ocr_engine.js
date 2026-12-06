@@ -9,7 +9,7 @@ class OCREngine {
         this.worker = null;
     }
 
-    async recognizeText(canvas, lang = 'eng', onProgress = null) {
+    async recognizeText(canvas, lang = 'ben+eng', onProgress = null) {
         // If Tesseract is available via CDN
         if (typeof Tesseract !== 'undefined') {
             try {

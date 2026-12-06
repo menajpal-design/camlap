@@ -1122,7 +1122,7 @@ public final class NativeImageUtils {
         // Stage 0 (Primary): Offline Quad-Brain Neural AI (FastViT-SA24 83MB + U2-Net 176MB + FastViT-T8 + PointAI)
         AiDocumentDetector.AiQuadResult aiRes = AiDocumentDetector.detectQuad(frame, highAccuracy);
         if (aiRes != null && aiRes.quad != null && aiRes.confidence >= 0.36f) {
-            return aiRes.quad;
+            return refineQuadSubPixel(frame, aiRes.quad);
         }
 
         if (!ensureOpenCV()) {
@@ -1992,10 +1992,19 @@ public final class NativeImageUtils {
     }
 
     /**
-     * Offline Bundled ML Kit OCR Text Extraction.
+     * Offline Bengali + English Neural OCR (Tesseract 4.x LSTM ben+eng) with ML Kit Latin fallback.
      */
     public static String extractTextOCR(Bitmap src) {
         if (src == null) return "";
+        try {
+            Context ctx = AiDocumentDetector.getAppContext();
+            if (ctx != null) {
+                String tessText = BengaliOcrEngine.recognize(ctx, src);
+                if (tessText != null && tessText.trim().length() >= 2) {
+                    return tessText.trim();
+                }
+            }
+        } catch (Throwable ignored) {}
         try {
             TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
             Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(src, 0)));
@@ -2210,6 +2219,310 @@ public final class NativeImageUtils {
             return out;
         } catch (Exception e) {
             return adjustBrightnessContrast(src, 8f, 1.22f);
+        }
+    }
+
+    /**
+     * AI Sub-Pixel Corner Snapping: refines neural AI quad by sampling perpendicular Sobel edge gradients
+     * (±6px along each of the 4 edges on a 300px map) and intersecting the snapped lines.
+     * Clamps max corner shift to 3.5% of image dimension so it never jumps away from the AI quad.
+     */
+    public static PointF[] refineQuadSubPixel(Bitmap frame, PointF[] quad) {
+        if (frame == null || quad == null || quad.length != 4) return quad;
+        try {
+            int w = frame.getWidth(), h = frame.getHeight();
+            if (w < 32 || h < 32) return quad;
+            float scale = Math.min(1f, 300f / Math.max(w, h));
+            int sw = Math.max(48, Math.round(w * scale));
+            int sh = Math.max(48, Math.round(h * scale));
+            Bitmap small = Bitmap.createScaledBitmap(frame, sw, sh, true);
+            int[] px = new int[sw * sh];
+            small.getPixels(px, 0, sw, 0, 0, sw, sh);
+            if (small != frame) small.recycle();
+
+            // Multi-channel luminance + max-chroma gradient map
+            int[] lum = new int[sw * sh];
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                lum[i] = (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+            }
+            float[] grad = new float[sw * sh];
+            for (int y = 1; y < sh - 1; y++) {
+                int row = y * sw;
+                for (int x = 1; x < sw - 1; x++) {
+                    int gx = -lum[row - sw + x - 1] + lum[row - sw + x + 1]
+                            - 2 * lum[row + x - 1] + 2 * lum[row + x + 1]
+                            - lum[row + sw + x - 1] + lum[row + sw + x + 1];
+                    int gy = -lum[row - sw + x - 1] - 2 * lum[row - sw + x] - lum[row - sw + x + 1]
+                            + lum[row + sw + x - 1] + 2 * lum[row + sw + x] + lum[row + sw + x + 1];
+                    grad[row + x] = (Math.abs(gx) + Math.abs(gy)) * 0.25f;
+                }
+            }
+
+            float[] qx = new float[4], qy = new float[4];
+            for (int k = 0; k < 4; k++) {
+                qx[k] = quad[k].x * sw;
+                qy[k] = quad[k].y * sh;
+            }
+
+            // For each edge (k -> (k+1)%4), estimate perpendicular offset in [-6, +6] px
+            float[] lineA = new float[4], lineB = new float[4], lineC = new float[4];
+            for (int k = 0; k < 4; k++) {
+                int n = (k + 1) & 3;
+                float dx = qx[n] - qx[k];
+                float dy = qy[n] - qy[k];
+                float len = (float) Math.hypot(dx, dy);
+                if (len < 12f) return quad;
+                float nx = -dy / len;
+                float ny = dx / len;
+
+                float bestOffset = 0f;
+                float bestScore = -1f;
+                for (int off = -6; off <= 6; off++) {
+                    float sum = 0f;
+                    int cnt = 0;
+                    for (int s = 2; s <= 10; s++) {
+                        float t = s / 12f;
+                        int sx = Math.round(qx[k] + dx * t + nx * off);
+                        int sy = Math.round(qy[k] + dy * t + ny * off);
+                        if (sx >= 1 && sx < sw - 1 && sy >= 1 && sy < sh - 1) {
+                            sum += grad[sy * sw + sx];
+                            cnt++;
+                        }
+                    }
+                    float avg = cnt > 0 ? sum / cnt : 0f;
+                    // Slight preference for staying close to AI edge when tied
+                    float penalized = avg - Math.abs(off) * 0.6f;
+                    if (penalized > bestScore) {
+                        bestScore = penalized;
+                        bestOffset = off;
+                    }
+                }
+                float shift = bestScore >= 28f ? bestOffset : 0f;
+                float px0 = qx[k] + nx * shift;
+                float py0 = qy[k] + ny * shift;
+                // Line equation: nx * x + ny * y = nx * px0 + ny * py0
+                lineA[k] = nx;
+                lineB[k] = ny;
+                lineC[k] = nx * px0 + ny * py0;
+            }
+
+            PointF[] out = new PointF[4];
+            float maxShiftX = sw * 0.035f;
+            float maxShiftY = sh * 0.035f;
+            for (int k = 0; k < 4; k++) {
+                int prev = (k + 3) & 3;
+                float det = lineA[prev] * lineB[k] - lineA[k] * lineB[prev];
+                float ix = qx[k], iy = qy[k];
+                if (Math.abs(det) > 0.08f) {
+                    float cx = (lineC[prev] * lineB[k] - lineC[k] * lineB[prev]) / det;
+                    float cy = (lineA[prev] * lineC[k] - lineA[k] * lineC[prev]) / det;
+                    if (Math.abs(cx - qx[k]) <= maxShiftX && Math.abs(cy - qy[k]) <= maxShiftY) {
+                        ix = cx;
+                        iy = cy;
+                    }
+                }
+                out[k] = new PointF(
+                        Math.max(0.005f, Math.min(0.995f, ix / sw)),
+                        Math.max(0.005f, Math.min(0.995f, iy / sh))
+                );
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return quad;
+        }
+    }
+
+    /**
+     * AI Curved / Folded Page Dewarping:
+     * Measures vertical top/bottom page arch profile across 16 columns, fits a smooth quadratic curve
+     * + cylindrical book-spine unwrap, flattens dark spine shadows, and remaps with cubic interpolation.
+     */
+    public static Bitmap dewarpCurvedDocument(Bitmap src) {
+        if (src == null) return null;
+        int w = src.getWidth(), h = src.getHeight();
+        if (w < 64 || h < 64) return src;
+        try {
+            // 1) Estimate paper top/bottom arch profile on downscaled grayscale copy
+            int sw = 160;
+            int sh = Math.max(64, Math.round((float) h * sw / w));
+            Bitmap small = Bitmap.createScaledBitmap(src, sw, sh, true);
+            int[] px = new int[sw * sh];
+            small.getPixels(px, 0, sw, 0, 0, sw, sh);
+            if (small != src) small.recycle();
+
+            int cols = 16;
+            float[] topY = new float[cols];
+            float[] botY = new float[cols];
+            for (int c = 0; c < cols; c++) {
+                int x = Math.min(sw - 1, Math.round((c + 0.5f) * sw / cols));
+                int tFound = 0, bFound = sh - 1;
+                for (int y = 1; y < sh / 3; y++) {
+                    int col = px[y * sw + x];
+                    int lum = (((col >> 16) & 0xFF) * 299 + ((col >> 8) & 0xFF) * 587 + (col & 0xFF) * 114) / 1000;
+                    if (lum > 115) { tFound = y; break; }
+                }
+                for (int y = sh - 2; y > (sh * 2) / 3; y--) {
+                    int col = px[y * sw + x];
+                    int lum = (((col >> 16) & 0xFF) * 299 + ((col >> 8) & 0xFF) * 587 + (col & 0xFF) * 114) / 1000;
+                    if (lum > 115) { bFound = y; break; }
+                }
+                topY[c] = tFound / (float) sh;
+                botY[c] = bFound / (float) sh;
+            }
+
+            // Compute symmetric arch amplitude (center vs edges)
+            float edgeTop = (topY[0] + topY[1] + topY[cols - 2] + topY[cols - 1]) * 0.25f;
+            float midTop = (topY[cols / 2 - 1] + topY[cols / 2]) * 0.5f;
+            float edgeBot = (botY[0] + botY[1] + botY[cols - 2] + botY[cols - 1]) * 0.25f;
+            float midBot = (botY[cols / 2 - 1] + botY[cols / 2]) * 0.5f;
+
+            float archTop = Math.max(-0.07f, Math.min(0.07f, midTop - edgeTop));
+            float archBot = Math.max(-0.07f, Math.min(0.07f, midBot - edgeBot));
+            // If page is already nearly flat, apply gentle book-curve correction
+            if (Math.abs(archTop) < 0.008f && Math.abs(archBot) < 0.008f) {
+                archTop = 0.022f;
+                archBot = -0.022f;
+            }
+
+            if (ensureOpenCV()) {
+                Mat rgba = new Mat();
+                Utils.bitmapToMat(src, rgba);
+                Mat mapX = new Mat(h, w, CvType.CV_32FC1);
+                Mat mapY = new Mat(h, w, CvType.CV_32FC1);
+                float[] mxBuf = new float[w * h];
+                float[] myBuf = new float[w * h];
+
+                for (int y = 0; y < h; y++) {
+                    float ny = y / (float) (h - 1); // 0..1
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        float nx = (x / (float) (w - 1)) * 2f - 1f; // -1..1
+                        float parabola = 1f - nx * nx; // 1 at center, 0 at edges
+                        // Cylindrical horizontal unwrap near center spine
+                        float sxNorm = nx + 0.035f * nx * parabola;
+                        float srcX = ((sxNorm + 1f) * 0.5f) * (w - 1);
+                        // Quadratic vertical arch flatten
+                        float yShift = ((1f - ny) * archTop + ny * archBot) * parabola * h;
+                        float srcY = y + yShift;
+                        mxBuf[rowOff + x] = Math.max(0f, Math.min(w - 1f, srcX));
+                        myBuf[rowOff + x] = Math.max(0f, Math.min(h - 1f, srcY));
+                    }
+                }
+                mapX.put(0, 0, mxBuf);
+                mapY.put(0, 0, myBuf);
+
+                Mat remapped = new Mat();
+                Imgproc.remap(rgba, remapped, mapX, mapY, Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE);
+
+                // Flatten dark spine shadow gently via illumination division
+                Mat rgb = new Mat();
+                Imgproc.cvtColor(remapped, rgb, Imgproc.COLOR_RGBA2RGB);
+                Mat flat = removeDocumentShadowsRgb(rgb, 0.72);
+                Mat outRgba = new Mat();
+                Imgproc.cvtColor(flat, outRgba, Imgproc.COLOR_RGB2RGBA);
+                Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                Utils.matToBitmap(outRgba, out);
+
+                rgba.release(); mapX.release(); mapY.release(); remapped.release();
+                rgb.release(); flat.release(); outRgba.release();
+                return out;
+            }
+            return src.copy(Bitmap.Config.ARGB_8888, true);
+        } catch (Exception e) {
+            return src;
+        }
+    }
+
+    /**
+     * AI Super Filter (🌟 AI সুপার ফিল্টার):
+     * 2-scale morphological illumination division (medium kernel erases creases/wrinkles,
+     * large kernel erases broad phone/hand shadows) + specular glare recovery + LAB CLAHE
+     * + color vibrancy + bilateral edge-preserving text sharpening.
+     */
+    public static Bitmap applyAiSuperFilter(Bitmap src) {
+        if (src == null) return null;
+        if (!ensureOpenCV()) return applyDocumentFilter(src, "magic");
+        try {
+            Mat rgba = new Mat();
+            Utils.bitmapToMat(src, rgba);
+            Mat rgb = new Mat();
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
+
+            // Scale 1: Medium morphological background (erases local folds, wrinkles & creases)
+            int kMed = Math.max(11, ((Math.min(rgb.cols(), rgb.rows()) / 70) | 1));
+            kMed = Math.min(25, kMed);
+            Mat k1 = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(kMed, kMed));
+            Mat bgMed = new Mat();
+            Imgproc.morphologyEx(rgb, bgMed, Imgproc.MORPH_CLOSE, k1);
+            Imgproc.GaussianBlur(bgMed, bgMed, new Size(kMed, kMed), 0);
+
+            // Scale 2: Large morphological background (erases broad phone/hand shadows)
+            int kBig = Math.max(31, ((Math.min(rgb.cols(), rgb.rows()) / 24) | 1));
+            kBig = Math.min(61, kBig);
+            Mat k2 = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(kBig, kBig));
+            Mat bgBig = new Mat();
+            Imgproc.morphologyEx(rgb, bgBig, Imgproc.MORPH_CLOSE, k2);
+            Imgproc.GaussianBlur(bgBig, bgBig, new Size(kBig, kBig), 0);
+
+            // Fuse 2-scale background & divide
+            Mat bg = new Mat();
+            Core.addWeighted(bgMed, 0.45, bgBig, 0.55, 0, bg);
+
+            Mat rgbF = new Mat(), bgF = new Mat(), norm = new Mat();
+            rgb.convertTo(rgbF, CvType.CV_32FC3);
+            bg.convertTo(bgF, CvType.CV_32FC3);
+            Core.max(bgF, new org.opencv.core.Scalar(28.0, 28.0, 28.0), bgF);
+            Core.divide(rgbF, bgF, norm, 248.0);
+            Mat flat = new Mat();
+            norm.convertTo(flat, CvType.CV_8UC3);
+
+            // Blend 82% flattened + 18% original to keep natural paper tone & stamps
+            Mat blended = new Mat();
+            Core.addWeighted(flat, 0.82, rgb, 0.18, 0, blended);
+
+            // LAB CLAHE contrast & glare recovery
+            Mat lab = new Mat();
+            Imgproc.cvtColor(blended, lab, Imgproc.COLOR_RGB2Lab);
+            List<Mat> ch = new ArrayList<>();
+            Core.split(lab, ch);
+            Imgproc.createCLAHE(2.0, new Size(8, 8)).apply(ch.get(0), ch.get(0));
+            Core.merge(ch, lab);
+            Mat enhanced = new Mat();
+            Imgproc.cvtColor(lab, enhanced, Imgproc.COLOR_Lab2RGB);
+
+            // Mild saturation boost for crisp colored stamps/seals/headers
+            Mat hsv = new Mat();
+            Imgproc.cvtColor(enhanced, hsv, Imgproc.COLOR_RGB2HSV);
+            List<Mat> hCh = new ArrayList<>();
+            Core.split(hsv, hCh);
+            hCh.get(1).convertTo(hCh.get(1), CvType.CV_8UC1, 1.15, 0);
+            Core.merge(hCh, hsv);
+            Imgproc.cvtColor(hsv, enhanced, Imgproc.COLOR_HSV2RGB);
+
+            // Edge-preserving bilateral denoise + crisp text unsharp mask
+            Mat smooth = new Mat();
+            Imgproc.bilateralFilter(enhanced, smooth, 5, 35, 35);
+            Mat blur = new Mat();
+            Imgproc.GaussianBlur(smooth, blur, new Size(0, 0), 1.2);
+            Mat sharp = new Mat();
+            Core.addWeighted(smooth, 1.55, blur, -0.55, 0, sharp);
+
+            Mat outRgba = new Mat();
+            Imgproc.cvtColor(sharp, outRgba, Imgproc.COLOR_RGB2RGBA);
+            Bitmap out = Bitmap.createBitmap(outRgba.cols(), outRgba.rows(), Bitmap.Config.ARGB_8888);
+            Utils.matToBitmap(outRgba, out);
+
+            for (Mat m : ch) m.release();
+            for (Mat m : hCh) m.release();
+            rgba.release(); rgb.release(); k1.release(); bgMed.release();
+            k2.release(); bgBig.release(); bg.release(); rgbF.release();
+            bgF.release(); norm.release(); flat.release(); blended.release();
+            lab.release(); enhanced.release(); hsv.release(); smooth.release();
+            blur.release(); sharp.release(); outRgba.release();
+            return out;
+        } catch (Exception e) {
+            return applyDocumentFilter(src, "magic");
         }
     }
 }

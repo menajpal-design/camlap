@@ -424,18 +424,20 @@ public class DocScannerActivity extends AppCompatActivity {
         boolean isLocked = existing != null && existing.locked;
 
         pm.getMenu().add(0, 11, 0, "📖 রিডারে পড়ুন");
-        pm.getMenu().add(0, 1, 1, "✏️ রিনেম করুন");
-        pm.getMenu().add(0, 2, 2, "📁 ফোল্ডারে সরান");
-        pm.getMenu().add(0, 3, 3, "🏷️ ট্যাগ যুক্ত করুন");
-        pm.getMenu().add(0, 7, 4, "📝 হাতের লেখা মোছা");
-        pm.getMenu().add(0, 12, 5, "🧼 ওয়াটারমার্ক রিমুভ");
-        pm.getMenu().add(0, 13, 6, "🖼️ ছবি রিস্টোর");
-        pm.getMenu().add(0, 8, 7, "📺 মোয়ারে রিমুভ");
-        pm.getMenu().add(0, 9, 8, "✨ HD রিস্টোর");
-        pm.getMenu().add(0, 10, 9, isLocked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
-        pm.getMenu().add(0, 4, 10, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
-        pm.getMenu().add(0, 5, 11, "🖨️ প্রিন্ট করুন");
-        pm.getMenu().add(0, 6, 12, "🗑️ ট্র্যাশে পাঠান");
+        pm.getMenu().add(0, 15, 1, "🌟 AI সুপার ফিল্টার");
+        pm.getMenu().add(0, 14, 2, "📐 কার্ভ ফ্ল্যাটেন");
+        pm.getMenu().add(0, 1, 3, "✏️ রিনেম করুন");
+        pm.getMenu().add(0, 2, 4, "📁 ফোল্ডারে সরান");
+        pm.getMenu().add(0, 3, 5, "🏷️ ট্যাগ যুক্ত করুন");
+        pm.getMenu().add(0, 7, 6, "📝 হাতের লেখা মোছা");
+        pm.getMenu().add(0, 12, 7, "🧼 ওয়াটারমার্ক রিমুভ");
+        pm.getMenu().add(0, 13, 8, "🖼️ ছবি রিস্টোর");
+        pm.getMenu().add(0, 8, 9, "📺 মোয়ারে রিমুভ");
+        pm.getMenu().add(0, 9, 10, "✨ HD রিস্টোর");
+        pm.getMenu().add(0, 10, 11, isLocked ? "🔓 পিন আনলক করুন" : "🔒 পিন লক করুন");
+        pm.getMenu().add(0, 4, 12, "📑 PDF টুলস (কম্প্রেস/স্প্লিট)");
+        pm.getMenu().add(0, 5, 13, "🖨️ প্রিন্ট করুন");
+        pm.getMenu().add(0, 6, 14, "🗑️ ট্র্যাশে পাঠান");
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == 11) {
@@ -453,7 +455,9 @@ public class DocScannerActivity extends AppCompatActivity {
                 Intent ri = new Intent(this, DocumentReaderActivity.class);
                 if (currentDocId != null) ri.putExtra(DocumentReaderActivity.EXTRA_DOC_ID, currentDocId);
                 startActivity(ri);
-            } else if (id == 1) promptRenameDocument();
+            } else if (id == 15) applyAiSuperFilterOnCurrentPage();
+            else if (id == 14) dewarpCurrentPage();
+            else if (id == 1) promptRenameDocument();
             else if (id == 2) promptMoveFolder();
             else if (id == 3) promptTagsDialog();
             else if (id == 7) eraseHandwritingOnCurrentPage();
@@ -785,6 +789,50 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
+    private void dewarpCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট বা বইয়ের পেজ নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "📐 বাঁকা পেজ ফ্ল্যাটেন হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = rawPages.get(idx);
+        executor.execute(() -> {
+            Bitmap flattened = NativeImageUtils.dewarpCurvedDocument(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, flattened);
+                    filteredPages.set(idx, flattened);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "📐 কার্ভ ফ্ল্যাটেন সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    private void applyAiSuperFilterOnCurrentPage() {
+        if (filteredPages.isEmpty()) {
+            Toast.makeText(this, "আগে একটি ডকুমেন্ট ছবি নিন!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "🌟 AI সুপার ফিল্টার প্রয়োগ হচ্ছে...", Toast.LENGTH_SHORT).show();
+        final int idx = currentPageIdx;
+        final Bitmap src = rawPages.get(idx);
+        executor.execute(() -> {
+            Bitmap enhanced = NativeImageUtils.applyAiSuperFilter(src);
+            runOnUiThread(() -> {
+                if (idx < filteredPages.size()) {
+                    rawPages.set(idx, enhanced);
+                    filteredPages.set(idx, enhanced);
+                    dirty = true;
+                    refreshPreview();
+                    Toast.makeText(this, "🌟 AI সুপার ফিল্টার সম্পন্ন — ছায়া ও ভাঁজ দূর হয়েছে!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
     private void runPendingAutoActionIfNeeded() {
         if (pendingAutoAction == null || pendingAutoAction.isEmpty() || filteredPages.isEmpty()) return;
         String action = pendingAutoAction;
@@ -799,6 +847,10 @@ public class DocScannerActivity extends AppCompatActivity {
             removeWatermarkOnCurrentPage();
         } else if ("restore_photo".equals(action)) {
             restorePhotoOnCurrentPage();
+        } else if ("dewarp".equals(action)) {
+            dewarpCurrentPage();
+        } else if ("ai_super".equals(action)) {
+            applyAiSuperFilterOnCurrentPage();
         }
     }
 

@@ -1344,6 +1344,12 @@ function setupActionSheets() {
                 case 'open-reader':
                     openDocumentReaderModal(doc.id);
                     break;
+                case 'ai-super':
+                    applyImageEnhancementToActiveDoc('aiSuperFilter', '🌟 AI সুপার ফিল্টার সম্পন্ন — ছায়া ও ভাঁজ দূর হয়েছে!', '🌟');
+                    break;
+                case 'dewarp':
+                    applyImageEnhancementToActiveDoc('dewarpCurvedCanvas', '📐 বাঁকা পেজ ফ্ল্যাটেন (কার্ভ ডিওয়ার্প) সম্পন্ন!', '📐');
+                    break;
                 case 'erase-handwriting':
                     applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
                     break;
@@ -2579,9 +2585,19 @@ function startCameraDetectionLoop() {
             if (analysis.detected) {
                 webMissedFrames = 0;
                 if (latestDetectedCorners && latestDetectedCorners.length === analysis.corners.length) {
+                    // Adaptive Kalman/Deadband smoothing: steady hand -> smooth lock, fast move -> snappy follow
+                    let maxDelta = 0;
+                    for (let idx = 0; idx < analysis.corners.length; idx++) {
+                        const dx = Math.abs(analysis.corners[idx].x - latestDetectedCorners[idx].x);
+                        const dy = Math.abs(analysis.corners[idx].y - latestDetectedCorners[idx].y);
+                        if (dx > maxDelta) maxDelta = dx;
+                        if (dy > maxDelta) maxDelta = dy;
+                    }
+                    const alpha = maxDelta < 3 ? 0.15 : (maxDelta < 12 ? 0.45 : 0.80);
+                    const invA = 1 - alpha;
                     latestDetectedCorners = analysis.corners.map((pt, idx) => ({
-                        x: Math.round(latestDetectedCorners[idx].x * 0.45 + pt.x * 0.55),
-                        y: Math.round(latestDetectedCorners[idx].y * 0.45 + pt.y * 0.55),
+                        x: Math.round(latestDetectedCorners[idx].x * invA + pt.x * alpha),
+                        y: Math.round(latestDetectedCorners[idx].y * invA + pt.y * alpha),
                         id: pt.id
                     }));
                 } else {
@@ -4045,7 +4061,7 @@ function setupOCR() {
                 return;
             }
 
-            const langSel = document.getElementById('ocr-lang-select')?.value || 'eng';
+            const langSel = document.getElementById('ocr-lang-select')?.value || 'ben+eng';
             progressBar.style.display = 'block';
             progressBar.style.width = '20%';
             ocrBtn.disabled = true;
@@ -4282,6 +4298,12 @@ function setupToolsHub() {
                     break;
                 case 'tool-doc-reader':
                     openDocumentReaderModal(activeDoc ? activeDoc.id : null);
+                    break;
+                case 'tool-ai-super':
+                    applyImageEnhancementToActiveDoc('aiSuperFilter', '🌟 AI সুপার ফিল্টার সম্পন্ন — ছায়া ও ভাঁজ দূর হয়েছে!', '🌟');
+                    break;
+                case 'tool-dewarp':
+                    applyImageEnhancementToActiveDoc('dewarpCurvedCanvas', '📐 বাঁকা পেজ ফ্ল্যাটেন (কার্ভ ডিওয়ার্প) সম্পন্ন!', '📐');
                     break;
                 case 'tool-erase-handwriting':
                     applyImageEnhancementToActiveDoc('eraseHandwriting', 'হাতের লেখা মুছে প্রশ্নপত্র পরিষ্কার করা হয়েছে!', '📝');
