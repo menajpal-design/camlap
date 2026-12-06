@@ -2413,7 +2413,7 @@ public final class NativeImageUtils {
                 mapY.put(0, 0, myBuf);
 
                 Mat remapped = new Mat();
-                Imgproc.remap(rgba, remapped, mapX, mapY, Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE);
+                Imgproc.remap(rgba, remapped, mapX, mapY, Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE, new org.opencv.core.Scalar(0));
 
                 // Flatten dark spine shadow gently via illumination division
                 Mat rgb = new Mat();
