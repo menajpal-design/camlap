@@ -1546,11 +1546,15 @@ public sealed partial class MainForm : Form
         var rawCopy = (Bitmap)_docRawPages[idx].Clone();
         var filtCopy = (Bitmap)_docFilteredPages[idx].Clone();
         int filtMode = _docPageFilters[idx];
+        int bright = _docPageBrightness[idx];
+        int contrast = _docPageContrast[idx];
         _docRawPages.Insert(idx + 1, rawCopy);
         _docFilteredPages.Insert(idx + 1, filtCopy);
         _docPageFilters.Insert(idx + 1, filtMode);
+        _docPageBrightness.Insert(idx + 1, bright);
+        _docPageContrast.Insert(idx + 1, contrast);
         _docCurrentIndex = idx + 1;
-        RefreshDocEditorView();
+        RefreshDocEditorUi();
         MessageBox.Show($"📋 পেজ {idx + 1} ডুপ্লিকেট করে পেজ {idx + 2} তৈরি করা হয়েছে!", "camlab");
     }
 
@@ -1558,14 +1562,18 @@ public sealed partial class MainForm : Form
     {
         if (_docRawPages.Count == 0 || _docCurrentIndex < 0 || _docCurrentIndex >= _docPageFilters.Count) return;
         int mode = _docPageFilters[_docCurrentIndex];
+        int bright = _docPageBrightness[_docCurrentIndex];
+        int contrast = _docPageContrast[_docCurrentIndex];
         for (int i = 0; i < _docRawPages.Count; i++)
         {
             _docPageFilters[i] = mode;
-            var processed = NativeEngine.ApplyDocumentFilter(_docRawPages[i], mode);
+            _docPageBrightness[i] = bright;
+            _docPageContrast[i] = contrast;
+            var processed = NativeEngine.ApplyDocFilterWithAdjust(_docRawPages[i], mode, bright, contrast);
             _docFilteredPages[i].Dispose();
             _docFilteredPages[i] = processed;
         }
-        RefreshDocEditorView();
+        RefreshDocEditorUi();
         MessageBox.Show($"📑 সব {_docRawPages.Count}টি পেজে \"{FilterNames[mode]}\" ফিল্টার প্রয়োগ সম্পন্ন!", "camlab");
     }
 
