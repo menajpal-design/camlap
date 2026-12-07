@@ -6062,12 +6062,12 @@ function _getReaderBookmarks() {
 }
 
 function _saveReaderBookmarks(obj) {
-    try { localStorage.setItem('camlab_reader_bookmarks', JSON.stringify(obj)); } catch (_) {}
+    try { localStorage.setItem('camlab_reader_bookmarks', JSON.stringify(obj)); } catch (_) { }
 }
 
 function _stopReaderTts() {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
-        try { window.speechSynthesis.cancel(); } catch (_) {}
+        try { window.speechSynthesis.cancel(); } catch (_) { }
     }
     _readerState.speaking = false;
     const btn = document.getElementById('btn-reader-tts');
@@ -6133,7 +6133,7 @@ function _wireDocumentReaderOnce() {
     document.getElementById('btn-reader-close')?.addEventListener('click', () => {
         _stopReaderTts();
         if (_readerState.pdfUrl) {
-            try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) {}
+            try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) { }
             _readerState.pdfUrl = null;
         }
         const m = document.getElementById('cs-reader-modal');
@@ -6229,7 +6229,7 @@ function _wireDocumentReaderOnce() {
         _readerState.pageIdx = 0;
         const nameLow = file.name.toLowerCase();
         if (file.type === 'application/pdf' || nameLow.endsWith('.pdf')) {
-            if (_readerState.pdfUrl) { try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) {} }
+            if (_readerState.pdfUrl) { try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) { } }
             _readerState.pdfUrl = URL.createObjectURL(file);
             _readerState.mode = 'pdf';
             _renderReaderContent();
