@@ -37,6 +37,9 @@ class CamLabEngine {
         this.currentFilter = localStorage.getItem('camlab_default_filter') || 'magic';
         this.brightness = 0;
         this.contrast = 0;
+        this.exposure = 0;
+        this.saturation = 0;
+        this.sharpness = 0;
         this.baseCroppedCanvas = null;
         this.processedCanvas = null;
 
@@ -108,6 +111,133 @@ class CamLabEngine {
             if (d.folderId === folderId) delete d.folderId;
         });
         this.saveToStorage();
+    }
+
+    renameFolder(folderId, newName) {
+        const clean = (newName || '').trim();
+        if (!clean) return false;
+        const folder = (this.folders || []).find(f => f.id === folderId);
+        if (!folder) return false;
+        folder.name = clean;
+        this.documents.forEach(d => {
+            if (d.folderId === folderId) d.folderName = clean;
+        });
+        this.saveToStorage();
+        return true;
+    }
+
+    toggleStarDocument(docId) {
+        const doc = this.documents.find(d => d.id === docId);
+        if (!doc) return false;
+        doc.starred = !doc.starred;
+        doc.updatedAt = Date.now();
+        this.saveToStorage();
+        return doc.starred;
+    }
+
+    duplicateDocument(docId) {
+        const doc = this.documents.find(d => d.id === docId);
+        if (!doc) return null;
+        const copy = JSON.parse(JSON.stringify(doc));
+        copy.id = 'doc_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        copy.title = `${doc.title} (কপি)`;
+        copy.date = new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' });
+        copy.createdAt = Date.now();
+        copy.updatedAt = Date.now();
+        this.documents.unshift(copy);
+        this.saveToStorage();
+        return copy;
+    }
+
+    savePageOcrText(docId, pageIndex, text) {
+        const doc = this.documents.find(d => d.id === docId);
+        if (!doc) return false;
+        if (!Array.isArray(doc.pageOcr)) doc.pageOcr = [];
+        doc.pageOcr[pageIndex] = String(text || '').trim();
+        doc.ocrText = doc.pageOcr.filter(Boolean).join('\n\n');
+        doc.updatedAt = Date.now();
+        this.saveToStorage();
+        return true;
+    }
+
+    getDocumentByteSize(doc) {
+        if (!doc || !Array.isArray(doc.pages)) return 0;
+        let bytes = 0;
+        for (const p of doc.pages) {
+            if (typeof p === 'string') bytes += Math.round((p.length * 3) / 4);
+        }
+        return bytes;
+    }
+
+    getStorageStats() {
+        let usedBytes = 0;
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                const v = localStorage.getItem(k) || '';
+                usedBytes += (k.length + v.length) * 2;
+            }
+        } catch (_) {}
+        const quotaBytes = 5 * 1024 * 1024; // ~5 MB typical localStorage quota
+        return {
+            usedBytes,
+            quotaBytes,
+            usedPct: Math.min(100, Math.round((usedBytes / quotaBytes) * 100)),
+            docCount: (this.documents || []).length,
+            trashCount: (this.trashDocuments || []).length,
+            folderCount: (this.folders || []).length
+        };
+    }
+
+    static sanitizeFilename(name, fallback = 'camlab_document') {
+        const cleaned = String(name || '').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
+        return (cleaned || fallback).slice(0, 100);
+    }
+
+    static validateUploadFile(file, maxMb = 25) {
+        if (!file) return { ok: false, reason: 'কোনো ফাইল নির্বাচন করা হয়নি।' };
+        const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/gif', 'application/pdf'];
+        if (file.type && !allowed.includes(file.type) && !file.type.startsWith('image/')) {
+            return { ok: false, reason: `অসমর্থিত ফাইল ফরম্যাট: ${file.type}` };
+        }
+        if (file.size > maxMb * 1024 * 1024) {
+            return { ok: false, reason: `ফাইল সাইজ ${maxMb} MB-এর বেশি হতে পারবে না।` };
+        }
+        return { ok: true };
+    }
+
+    exportVaultBackupJson() {
+        return JSON.stringify({
+            app: 'camlab',
+            version: '6.86.0',
+            exportedAt: new Date().toISOString(),
+            folders: this.folders || [],
+            documents: this.documents || [],
+            trashDocuments: this.trashDocuments || []
+        }, null, 2);
+    }
+
+    importVaultBackupJson(jsonText) {
+        const parsed = JSON.parse(jsonText);
+        if (!parsed || !Array.isArray(parsed.documents)) {
+            throw new Error('অবৈধ Cam Lab ব্যাকআপ ফাইল');
+        }
+        const existingIds = new Set(this.documents.map(d => d.id));
+        let imported = 0;
+        for (const doc of parsed.documents) {
+            if (doc && doc.id && !existingIds.has(doc.id)) {
+                this.documents.push(doc);
+                imported++;
+            }
+        }
+        if (Array.isArray(parsed.folders)) {
+            const fIds = new Set((this.folders || []).map(f => f.id));
+            for (const f of parsed.folders) {
+                if (f && f.id && !fIds.has(f.id)) this.folders.push(f);
+            }
+        }
+        this.saveToStorage();
+        return imported;
     }
 
     moveDocumentToFolder(docId, target) {
@@ -515,7 +645,10 @@ class CamLabEngine {
         let imgData = ctx.getImageData(0, 0, w, h);
         ImageProcessor.applyFilter(imgData, filterName, {
             brightness: this.brightness,
-            contrast: this.contrast
+            contrast: this.contrast,
+            exposure: this.exposure,
+            saturation: this.saturation,
+            sharpness: this.sharpness
         });
         ctx.putImageData(imgData, 0, 0);
     }
@@ -549,13 +682,17 @@ class CamLabEngine {
         if (!this.processedCanvas) return;
 
         const dataUrl = this.processedCanvas.toDataURL('image/jpeg', 0.92);
+        const origUrl = this.baseCroppedCanvas ? this.baseCroppedCanvas.toDataURL('image/jpeg', 0.90) : dataUrl;
 
         // If currently editing an existing document, append the page!
         if (this.currentDocId) {
             const existing = this.documents.find(d => d.id === this.currentDocId);
             if (existing) {
                 existing.pages.push(dataUrl);
+                if (!Array.isArray(existing.originalPages)) existing.originalPages = [...existing.pages];
+                else existing.originalPages.push(origUrl);
                 existing.pageCount = existing.pages.length;
+                existing.updatedAt = Date.now();
                 this.saveToStorage();
                 return existing;
             }
@@ -570,10 +707,15 @@ class CamLabEngine {
             title: defaultTitle,
             category: this.activeCameraMode === 'id_photo' ? 'ID Photo' : (this.activeCameraMode === 'id_card' ? 'ID Card' : (this.activeCameraMode === 'book' ? 'Book' : 'All Docs')),
             date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            starred: false,
             pageCount: 1,
             locked: false,
             thumbnail: dataUrl,
-            pages: [dataUrl]
+            pages: [dataUrl],
+            originalPages: [origUrl],
+            pageOcr: []
         };
 
         this.documents.unshift(newDoc);
@@ -605,10 +747,42 @@ class CamLabEngine {
         if (!doc) return;
         const targetIndex = pageIndex + direction;
         if (targetIndex < 0 || targetIndex >= doc.pages.length) return;
-        const temp = doc.pages[pageIndex];
-        doc.pages[pageIndex] = doc.pages[targetIndex];
-        doc.pages[targetIndex] = temp;
+        return this.reorderPageInCurrentDocument(pageIndex, targetIndex);
+    }
+
+    reorderPageInCurrentDocument(fromIndex, toIndex) {
+        if (!this.currentDocId) return null;
+        const doc = this.documents.find(d => d.id === this.currentDocId);
+        if (!doc || fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= doc.pages.length || toIndex >= doc.pages.length) return null;
+        const [moved] = doc.pages.splice(fromIndex, 1);
+        doc.pages.splice(toIndex, 0, moved);
+        if (Array.isArray(doc.originalPages) && doc.originalPages.length > fromIndex) {
+            const [mOrig] = doc.originalPages.splice(fromIndex, 1);
+            doc.originalPages.splice(toIndex, 0, mOrig);
+        }
+        if (Array.isArray(doc.pageOcr) && doc.pageOcr.length > fromIndex) {
+            const [mOcr] = doc.pageOcr.splice(fromIndex, 1);
+            doc.pageOcr.splice(toIndex, 0, mOcr);
+        }
         doc.thumbnail = doc.pages[0];
+        doc.updatedAt = Date.now();
+        this.saveToStorage();
+        return doc;
+    }
+
+    duplicatePageInCurrentDocument(pageIndex) {
+        if (!this.currentDocId) return null;
+        const doc = this.documents.find(d => d.id === this.currentDocId);
+        if (!doc || pageIndex < 0 || pageIndex >= doc.pages.length) return null;
+        doc.pages.splice(pageIndex + 1, 0, doc.pages[pageIndex]);
+        if (Array.isArray(doc.originalPages) && doc.originalPages[pageIndex]) {
+            doc.originalPages.splice(pageIndex + 1, 0, doc.originalPages[pageIndex]);
+        }
+        if (Array.isArray(doc.pageOcr) && doc.pageOcr[pageIndex] !== undefined) {
+            doc.pageOcr.splice(pageIndex + 1, 0, doc.pageOcr[pageIndex]);
+        }
+        doc.pageCount = doc.pages.length;
+        doc.updatedAt = Date.now();
         this.saveToStorage();
         return doc;
     }

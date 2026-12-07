@@ -1,72 +1,42 @@
-# CAMLAB Web Studio Pro (ডকুমেন্ট স্ক্যানার ও পাসপোর্ট ফটো ল্যাব)
+# Cam Lab (`camlab`) — Professional Cross-Platform Document Scanner
 
-একটি সম্পূর্ণ প্রফেশনাল, ক্লায়েন্ট-সাইড ওয়েব অ্যাপ্লিকেশন যাতে অফিসিয়াল **CAMLAB-এর আসল লুক অ্যান্ড ফিল** এবং মোবাইল, ট্যাবলেট ও ডেস্কটপের জন্য সম্পূর্ণ রেসপন্সিভ ডিজাইন তৈরি করা হয়েছে।
-
----
-
-## 🌟 প্রধান ফিচারসমূহ (Full Features Overview)
-
-### ১. 📱💻 ডেস্কটপ, ওয়েব ও মোবাইল অপ্টিমাইজড (Multi-Device Responsive)
-- **মোবাইল ভিউ (< 768px):** 
-  - আসল ক্যামস্ক্যানার মোবাইল অ্যাপের মতো নিচের নেভিগেশন বার ও সেন্টারে ভাসমান গ্রিন শাটার বাটন।
-  - মোবাইল ড্রয়ার সার্চ বক্স ও ক্যাটাগরি রিবন।
-  - রিয়ার/ফ্রন্ট ক্যামেরা সুইচ বাটন (ক্যামেরা ঘোরান 🔄)।
-  - টাচ-ফ্রেন্ডলি ৮-পয়েন্ট ক্রপ ও লাইভ ম্যাগনিফায়ার লুপ (Dynamic 100dvh ভিউপোর্ট)।
-- **ডেস্কটপ ও ওয়েব ভিউ (>= 1024px):**
-  - ওয়াইড স্ক্রিন ওয়ার্কস্পেস (ম্যাক্সিমাম 1360px)।
-  - ড্র্যাগ অ্যান্ড ড্রপ ফাইল আপলোড জোন (Drag & Drop Zone)।
-  - গ্রিড ভিউ 🔲 ও লিস্ট/টেবিল ভিউ 📋 সুইচ করার সুবিধা।
-  - কীবোর্ড শর্টকাট: `Ctrl + O` (আপলোড), `Ctrl + S` (PDF এক্সপোর্ট), `Ctrl + F` (সার্চ), `Esc` (বন্ধ করা), `Space` (ক্যামেরা ক্যাপচার)।
-  - মাল্টি-সিলেকশন ব্যাচ অ্যাকশন (Select All, Merge to PDF, Batch Delete)।
+**Cam Lab (`camlab`)** is a production-ready, privacy-first, offline-capable document scanning, OCR, PDF productivity, and ID/Passport photo studio built across **Android (Native Java + OpenCV + ONNX)**, **Web (Responsive PWA)**, and **Windows Desktop (Native .NET 8 WinForms)**.
 
 ---
 
-### ২. 👑 অফিসিয়াল ক্যামস্ক্যানার ভিআইপি ব্যানার ও কুইক শর্টকাটস
-- আসল ক্যামস্ক্যানার অ্যাপের মতো হোম স্ক্রিনে ভিআইপি ব্যানার ক্যারোজেল (VIP Pro, ID Card, PDF Tools, Compression)।
-- কুইক অ্যাকশন বাটন: স্মার্ট স্ক্যান, আইডি কার্ড ২-সাইড, পাসপোর্ট ফটো, পিডিএফ টুলস, ওসিআর টেক্সট এবং স্বাক্ষর/সিল।
+## Key Capabilities
+
+- **Live Camera Scanner & 277 MB Quad-Brain Offline AI:** Automatic 4-corner document boundary detection (`FastViT-SA24` + `U2-Net` + `FastViT-T8` + `LCNet-050 Point`), sub-pixel Sobel corner snapping, adaptive Kalman smoothing, manual 8-handle corner editing with magnifier loupe, camera switch, flash/torch, resolution selector, and optional user-controlled auto-capture.
+- **Non-Destructive Image Enhancement Studio:** Original, Auto Enhance, Document, Magic Color, Grayscale, Black & White, Light, Dark, AI Super Filter, Curved Page Dewarping, Handwriting Eraser, Watermark Remover, Photo Restorer, De-Moire, HD Restore, plus Brightness, Contrast, Exposure, Saturation, Sharpness, and Before/After comparison.
+- **Multi-Page Document Editor:** Continuous batch scanning, multi-image import, drag-and-drop page reordering, page duplication, deletion, individual or batch filter application, rotation, and per-page crop.
+- **Offline Bengali + English Neural OCR:** Powered by `Tesseract4Android 4.7.0` (Android), `Tesseract 5.2.0` (Desktop), and `Tesseract.js` (`ben+eng`, Web) with per-page OCR storage, full-text document search, TXT/Word/Excel export, and **Searchable PDF** export.
+- **Full PDF Toolkit:** Image-to-PDF, multi-page PDF creation with metadata (Title/Author/Creator), preview, merge, split, page extraction, rotation, reordering, compression, password protection, long-image stitching, and direct printing.
+- **Document Library & Vault:** Recent, All, Starred, Folders (create/rename/move), Tags, Copy/Duplicate document, Trash/Recycle Bin with restore, Sort by Name/Date/Size, Grid/List views, PIN Lock, local account profile, storage usage meter, and configurable Cloud Sync / encrypted vault backup.
 
 ---
 
-### ৩. 📸 পাসপোর্ট ও আইডি ফটো স্টুডিও (Passport & ID Photo Studio Pro)
-- **ক্যামেরা ও লাইভ সেলফি:** বায়োমেট্রিক ফেস ওভাল গাইড সহ লাইভ ছবি তোলা অথবা কম্পিউটার/ফোন থেকে আপলোড।
-- **আন্তর্জাতিক ও জাতীয় সাইজ প্রিসেটসমূহ:**
-  - 🇧🇩 বাংলাদেশ পাসপোর্ট (৪০ × ৫০ মিমি) | 🇧🇩 ই-পাসপোর্ট / MRP ভিসা (৩৫ × ৪৫ মিমি) | 🇧🇩 এনআইডি স্মার্ট কার্ড (২৫ × ৩০ মিমি)
-  - 🇺🇸 আমেরিকা ভিসা ও পাসপোর্ট (২ × ২ ইঞ্চি / ৫১ × ৫১ মিমি) | 🇪🇺 শেঞ্জেন / ইউরোপ (৩৫ × ৪৫ মিমি) | 🇮🇳 ভারত পাসপোর্ট (৩৫ × ৪৫ মিমি)
-  - 🇸🇦 সৌদি আরব হজ ও উমরাহ (৪০ × ৬০ মিমি) | 🇨🇦 কানাডা পাসপোর্ট (৫০ × ৭০ মিমি) | 🇲🇾 মালয়েশিয়া ভিসা (৩৫ × ৫০ মিমি)
-  - ⚙️ কাস্টম সাইজ (মিমি বা পিক্সেলে নিজের পছন্দমতো সাইজ)।
-- **স্মার্ট ব্যাকগ্রাউন্ড এডিটর:** এক ক্লিকে ব্যাকগ্রাউন্ড পরিবর্তন (সাদা, অফ-হোয়াইট, আকাশি নীল, গাঢ় নীল, লাল, ধূসর বা কাস্টম কালার)।
-- **ফরমাল স্যুট চেঞ্জার (Formal Suit Overlay):** পুরুষ ও নারীদের প্রফেশনাল স্যুট ও ব্লেজার ওভারলে।
-- **মাল্টি-প্রিন্ট শিট ল্যাব (Print Sheet Lab):** ৪×৬ ইঞ্চি বা A4 পেপারে ৪, ৬, ৮, ১২, ১৬ বা ২৪ টি ছবি সাজানো এবং কাটিং দাগ সহ প্রিন্ট-রেডি PDF/JPG ডাউনলোড।
+## Platform Architecture
+
+| Platform | Tech Stack | Entry Point / Build Output |
+| :--- | :--- | :--- |
+| **Web (PWA)** | Vanilla HTML5, CSS3, ES2022 JS, ONNX Runtime Web, Tesseract.js, jsPDF | [index.html](index.html) → Live: `https://camlap.vercel.app/` |
+| **Android (Native)** | Java 17, AndroidX, CameraX, OpenCV 4.10, ONNX Runtime Android, Tesseract4Android 4.7.0, ML Kit | [android/app/build.gradle](android/app/build.gradle) → `camlab.apk` |
+| **Windows Desktop (Native)** | C# / .NET 8 WinForms, ONNX Runtime, Tesseract 5.2.0, QRCoder, Single-File EXE | [desktop/CamLabDesktop.csproj](desktop/CamLabDesktop.csproj) → `camlab.exe` |
 
 ---
 
-### ৪. 🪪 আইডি কার্ড ২-সাইড স্ক্যানার (A4 1:1 Scale Copy)
-- জাতীয় পরিচয়পত্র (NID), ড্রাইভিং লাইসেন্স বা পাসপোর্ট বায়োপেজের সামনের ও পেছনের পাতা স্ক্যান।
-- একই A4 পেজে ১:১ বাস্তব স্কেলে নিখুঁতভাবে বসানো।
-- অ্যান্টি-থেফট ওয়াটারমার্ক ("শুধুমাত্র সিম রেজিস্ট্রেশন", "ব্যাংক ভেরিফিকেশন", "FOR VERIFICATION ONLY") যুক্ত করা।
+## Documentation
+
+- [Architecture Report](docs/ARCHITECTURE.md)
+- [Features Matrix](docs/FEATURES.md)
+- [Master Upgrade Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
+- [REA Reference Investigation & Audit](docs/REA-INVESTIGATION.md)
+- [Client & Sync API Reference](docs/API.md)
+- [Testing & QA Checklist](docs/TESTING.md)
 
 ---
 
-### ৫. 📄 মাল্টি-পেজ ডকুমেন্ট স্টুডিও ও সিগনেচার ফিল্টার
-- একসাথে একাধিক ছবি ব্যাচ আপলোড ও স্বয়ংক্রিয় প্রসেসিং।
-- ক্যামস্ক্যানার সিগনেচার ফিল্টার: Magic Color (ম্যাজিক কালার), B&W, B&W 2, Grayscale, Lighten, Original।
-- কোয়ালিটি কন্ট্রোল ও কম্প্রেশন সহ হাই-রেজোলিউশন PDF এক্সপোর্ট।
+## Quick Start
 
----
-
-### ৬. ✍️ ডিজিটাল স্বাক্ষর ও সিকিউরিটি ওয়াটারমার্ক
-- মসৃণ টাচ/মাউস সিগনেচার প্যাড এবং এক ক্লিকে ডকুমেন্টের নিচে স্ট্যাম্প করা।
-- সম্পূর্ণ পেজ জুড়ে ডায়াগনাল সিকিউরিটি ওয়াটারমার্ক রিপিট প্যাটার্ন।
-
----
-
-### ৭. 🔍 ওসিআর (OCR Text Extractor)
-- স্ক্যান করা ডকুমেন্ট থেকে ইংরেজি ও বাংলা টেক্সট এক্সট্রাক্ট করা এবং `.txt` হিসেবে সেভ করা।
-
----
-
-## 🚀 কীভাবে চালু করবেন (How to Run)
-
-১. **`RUN_CAMLAB_WEB.bat`** (রুট ফোল্ডারে) অথবা **`CAMLAB_Web\RUN_WEBSITE.bat`** ফাইলে ডাবল ক্লিক করুন।
-২. অথবা সরাসরি ব্রাউজারে (Chrome, Edge, Firefox, Safari) **`CAMLAB_Web\index.html`** ওপেন করুন।
-৩. মোবাইল এবং ডেস্কটপ উভয় ডিভাইসেই স্বয়ংক্রিয়ভাবে পারফেক্ট সাইজে অ্যাডাপ্ট করবে!
+- **Web:** Open `index.html` in a modern browser or run `RUN_WEBSITE.bat`.
+- **Android / Desktop CI Builds:** Automatically built and published to GitHub Releases via [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml).

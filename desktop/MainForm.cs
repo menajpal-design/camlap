@@ -1173,7 +1173,11 @@ public sealed partial class MainForm : Form
         btnBookSplit.Click += (s, e) => SplitBookCurrentDoc();
         var btnEraser = CreateOutlineButton("🧹 ইরেজার", 122);
         btnEraser.Click += (s, e) => SmartEraseCurrentDoc();
-        quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser });
+        var btnDupPage = CreateOutlineButton("📋 পেজ কপি", 122);
+        btnDupPage.Click += (s, e) => DuplicateCurrentDocPage();
+        var btnApplyAll = CreateOutlineButton("📑 সব পেজে ফিল্টার", 122);
+        btnApplyAll.Click += (s, e) => ApplyCurrentFilterToAllPages();
+        quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser, btnDupPage, btnApplyAll });
         enhFlow.Controls.Add(quickEditRow);
 
         enhFlow.Controls.Add(CreateFieldLabel("✨ AI পুনরুদ্ধার ও সুরক্ষা:"));
@@ -1533,6 +1537,36 @@ public sealed partial class MainForm : Form
         _docPageFilters[_docCurrentIndex] = 0;
         ReprocessCurrentDocPage();
         MessageBox.Show("📐 বাঁকা পেজ ফ্ল্যাটেন (কার্ভ ডিওয়ার্প) সম্পন্ন হয়েছে!", "camlab");
+    }
+
+    private void DuplicateCurrentDocPage()
+    {
+        if (_docRawPages.Count == 0 || _docCurrentIndex < 0 || _docCurrentIndex >= _docRawPages.Count) return;
+        int idx = _docCurrentIndex;
+        var rawCopy = (Bitmap)_docRawPages[idx].Clone();
+        var filtCopy = (Bitmap)_docFilteredPages[idx].Clone();
+        int filtMode = _docPageFilters[idx];
+        _docRawPages.Insert(idx + 1, rawCopy);
+        _docFilteredPages.Insert(idx + 1, filtCopy);
+        _docPageFilters.Insert(idx + 1, filtMode);
+        _docCurrentIndex = idx + 1;
+        RefreshDocEditorView();
+        MessageBox.Show($"📋 পেজ {idx + 1} ডুপ্লিকেট করে পেজ {idx + 2} তৈরি করা হয়েছে!", "camlab");
+    }
+
+    private void ApplyCurrentFilterToAllPages()
+    {
+        if (_docRawPages.Count == 0 || _docCurrentIndex < 0 || _docCurrentIndex >= _docPageFilters.Count) return;
+        int mode = _docPageFilters[_docCurrentIndex];
+        for (int i = 0; i < _docRawPages.Count; i++)
+        {
+            _docPageFilters[i] = mode;
+            var processed = NativeEngine.ApplyDocumentFilter(_docRawPages[i], mode);
+            _docFilteredPages[i].Dispose();
+            _docFilteredPages[i] = processed;
+        }
+        RefreshDocEditorView();
+        MessageBox.Show($"📑 সব {_docRawPages.Count}টি পেজে \"{FilterNames[mode]}\" ফিল্টার প্রয়োগ সম্পন্ন!", "camlab");
     }
 
     private void ImportAndApplyAiTool(string toolTitle, string suffix, Func<Bitmap, Bitmap> processor)

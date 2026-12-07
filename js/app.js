@@ -764,18 +764,30 @@ function renderDocumentLibrary(filterQuery = '') {
 
     let list = [...csEngine.documents];
 
-    // Search filter
+    // Search filter (matches Document Name, OCR Text, and Folder Name)
     if (filterQuery) {
-        list = list.filter(d => d.title.toLowerCase().includes(filterQuery));
+        const q = filterQuery.toLowerCase();
+        list = list.filter(d =>
+            (d.title || '').toLowerCase().includes(q) ||
+            (d.ocrText || '').toLowerCase().includes(q) ||
+            (d.folderName || '').toLowerCase().includes(q)
+        );
     }
 
-    // Sorting
+    // Sorting (supports newest, oldest, name_asc, name_desc, size_desc, starred)
     if (csDocSort === 'oldest') {
         list.reverse();
     } else if (csDocSort === 'name_asc') {
-        list.sort((a, b) => a.title.localeCompare(b.title));
+        list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
     } else if (csDocSort === 'name_desc') {
-        list.sort((a, b) => b.title.localeCompare(a.title));
+        list.sort((a, b) => (b.title || '').localeCompare(a.title || ''));
+    } else if (csDocSort === 'size_desc') {
+        list.sort((a, b) => csEngine.getDocumentByteSize(b) - csEngine.getDocumentByteSize(a));
+    } else if (csDocSort === 'starred') {
+        list = list.filter(d => d.starred);
+    } else {
+        // Keep starred documents pinned at top in default view
+        list.sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0));
     }
 
     // Update counts
@@ -813,7 +825,7 @@ function renderDocumentLibrary(filterQuery = '') {
                     </div>
                     <div class="cs-doc-body">
                         <div class="cs-doc-card-head">
-                            <div class="cs-doc-title">${doc.title}</div>
+                            <div class="cs-doc-title">${doc.starred ? '⭐ ' : ''}${doc.title}</div>
                             ${!isBatchSelectMode ? `<button class="cs-doc-kebab-btn" data-id="${doc.id}" title="অপশন">⋮</button>` : ''}
                         </div>
                         <div class="cs-doc-meta">
@@ -1344,6 +1356,20 @@ function setupActionSheets() {
                 case 'open-reader':
                     openDocumentReaderModal(doc.id);
                     break;
+                case 'toggle-star': {
+                    const isStar = csEngine.toggleStarDocument(doc.id);
+                    renderDocumentLibrary();
+                    showComfortToast(isStar ? '⭐ ডকুমেন্ট স্টার করা হয়েছে!' : 'স্টার সরানো হয়েছে', '⭐');
+                    break;
+                }
+                case 'duplicate-doc': {
+                    const copied = csEngine.duplicateDocument(doc.id);
+                    if (copied) {
+                        renderDocumentLibrary();
+                        showComfortToast(`📋 "${copied.title}" তৈরি করা হয়েছে!`, '📋');
+                    }
+                    break;
+                }
                 case 'ai-super':
                     applyImageEnhancementToActiveDoc('aiSuperFilter', '🌟 AI সুপার ফিল্টার সম্পন্ন — ছায়া ও ভাঁজ দূর হয়েছে!', '🌟');
                     break;
@@ -1633,7 +1659,7 @@ function openDocumentDetail(docId, bypassPinCheck = false) {
     if (!container) return;
 
     container.innerHTML = doc.pages.map((pageSrc, idx) => `
-        <div class="cs-docpage-card" data-page-idx="${idx}">
+        <div class="cs-docpage-card" data-page-idx="${idx}" draggable="true" title="ড্র্যাগ করে পেজ সাজান">
             <div class="cs-docpage-thumb">
                 <img src="${pageSrc}" alt="Page ${idx + 1}" loading="lazy" />
                 <span class="cs-docpage-badge">${idx + 1}</span>
@@ -1643,17 +1669,56 @@ function openDocumentDetail(docId, bypassPinCheck = false) {
                 <div class="cs-docpage-reorder">
                     <button class="cs-action-mini btn-page-up" data-idx="${idx}" title="আগে নিন" ${idx === 0 ? 'disabled' : ''}>◀</button>
                     <button class="cs-action-mini btn-page-down" data-idx="${idx}" title="পরে নিন" ${idx === doc.pages.length - 1 ? 'disabled' : ''}>▶</button>
+                    <button class="cs-action-mini btn-page-dup" data-idx="${idx}" title="পেজ কপি করুন">📋</button>
                 </div>
             </div>
         </div>
     `).join('');
 
-    // Tap page card = open Page Viewer (Spec §7)
+    let dragFromIdx = null;
+    // Tap page card = open Page Viewer; Drag-and-drop = reorder pages
     container.querySelectorAll('.cs-docpage-card').forEach(card => {
         card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
             const idx = parseInt(card.dataset.pageIdx) || 0;
             openPageViewer(docId, idx);
+        });
+        card.addEventListener('dragstart', (e) => {
+            dragFromIdx = parseInt(card.dataset.pageIdx);
+            card.style.opacity = '0.5';
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        });
+        card.addEventListener('dragend', () => {
+            card.style.opacity = '';
+            dragFromIdx = null;
+        });
+        card.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            card.style.outline = '2px dashed var(--cs-teal)';
+        });
+        card.addEventListener('dragleave', () => {
+            card.style.outline = '';
+        });
+        card.addEventListener('drop', (e) => {
+            e.preventDefault();
+            card.style.outline = '';
+            const toIdx = parseInt(card.dataset.pageIdx);
+            if (dragFromIdx !== null && !Number.isNaN(toIdx) && dragFromIdx !== toIdx) {
+                csEngine.reorderPageInCurrentDocument(dragFromIdx, toIdx);
+                openDocumentDetail(docId, true);
+                showComfortToast(`পেজ ${dragFromIdx + 1} → ${toIdx + 1} স্থানে সরানো হয়েছে`, '↕️');
+            }
+        });
+    });
+
+    // Duplicate Page button
+    container.querySelectorAll('.btn-page-dup').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(btn.dataset.idx);
+            csEngine.duplicatePageInCurrentDocument(idx);
+            openDocumentDetail(docId, true);
+            showComfortToast(`পেজ ${idx + 1} ডুপ্লিকেট করা হয়েছে!`, '📋');
         });
     });
 
@@ -1736,7 +1801,14 @@ function setupPDFExportModal() {
         PDFExporter.exportPagesToPDF(canvasList, `${doc.title}.pdf`, getPreferredPdfPageSize(), {
             addPageNumbers,
             watermarkNote,
-            password
+            password,
+            ocrPages: doc.pageOcr || [],
+            metadata: {
+                title: doc.title || 'Cam Lab Document',
+                subject: doc.category || 'Scanned Document',
+                author: (JSON.parse(localStorage.getItem('camlab_profile_v1') || '{}').name) || 'Cam Lab User',
+                creator: 'Cam Lab Studio'
+            }
         });
     });
 
@@ -2993,6 +3065,81 @@ function setupFilterScreen() {
             renderFilterCanvasPreview();
         });
     }
+    document.getElementById('cs-filter-exposure')?.addEventListener('input', (e) => {
+        csEngine.exposure = parseInt(e.target.value) || 0;
+        csEngine.applyFilter(csEngine.currentFilter);
+        renderFilterCanvasPreview();
+    });
+    document.getElementById('cs-filter-saturation')?.addEventListener('input', (e) => {
+        csEngine.saturation = parseInt(e.target.value) || 0;
+        csEngine.applyFilter(csEngine.currentFilter);
+        renderFilterCanvasPreview();
+    });
+    document.getElementById('cs-filter-sharpness')?.addEventListener('input', (e) => {
+        csEngine.sharpness = parseInt(e.target.value) || 0;
+        csEngine.applyFilter(csEngine.currentFilter);
+        renderFilterCanvasPreview();
+    });
+
+    // Non-destructive Before / After comparison toggle
+    let showingBeforeOriginal = false;
+    const compareBtn = document.getElementById('cs-btn-filter-compare');
+    if (compareBtn) {
+        compareBtn.addEventListener('click', () => {
+            if (!csEngine.baseCroppedCanvas || !csEngine.processedCanvas) return;
+            showingBeforeOriginal = !showingBeforeOriginal;
+            compareBtn.textContent = showingBeforeOriginal ? '✨ এডিট দেখুন' : '👁️ আগে/পরে';
+            const wrap = document.getElementById('cs-filter-viewport-wrap');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            const preview = document.createElement('canvas');
+            const src = showingBeforeOriginal ? csEngine.baseCroppedCanvas : csEngine.processedCanvas;
+            preview.width = src.width;
+            preview.height = src.height;
+            preview.style.maxWidth = '100%';
+            preview.style.maxHeight = '100%';
+            preview.style.objectFit = 'contain';
+            preview.getContext('2d').drawImage(src, 0, 0);
+            wrap.appendChild(preview);
+            showComfortToast(showingBeforeOriginal ? 'আসল (Before) প্রিভিউ দেখাচ্ছে' : 'এডিটেড (After) প্রিভিউ দেখাচ্ছে', '👁️');
+        });
+    }
+
+    // Apply current filter & adjustments to ALL pages in the active document
+    document.getElementById('cs-btn-filter-apply-all')?.addEventListener('click', async () => {
+        const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId);
+        if (!doc || !doc.pages || doc.pages.length === 0) {
+            showComfortToast('আগে একটি মাল্টি-পেজ ডকুমেন্ট খুলুন', 'ℹ️');
+            return;
+        }
+        const opts = {
+            brightness: csEngine.brightness || 0,
+            contrast: csEngine.contrast || 0,
+            exposure: csEngine.exposure || 0,
+            saturation: csEngine.saturation || 0,
+            sharpness: csEngine.sharpness || 0
+        };
+        const filterKey = csEngine.currentFilter || 'magic';
+        const srcList = (Array.isArray(doc.originalPages) && doc.originalPages.length === doc.pages.length)
+            ? doc.originalPages : doc.pages;
+        for (let i = 0; i < srcList.length; i++) {
+            const img = await loadImageAsync(srcList[i]);
+            if (!img) continue;
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth || img.width;
+            c.height = img.naturalHeight || img.height;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const imgData = ctx.getImageData(0, 0, c.width, c.height);
+            ImageProcessor.applyFilter(imgData, filterKey, opts);
+            ctx.putImageData(imgData, 0, 0);
+            doc.pages[i] = c.toDataURL('image/jpeg', 0.90);
+        }
+        doc.thumbnail = doc.pages[0];
+        doc.updatedAt = Date.now();
+        csEngine.saveToStorage();
+        showComfortToast(`✅ সব ${doc.pages.length}টি পেজে ফিল্টার প্রয়োগ সম্পন্ন!`, '📑');
+    });
 
     // Rotate 90° on Enhance screen (Spec §6)
     document.getElementById('cs-btn-filter-rotate')?.addEventListener('click', () => {
@@ -4079,6 +4226,7 @@ function setupOCR() {
                         progressBar.style.width = `${Math.round(progress.progress * 100)}%`;
                     });
                     ocrOutput.value = text;
+                    csEngine.savePageOcrText(doc.id, 0, text);
                     updateWordCount();
                 } catch (err) {
                     ocrOutput.value = 'OCR সম্পন্ন করার সময় সমস্যা হয়েছে।';

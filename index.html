@@ -1008,11 +1008,14 @@
                         <select id="setting-default-filter" class="cs-select-clean cs-setting-select">
                             <option value="original">আসল</option>
                             <option value="auto">অটো</option>
+                            <option value="document">ডকুমেন্ট</option>
                             <option value="magic" selected>ম্যাজিক কালার</option>
+                            <option value="ai_super">AI সুপার</option>
                             <option value="grayscale">গ্রে</option>
                             <option value="bw">B&amp;W</option>
                             <option value="bw2">B&amp;W 2</option>
                             <option value="lighten">উজ্জ্বল</option>
+                            <option value="dark">ডার্ক</option>
                         </select>
                     </div>
 
@@ -1281,9 +1284,17 @@
                 <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="auto" width="56" height="72"></canvas></div>
                 <span>অটো</span>
             </div>
+            <div class="cs-filter-thumb-card" data-filter="document">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="document" width="56" height="72"></canvas></div>
+                <span>ডকুমেন্ট</span>
+            </div>
             <div class="cs-filter-thumb-card active" data-filter="magic">
                 <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="magic" width="56" height="72"></canvas></div>
                 <span>ম্যাজিক কালার</span>
+            </div>
+            <div class="cs-filter-thumb-card" data-filter="ai_super">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="ai_super" width="56" height="72"></canvas></div>
+                <span>AI সুপার</span>
             </div>
             <div class="cs-filter-thumb-card" data-filter="grayscale">
                 <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="grayscale" width="56" height="72"></canvas></div>
@@ -1301,6 +1312,10 @@
                 <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="lighten" width="56" height="72"></canvas></div>
                 <span>উজ্জ্বল</span>
             </div>
+            <div class="cs-filter-thumb-card" data-filter="dark">
+                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="dark" width="56" height="72"></canvas></div>
+                <span>ডার্ক</span>
+            </div>
         </div>
 
         <!-- Brightness, Contrast & Rotate Controls -->
@@ -1313,6 +1328,20 @@
                 <span>◐ কনট্রাস্ট</span>
                 <input type="range" id="cs-filter-contrast" min="-60" max="60" value="0">
             </div>
+            <div class="cs-filter-slider-item">
+                <span>🔆 এক্সপোজার</span>
+                <input type="range" id="cs-filter-exposure" min="-60" max="60" value="0">
+            </div>
+            <div class="cs-filter-slider-item">
+                <span>🎨 স্যাচুরেশন</span>
+                <input type="range" id="cs-filter-saturation" min="-60" max="60" value="0">
+            </div>
+            <div class="cs-filter-slider-item">
+                <span>🔪 শার্পনেস</span>
+                <input type="range" id="cs-filter-sharpness" min="0" max="100" value="0">
+            </div>
+            <button type="button" id="cs-btn-filter-compare" class="cs-filter-mini-btn" title="আসল বনাম এডিট তুলনা">👁️ আগে/পরে</button>
+            <button type="button" id="cs-btn-filter-apply-all" class="cs-filter-mini-btn" title="ডকুমেন্টের সব পেজে এই ফিল্টার প্রয়োগ করুন">📑 সব পেজে</button>
             <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn">⟲ ঘোরান</button>
             <button type="button" id="cs-btn-filter-erase-hw" class="cs-filter-mini-btn" title="প্রশ্নপত্রের হাতের লেখা মুছুন">📝 লেখা মোছা</button>
             <button type="button" id="cs-btn-filter-demoire" class="cs-filter-mini-btn" title="স্ক্রিন মোয়ারে রিমুভ">📺 মোয়ারে</button>
@@ -1677,6 +1706,8 @@
                 <button class="cs-sheet-grid-btn" data-more-action="watermark"><span>🛡️</span><span>ওয়াটারমার্ক</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="lock" id="cs-more-lock-btn"><span>🔒</span><span>পিন লক</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="open-reader"><span>📖</span><span>রিডারে পড়ুন</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="toggle-star"><span>⭐</span><span>স্টার / আনস্টার</span></button>
+                <button class="cs-sheet-grid-btn" data-more-action="duplicate-doc"><span>📋</span><span>কপি করুন</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="ai-super"><span>🌟</span><span>AI সুপার</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="dewarp"><span>📐</span><span>কার্ভ ফ্ল্যাটেন</span></button>
                 <button class="cs-sheet-grid-btn" data-more-action="erase-handwriting"><span>📝</span><span>লেখা মোছা</span></button>

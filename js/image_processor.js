@@ -657,6 +657,9 @@ class ImageProcessor {
         const len = d.length;
         const brightness = options.brightness || 0; // -100 to 100
         const contrast = options.contrast || 0;     // -100 to 100
+        const exposure = options.exposure || 0;     // -60 to 60
+        const saturation = options.saturation || 0; // -60 to 60
+        const sharpness = options.sharpness || 0;   // 0 to 100
 
         // Brightness & Contrast multiplier
         const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
@@ -764,6 +767,38 @@ class ImageProcessor {
                 }
                 break;
 
+            case 'document':
+                // Clean Document mode: even white paper illumination + crisp dark legible ink
+                ImageProcessor.divideByIlluminationMap(imageData, 0.86);
+                for (let i = 0; i < len; i += 4) {
+                    let r = d[i], g = d[i+1], b = d[i+2];
+                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                    if (lum > 188) {
+                        r = Math.min(255, r * 1.12 + 16);
+                        g = Math.min(255, g * 1.12 + 16);
+                        b = Math.min(255, b * 1.12 + 16);
+                    } else if (lum < 140) {
+                        r = Math.max(0, r * 0.72);
+                        g = Math.max(0, g * 0.72);
+                        b = Math.max(0, b * 0.72);
+                    }
+                    d[i] = Math.min(255, Math.max(0, factor * (r - 128) + 128 + brightness));
+                    d[i+1] = Math.min(255, Math.max(0, factor * (g - 128) + 128 + brightness));
+                    d[i+2] = Math.min(255, Math.max(0, factor * (b - 128) + 128 + brightness));
+                }
+                break;
+
+            case 'dark':
+                // Dark / Deep Ink mode: deepens faded pencil/light ink while keeping paper neutral
+                ImageProcessor.divideByIlluminationMap(imageData, 0.78);
+                for (let i = 0; i < len; i += 4) {
+                    const r = Math.min(255, Math.max(0, 1.32 * (d[i] - 142) + 122 + brightness));
+                    const g = Math.min(255, Math.max(0, 1.32 * (d[i+1] - 142) + 122 + brightness));
+                    const b = Math.min(255, Math.max(0, 1.32 * (d[i+2] - 142) + 122 + brightness));
+                    d[i] = r; d[i+1] = g; d[i+2] = b;
+                }
+                break;
+
             case 'sharpen':
                 // Convolution Sharpen
                 ImageProcessor.applySharpen(imageData);
@@ -792,6 +827,38 @@ class ImageProcessor {
             case 'ai_super':
                 ImageProcessor.applyAiSuperFilterData(imageData);
                 break;
+        }
+
+        // Custom Exposure & Saturation post-adjustments
+        if (exposure !== 0 || saturation !== 0) {
+            const expMul = Math.pow(2, exposure / 60);
+            const satMul = Math.max(0, 1 + saturation / 60);
+            for (let i = 0; i < len; i += 4) {
+                let r = Math.min(255, Math.max(0, d[i] * expMul));
+                let g = Math.min(255, Math.max(0, d[i + 1] * expMul));
+                let b = Math.min(255, Math.max(0, d[i + 2] * expMul));
+                if (saturation !== 0) {
+                    const avg = 0.299 * r + 0.587 * g + 0.114 * b;
+                    r = Math.min(255, Math.max(0, avg + (r - avg) * satMul));
+                    g = Math.min(255, Math.max(0, avg + (g - avg) * satMul));
+                    b = Math.min(255, Math.max(0, avg + (b - avg) * satMul));
+                }
+                d[i] = Math.round(r);
+                d[i + 1] = Math.round(g);
+                d[i + 2] = Math.round(b);
+            }
+        }
+
+        // Custom Sharpness post-pass (0..100 blended)
+        if (sharpness > 0) {
+            const alpha = Math.min(1, sharpness / 100);
+            const pre = new Uint8ClampedArray(d);
+            ImageProcessor.applySharpen(imageData);
+            for (let i = 0; i < len; i += 4) {
+                d[i] = Math.min(255, Math.max(0, Math.round(pre[i] * (1 - alpha) + d[i] * alpha)));
+                d[i + 1] = Math.min(255, Math.max(0, Math.round(pre[i + 1] * (1 - alpha) + d[i + 1] * alpha)));
+                d[i + 2] = Math.min(255, Math.max(0, Math.round(pre[i + 2] * (1 - alpha) + d[i + 2] * alpha)));
+            }
         }
 
         return imageData;

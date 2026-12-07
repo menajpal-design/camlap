@@ -61,6 +61,15 @@ class PDFExporter {
                 };
             }
             const pdf = new jsPDF(pdfOpts);
+            const meta = options.metadata || {};
+            if (typeof pdf.setProperties === 'function') {
+                pdf.setProperties({
+                    title: meta.title || filename.replace(/\.pdf$/i, ''),
+                    subject: meta.subject || 'Cam Lab Scanned Document',
+                    author: meta.author || 'Cam Lab User',
+                    creator: meta.creator || 'Cam Lab Studio'
+                });
+            }
 
             for (let i = 0; i < decoratedCanvases.length; i++) {
                 const canvas = decoratedCanvases[i];
@@ -91,6 +100,16 @@ class PDFExporter {
                 const posY = (pageH - drawH) / 2;
 
                 pdf.addImage(imgData, 'JPEG', posX, posY, drawW, drawH, undefined, 'FAST');
+
+                // Searchable PDF: embed invisible selectable OCR text layer when available
+                const pageOcrText = Array.isArray(options.ocrPages) ? options.ocrPages[i] : '';
+                if (pageOcrText && typeof pageOcrText === 'string' && pageOcrText.trim()) {
+                    try {
+                        pdf.setFontSize(9);
+                        const lines = pdf.splitTextToSize(pageOcrText.trim(), Math.max(40, drawW - 10));
+                        pdf.text(lines.slice(0, 65), posX + 5, posY + 10, { renderingMode: 'invisible' });
+                    } catch (_) { /* ignore non-Latin font fallback in invisible layer */ }
+                }
             }
 
             pdf.save(filename);
