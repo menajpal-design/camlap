@@ -204,6 +204,7 @@ jobs:
           python desktop/tests/pdf-note/fixtures.py check-rotation $samples
           dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- --highlight $samples
           python desktop/tests/pdf-note/fixtures.py check-highlight $samples
+          dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- --preview-policy $samples
       - name: Verify Windows object model input refusal without optional weights
         run: dotnet run --project desktop/tests/coco-object/CocoObjectSmoke.csproj --configuration Release -- --policy-only
       - name: Verify native Windows Bengali and English DOCX layout
@@ -216,6 +217,38 @@ jobs:
           Resolve-Path models/tessdata | Out-Null
           dotnet run --project desktop/tests/ocr-layout/OcrLayoutSmoke.csproj --configuration Release -p:NativeTessSmoke=true -- $result desktop/tests/ocr-layout/fixtures/page1.png desktop/tests/ocr-layout/fixtures/page2.png models/tessdata
           python desktop/tests/ocr-layout/fixtures.py check $out
+      - name: Verify native PDF preview from standalone Windows app package
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          python -m pip install Pillow==11.3.0
+          $case = Join-Path $env:RUNNER_TEMP pdf-native-preview
+          $publish = Join-Path $case smoke-publish
+          $alone = Join-Path $case exe-only
+          New-Item -ItemType Directory -Path $alone -Force | Out-Null
+          $fixture = Join-Path $case crop-witness.pdf
+          $output = Join-Path $case preview.png
+          python desktop/tests/pdf-preview/witness.py make $fixture
+          dotnet publish desktop/CamLabDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PdfPreviewSmoke=true -o $publish
+          Copy-Item (Join-Path $publish camlab.exe) $alone
+          $exe = Join-Path $alone camlab.exe
+          $trace = Join-Path $case preview-stage.json
+          $arguments = '--pdf-preview-native-smoke "{0}" "{1}" "{2}"' -f $fixture, $output, $trace
+          $result = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+          if (-not (Test-Path $trace)) { throw "Packaged Windows PDF preview exited $($result.ExitCode) before writing diagnostics" }
+          Get-Content $trace
+          $positive = Get-Content $trace -Raw | ConvertFrom-Json
+          if ($result.ExitCode -ne 0 -or $positive.stage -ne 'complete' -or $positive.renderer.Stage -ne 'rendered') { throw "Packaged Windows PDF preview exited $($result.ExitCode) at $($positive.stage) / $($positive.renderer.Stage)" }
+          python desktop/tests/pdf-preview/witness.py verify $fixture $output
+          $locked = Join-Path $env:RUNNER_TEMP camlab-pdf-note/locked.pdf
+          $denied = Join-Path $case denied.png
+          $deniedTrace = Join-Path $case denied-stage.json
+          $argsDenied = '--pdf-preview-native-smoke "{0}" "{1}" "{2}"' -f $locked, $denied, $deniedTrace
+          $failure = Start-Process -FilePath $exe -ArgumentList $argsDenied -Wait -PassThru
+          if (-not (Test-Path $deniedTrace)) { throw "Packaged negative fixture exited $($failure.ExitCode) without diagnostics" }
+          Get-Content $deniedTrace
+          $negative = Get-Content $deniedTrace -Raw | ConvertFrom-Json
+          if ($failure.ExitCode -ne 1 -or (Test-Path $denied) -or $negative.stage -ne 'preflight' -or $negative.renderer.Stage -ne 'policy') { throw 'Packaged preview did not refuse encrypted input at preflight' }
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

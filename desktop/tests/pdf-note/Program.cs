@@ -3,6 +3,63 @@ using PdfSharp.Pdf.IO;
 using System.Security.Cryptography;
 
 static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+if (args[0] == "--preview-policy")
+{
+    string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf");
+    byte[] bytes = File.ReadAllBytes(sourcePath);
+    string outside = Path.Combine(folder, "snapshot-mutation.pdf");
+    File.Copy(sourcePath, outside);
+    var snapshot = PdfHighlightSnapshot.Capture(outside, PdfStickyNote.MaxBytes);
+    File.WriteAllText(outside, "Changed after snapshot, not a PDF.");
+    using var initial = snapshot.OpenRead();
+    using var document = PdfStickyNote.OpenForCopy(initial);
+    if (document.PageCount != 2 || !PdfStickyNote.IsSelfContainedForPreview(document))
+        throw new Exception("Valid captured PDF could not be vetted for preview.");
+    using (var again = snapshot.OpenRead())
+    {
+        byte[] loaded = new byte[bytes.Length];
+        again.ReadExactly(loaded);
+        if (again.CanWrite || !loaded.SequenceEqual(bytes)) throw new Exception("Preview and validated bytes were not the same unmodifiable snapshot.");
+    }
+    var geometry = PdfStickyNote.GetHighlightPageGeometry(document, 2);
+    var shape = PdfPreviewGeometry.Size(geometry.Width, geometry.Height);
+    if (shape != (817, 960)) throw new Exception("Unexpected crop fit shape.");
+    // Actual native stand-alone witness on Windows build 26100, source crop [90 210 450 470].
+    var witnessCrop = new PdfStickyNote.PageGeometry(90, 210, 450, 470);
+    var witnessMedia = new PdfStickyNote.PageGeometry(0, 0, 600, 800);
+    var witness = new PdfPreviewGeometry.NativeViewport(480, 346.66668701171875,
+        new(120, 280, 480, 346.66668701171875), new(0, 0, 800, 1066.666748046875));
+    if (!PdfPreviewGeometry.MatchesViewport(witnessCrop, witnessMedia, witness))
+        throw new Exception("Verified WinRT offset CropBox rejected.");
+    foreach (var bad in new[]
+    {
+        witness with { Crop = witness.Crop with { Y = 440 } }, // Former erroneous top-origin metadata interpretation.
+        witness with { Crop = witness.Crop with { X = 126 } },
+        witness with { Crop = witness.Crop with { Height = 348 } },
+        witness with { Media = witness.Media with { Width = 790 } },
+        witness with { PageHeight = double.NaN }
+    })
+        if (PdfPreviewGeometry.MatchesViewport(witnessCrop, witnessMedia, bad))
+            throw new Exception("Unverified native viewport accepted.");
+    byte[] header = new byte[24];
+    new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(header, 0);
+    "IHDR"u8.CopyTo(header.AsSpan(12));
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(16), (uint)shape.Width);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(20), (uint)shape.Height);
+    PdfPreviewGeometry.ValidatePngHeader(header, shape.Width, shape.Height);
+    try { PdfPreviewGeometry.ValidatePngHeader(header, 1, 1); throw new Exception("Wrong PNG viewport was accepted."); }
+    catch (InvalidDataException) { }
+    try { PdfPreviewGeometry.Size(3500, 200); throw new Exception("Excessive page geometry was accepted."); }
+    catch (NotSupportedException) { }
+    try { PdfHighlightSnapshot.Capture(sourcePath, bytes.Length - 1); throw new Exception("Oversize input accepted."); }
+    catch (InvalidDataException) { }
+    using (var external = File.OpenRead(Path.Combine(folder, "preview-external.pdf")))
+    using (var externalDoc = PdfStickyNote.OpenForCopy(external))
+        if (PdfStickyNote.IsSelfContainedForPreview(externalDoc)) throw new Exception("External reference did not fall back to schematic.");
+    if (!File.ReadAllBytes(sourcePath).SequenceEqual(bytes)) throw new Exception("Source changed during preview preparation.");
+    Console.WriteLine("Immutable same-bytes snapshot, PNG bounds, crop fit, and external-reference fallback passed.");
+    return;
+}
 if (args[0] == "--highlight")
 {
     string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf"),

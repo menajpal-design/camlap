@@ -64,6 +64,10 @@ if sys.argv[1] == "make":
     with fitz.open(source) as doc:
         doc.xref_set_key(doc[1].xref, "CropBox", "[-20 40 380 475]")
         doc.save(folder / "out-of-media-crop.pdf")
+    with fitz.open(source) as doc:
+        page = doc[0]
+        page.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(40, 100, 80, 112), "uri": "https://example.com"})
+        doc.save(folder / "preview-external.pdf")
 elif sys.argv[1] == "check":
     with fitz.open(source) as old, fitz.open(out) as new:
         assert len(old) == len(new) == 2

@@ -35,6 +35,42 @@ internal static partial class PdfStickyNote
         return c;
     }
 
+    internal static bool IsSelfContainedForPreview(PdfDocument document)
+    {
+        // Native preview reads only this already-vetted byte snapshot. Reject references
+        // which could cause an OS renderer to look for content outside that snapshot.
+        var pending = new Stack<PdfItem>(document.Internals.GetAllObjects());
+        var seen = new HashSet<PdfItem>(ReferenceEqualityComparer.Instance);
+        while (pending.TryPop(out var item))
+        {
+            if (item is not (PdfDictionary or PdfArray) || !seen.Add(item)) continue;
+            if (seen.Count > 200_000) return false;
+            if (item is PdfArray array)
+            {
+                foreach (var child in array.Elements.Items)
+                    if (child is PdfDictionary or PdfArray) pending.Push(child);
+                continue;
+            }
+            var dictionary = (PdfDictionary)item;
+            if (dictionary.Elements.GetName("/Type") == "/Filespec" ||
+                dictionary.Elements.GetName("/S") is "/URI" or "/GoToR" or "/GoToE" ||
+                dictionary.Elements.ContainsKey("/EF") || dictionary.Elements.ContainsKey("/Ref") ||
+                dictionary.Elements.ContainsKey("/OPI") || dictionary.Elements.ContainsKey("/FFilter") ||
+                dictionary.Elements.ContainsKey("/FDecodeParms") ||
+                (dictionary.Stream != null && dictionary.Elements.ContainsKey("/F")))
+                return false;
+            foreach (var child in dictionary.Elements.Values)
+                if (child is PdfDictionary or PdfArray) pending.Push(child);
+        }
+        return true;
+    }
+
+    internal static PageGeometry GetHighlightMediaGeometry(PdfDocument document, int pageNumber)
+    {
+        var media = document.Pages[pageNumber - 1].MediaBoxReadOnly;
+        return new(media.X1, media.Y1, media.X2, media.Y2);
+    }
+
     internal static PageGeometry MapHighlightRegion(PageGeometry crop, RegionPercent region)
     {
         if (region.Left < 0 || region.Top < 0 || region.Right > 100 || region.Bottom > 100 ||
