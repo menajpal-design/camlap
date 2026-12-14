@@ -1,0 +1,7 @@
+# Framework-native Android PDF highlight feasibility (QA only)
+
+The public [Android SDK 36.1](https://developer.android.com/about/versions/16/qpr2/setup-sdk) [HighlightAnnotation](https://developer.android.com/reference/android/graphics/pdf/component/HighlightAnnotation), [PdfRenderer.Page](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page), and [PdfRenderer](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer) APIs can be evaluated without adding dependencies or changing the product compile SDK. The probe uses a fresh hosted x86_64 emulator, an official SDK, and a temporary signer. The disposable package has no network permission and never receives private records.
+
+The workflow attempts one yellow native highlight on the second page of a generated PDF, without opening the source descriptor for writing. PyMuPDF independently checks the source bytes, searchable text and decoded content, unchanged first-page pixels, existing notes, and the new native highlight's visible color. It distinguishes two possible coordinate origins rather than assuming one.
+
+This does not test the product, physical phones, native rotation, existing signatures, password policy or acceptance of arbitrary files. A production design would require an independent preflight, a bounded isolated process for untrusted PDFs as platform documentation recommends, safe copy-only output, SDK/device compatibility and adversarial and physical-device verification.
