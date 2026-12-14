@@ -1,0 +1,52 @@
+name: QA only - Cam Lab in Firefox
+on:
+  push:
+    branches: [camlab/qa-web-firefox-offline]
+permissions:
+  contents: read
+jobs:
+  browser:
+    name: Firefox - ${{ matrix.scenario }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [storage-preservation, passport-print]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned test browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/firefox-camlab" --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/firefox-camlab/node_modules/.bin/playwright" install --with-deps firefox
+      - name: Run the same installed-app acceptance assertions in Firefox
+        shell: bash
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/firefox-camlab/node_modules"
+          export CAMLAB_TEST_URL=http://127.0.0.1:48121/ CAMLAB_TEST_BROWSER=firefox
+          case "$SCENARIO" in
+            storage-preservation) ;;
+            passport-print)
+              export CAMLAB_JSPDF_PATH="$RUNNER_TEMP/firefox-jspdf.umd.min.js"
+              curl -fsS --retry 2 https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js -o "$CAMLAB_JSPDF_PATH"
+              printf '%s  %s\n' 98ccf17aa10c20bb1301762618fcc9b6ab3a4e7f26b6071d64d0b41154df3875 "$CAMLAB_JSPDF_PATH" | sha256sum -c -
+              ;;
+            *) exit 2 ;;
+          esac
+          python3 -m http.server 48121 --bind 127.0.0.1 >"$RUNNER_TEMP/camlab-firefox-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..20}; do curl -fsS "$CAMLAB_TEST_URL" -o /dev/null 2>/dev/null && break; sleep .5; done
+          curl -fsS "$CAMLAB_TEST_URL" -o /dev/null
+          timeout 150 node "js/tests/$SCENARIO.cjs"
+      # No deployment, production origin, or upload of artifacts/documents.

@@ -1,5 +1,5 @@
-// Serve app locally. Needs Playwright Chromium, Python 3 and the pinned jsPDF runtime.
-const { chromium } = require('playwright');
+// Serve app locally. Needs Playwright Chromium or Firefox, Python 3 and the pinned jsPDF runtime.
+const { chromium, firefox } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -11,7 +11,11 @@ async function main() {
     const runtime = process.env.CAMLAB_JSPDF_PATH;
     assert.ok(runtime, 'Set CAMLAB_JSPDF_PATH to the local jsPDF bundle.');
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'camlab-passport-'));
-    const browser = await chromium.launch({ executablePath: process.env.CAMLAB_TEST_CHROMIUM, args: ['--no-sandbox'] });
+    const engine = process.env.CAMLAB_TEST_BROWSER || 'chromium';
+    assert.ok(engine === 'chromium' || engine === 'firefox', 'CAMLAB_TEST_BROWSER must be chromium or firefox.');
+    const browser = engine === 'firefox' ? await firefox.launch({ timeout: 25000 }) :
+        await chromium.launch({ executablePath: process.env.CAMLAB_TEST_CHROMIUM, args: ['--no-sandbox'] });
+    console.log(`Browser engine: ${engine} ${browser.version()}`);
     try {
         const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: 'block' });
         await page.route('**/*', route => {

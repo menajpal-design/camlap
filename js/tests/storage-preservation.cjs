@@ -1,9 +1,9 @@
 /**
  * Browser regression for the offline viewer and durable browser library.
- * Serve the web root on localhost port 48121; needs Playwright and Chromium.
- * Optional CAMLAB_TEST_URL and CAMLAB_TEST_CHROMIUM.
+ * Serve the web root on localhost port 48121; needs Playwright and Chromium or Firefox.
+ * Optional CAMLAB_TEST_URL, CAMLAB_TEST_BROWSER and CAMLAB_TEST_CHROMIUM.
  */
-const { chromium } = require('playwright');
+const { chromium, firefox } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -32,7 +32,11 @@ function tinyPdf() {
     const url = process.env.CAMLAB_TEST_URL || 'http://127.0.0.1:48121/';
     const origin = new URL(url).origin;
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'camlab-storage-gate-'));
-    const browser = await chromium.launch({ executablePath: process.env.CAMLAB_TEST_CHROMIUM, args: ['--no-sandbox'] });
+    const engine = process.env.CAMLAB_TEST_BROWSER || 'chromium';
+    assert.ok(engine === 'chromium' || engine === 'firefox', 'CAMLAB_TEST_BROWSER must be chromium or firefox.');
+    const browser = engine === 'firefox' ? await firefox.launch({ timeout: 25000 }) :
+        await chromium.launch({ executablePath: process.env.CAMLAB_TEST_CHROMIUM, args: ['--no-sandbox'] });
+    console.log(`Browser engine: ${engine} ${browser.version()}`);
     try {
         const ctx = await browser.newContext({ acceptDownloads: true });
         await ctx.route('**/*', route => new URL(route.request().url()).origin === origin
