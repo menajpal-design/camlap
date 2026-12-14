@@ -16,6 +16,10 @@ PKG, DOCS, require = base.PKG, base.DOCS, base.require
 EXPORT = "btn_pp_save_single"
 TITLE = "একক ছবি সেভ"
 READY = "ফাইল প্রস্তুত"
+MEDIA_PICKERS = {"com.google.android.providers.media.module", "com.android.providers.media.module",
+                 "com.google.android.providers.media", "com.android.providers.media"}
+MEDIA_IMAGES = "content://media/external/images/media"
+FIXTURE = "CamLab-QA-color-bands.png"
 FILENAME = re.compile(r"camlab_Passport_[0-9]+\.(png|jpg)\Z")
 
 
@@ -48,6 +52,42 @@ def inspect_image(path, fmt, dpi, w, h, cap, exact):
             means = ImageStat.Stat(rgb.crop((w//4, y-5, 3*w//4, y+5))).mean
             require(means[dominant] - means[other] > 70, "Original synthetic color bands not preserved")
     return count
+
+
+def photo_nodes(root, package):
+    """API35 legacy icon_thumbnail or modern accessibility Media item."""
+    visible = [n for n in root.iter("node") if n.get("package") == package
+               and base.center(n.get("bounds", ""))]
+    legacy = [n for n in visible if n.get("resource-id") == package + ":id/icon_thumbnail"]
+    if legacy:
+        return legacy
+    return [n for n in visible if
+            re.fullmatch(r"(?:Media item|Photo|Image)((?::|,)?\s.*)?", n.get("content-desc", ""),
+                         re.IGNORECASE)]
+
+
+def picker_outline(root):
+    allowed = DOCS | MEDIA_PICKERS | {PKG, "com.android.systemui", "android"}
+    safe_text = {"Photos", "Albums", "Browse", "Downloads", "Save", "More options",
+                 "Media item", "Photo", "Image", "No photos or videos", "No photos",
+                 TITLE, READY, "PNG", "JPEG", "পরীক্ষা করুন", "ফাইল সেভ করুন", FIXTURE}
+    lines = []
+    if root is None:
+        return lines
+    for n in root.iter("node"):
+        package = n.get("package", "")
+        if package not in allowed or not base.center(n.get("bounds", "")):
+            continue
+        resource = n.get("resource-id", "")
+        if not re.fullmatch(r"[A-Za-z0-9_.]+:id/[A-Za-z0-9_]{1,70}", resource):
+            resource = ""
+        values = [n.get(x, "") for x in ("text", "content-desc")]
+        shown = [v for v in values if v in safe_text]
+        if resource or shown:
+            lines.append(f"{package} {resource} {' / '.join(shown)}")
+        if len(lines) >= 30:
+            break
+    return lines
 
 
 class Passport(base.Smoke):
@@ -86,29 +126,54 @@ class Passport(base.Smoke):
             return (root, node) if node is not None and node.get("enabled") == "true" else None
         return self.wait("enabled single export (native portrait analyzed and rendered)", ready, 60)
 
+    def publish_fixture(self):
+        # No resolver flags or app bypass. Request Android's ordinary scan of
+        # this synthetic file; wait for the sole image to be actually indexed.
+        path = "/storage/emulated/0/Download/" + FIXTURE
+        require(self.fixture_remote == "/sdcard/Download/" + FIXTURE, "Unexpected scan path")
+        self.shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                   "-d", "file://" + path)
+        def indexed():
+            listing = self.shell("content", "query", "--uri", MEDIA_IMAGES, "--projection",
+                                 "_id:_display_name:mime_type:is_pending:relative_path")
+            rows = [line for line in listing.splitlines() if line.startswith("Row: ")]
+            require(len(rows) <= 1, "Refuse image picker when other indexed photos exist")
+            if len(rows) != 1:
+                return None
+            row = rows[0]
+            require(f"_display_name={FIXTURE}," in row and "mime_type=image/png," in row
+                    and "is_pending=0," in row and "relative_path=Download/" in row,
+                    "Indexed image is not the exact published synthetic fixture")
+            return True
+        self.wait("MediaStore published sole synthetic PNG in Download/", indexed, 40)
+        self.results.append("MediaStore indexed exactly the synthetic PNG")
+
     def import_photo(self, name):
         self.action("btn_pp_gallery")
-        picker = self.wait("Android image picker", lambda: self._external_picker())
-        pkg, root = picker
-        if pkg not in DOCS:
-            # API35 can redirect GET_CONTENT to the system Photo Picker. Browse
-            # through its overflow to the real Downloads DocumentsProvider.
-            browse = self.find(root, pkg=pkg, text="Browse")
-            if browse is None:
-                overflow = next((n for n in root.iter("node") if n.get("package") == pkg
-                                 and n.get("content-desc") in {"More options", "Show more options"}), None)
-                self.tap_node(root, overflow)
-                root, browse = self.node("Browse", pkg)
-            self.tap_node(root, browse)
-        self.select_fixture(name)
+        def external_picker():
+            root = self.ui()
+            for pkg in (*sorted(DOCS), *sorted(MEDIA_PICKERS)):
+                if any(n.get("package") == pkg and base.center(n.get("bounds", ""))
+                       for n in root.iter("node")):
+                    return pkg, root
+            return None
 
-    def _external_picker(self):
-        root = self.ui()
-        for pkg in (*sorted(DOCS), "com.google.android.providers.media.module",
-                    "com.android.providers.media.module"):
-            if any(n.get("package") == pkg and base.center(n.get("bounds", "")) for n in root.iter("node")):
-                return pkg, root
-        return None
+        pkg, _ = self.wait("Android image picker", external_picker)
+        if pkg in DOCS:
+            self.select_fixture(name)
+        else:
+            # GET_CONTENT is commonly routed to Photo Picker on API35.
+            # Select the sole previously verified MediaStore image from Photos;
+            # do not assume any Browse overflow menu exists.
+            def only_photo():
+                root = self.ui()
+                thumbs = photo_nodes(root, pkg)
+                require(len(thumbs) <= 1, "Ambiguous Photo Picker thumbnail")
+                return (root, thumbs[0]) if thumbs else None
+            root, image = self.wait("sole synthetic Photo Picker thumbnail", only_photo, 40)
+            self.tap_node(root, image)
+        self.appear("btn_pp_gallery", "btn_pp_back")
+        self.results.append("real app Gallery -> Android image picker -> selected sole fixture")
 
     def type_field(self, node, value):
         self.shell("input", "tap", *base.center(node.get("bounds", "")))
@@ -222,12 +287,13 @@ class Passport(base.Smoke):
         require("Success" in installed.splitlines(), "Diagnostic APK install failed")
         self.installed = True
         self.start()
-        file = self.evidence / "CamLab-QA-color-bands.png"
+        file = self.evidence / FIXTURE
         fixture(file)
         sha = hashlib.sha256(file.read_bytes()).hexdigest()
         self.fixture_remote = "/sdcard/Download/" + file.name
         self.shell("mkdir", "-p", "/sdcard/Download")
         self.run("push", file, self.fixture_remote)
+        self.publish_fixture()
         self.action("qa_id_photo")
         self.appear("btn_pp_gallery", "btn_pp_back")
         self.import_photo(file.name)
@@ -253,12 +319,31 @@ class Passport(base.Smoke):
     def cleanup(self):
         for name in getattr(self, "saved", []):
             self.shell("rm", "-f", "/sdcard/Download/" + name, check=False)
+        # Emit only allowlisted labels and bounded resource IDs on failed runs;
+        # do not echo timestamps, filenames, raw dumps or screen images.
+        if sys.exc_info()[0] is not None:
+            print("Completed QA gates: " + "; ".join(self.results), file=sys.stderr, flush=True)
+            print("Bounded synthetic UI outline:\n" + "\n".join(picker_outline(self.last)),
+                  file=sys.stderr, flush=True)
+        self.last = None  # The shared helper otherwise writes the full raw hierarchy.
         super().cleanup()
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         base.self_test()
+        import xml.etree.ElementTree as ET
+        pkg = "com.android.providers.media.module"
+        root = ET.fromstring(f"""<hierarchy>
+          <node package="{pkg}" resource-id="{pkg}:id/icon_thumbnail" bounds="[1,1][42,42]"/>
+          <node package="{pkg}" content-desc="Photo, 10:11 PM" bounds="[2,2][30,30]"/>
+          <node package="{pkg}" text="DO NOT LOG" bounds="[2,2][30,30]"/>
+        </hierarchy>""")
+        require(len(photo_nodes(root, pkg)) == 1 and photo_nodes(root, pkg)[0].get("resource-id"),
+                "Legacy selector must avoid double selection")
+        root.remove(root[0])
+        require(len(photo_nodes(root, pkg)) == 1, "Modern photo semantics absent")
+        require(not picker_outline(root), "Unallowlisted UI text leaked")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bands.png"
             fixture(p)
