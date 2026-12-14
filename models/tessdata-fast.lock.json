@@ -1,0 +1,18 @@
+{
+  "repository": "tesseract-ocr/tessdata_fast",
+  "revision": "65727574dfcd264acbb0c3e07860e4e9e9b22185",
+  "release": "4.1.0",
+  "license": "Apache-2.0",
+  "licenseFile": "models/licenses/TessdataFast-Apache-2.0.txt",
+  "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "files": {
+    "ben.traineddata": {
+      "bytes": 855841,
+      "sha256": "31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964"
+    },
+    "eng.traineddata": {
+      "bytes": 4113088,
+      "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+    }
+  }
+}

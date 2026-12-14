@@ -2,7 +2,9 @@ camlab Quad-Brain Offline Neural AI Document Detection Models (277.2 MB Total):
 1. doc_aligner_fastvit_sa24.onnx (83.1 MB) — DocAligner FastViT-SA24 BiFPN Flagship Vision Transformer
    Source: https://github.com/DocsaidLab/DocAligner | License: Apache-2.0
 2. u2net.onnx (176.0 MB) — U2-Net Deep Salient Document Segmentation Model (bundled in APK & EXE CI builds, cached offline in Web)
-   Source: https://github.com/xuebinqin/U-2-Net | License: Apache-2.0
+   Original source code: https://github.com/xuebinqin/U-2-Net (Apache-2.0).
+   The downloaded ONNX conversion is a separately published asset; its
+   weight provenance and redistribution rights are not established here.
 3. doc_aligner_fastvit_t8.onnx (13.2 MB) — DocAligner FastViT-T8 Live Vision Transformer
    Source: https://github.com/DocsaidLab/DocAligner | License: Apache-2.0
 4. doc_aligner_point_lcnet050.onnx (4.9 MB) — DocAligner LCNet-050 Multi-Decoder Direct 4-Corner Point Regressor

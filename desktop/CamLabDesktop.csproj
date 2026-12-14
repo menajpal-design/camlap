@@ -26,6 +26,7 @@
   <ItemGroup>
     <EmbeddedResource Include="licenses\Tesseract-PdfFont.txt" />
     <EmbeddedResource Include="licenses/PDFsharp-6.2.4.txt" />
+    <EmbeddedResource Include="../models/licenses/TessdataFast-Apache-2.0.txt" LogicalName="CamLabDesktop.licenses.TessdataFast-Apache-2.0.txt" />
     <EmbeddedResource Include="camlab_icon.png" />
     <EmbeddedResource Include="camlab.ico" />
     <EmbeddedResource Include="..\models\doc_aligner_fastvit_sa24.onnx" Condition="Exists('..\models\doc_aligner_fastvit_sa24.onnx')" LogicalName="CamLabDesktop.doc_aligner_fastvit_sa24.onnx" />

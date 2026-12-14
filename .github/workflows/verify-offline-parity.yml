@@ -119,10 +119,8 @@ jobs:
           sh android/tests/host/test-searchable-scan-pdf.sh
       - name: Bundle local OCR languages for test install
         run: |
-          mkdir -p models/tessdata
-          for lang in ben eng; do
-            curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
-          done
+          python3 scripts/fetch-native-ocr.py --self-test
+          python3 scripts/fetch-native-ocr.py
       - name: Verify bilingual OCR and editable Android Word page structure
         run: |
           python3 -m venv "$RUNNER_TEMP/camlab-android-python"
@@ -162,13 +160,13 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Verify Windows vault preservation and real bitmap saves
         run: dotnet run --project desktop/tests/vault/VaultSmoke.csproj --configuration Release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Bundle local OCR languages for test install
-        shell: bash
         run: |
-          mkdir -p models/tessdata
-          for lang in ben eng; do
-            curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
-          done
+          python scripts/fetch-native-ocr.py --self-test
+          python scripts/fetch-native-ocr.py
       - name: Verify Windows Magic Color and Soft White native pipeline
         run: dotnet run --project desktop/tests/whitening/WhiteningSmoke.csproj --configuration Release
       - name: Verify Windows paper-shadow correction and native PNG preservation
@@ -187,9 +185,6 @@ jobs:
       - name: Verify Windows signature history and transparent PNG output
         shell: pwsh
         run: dotnet run --project desktop/tests/signature-ink/SignatureInkSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP signature-line.png) (Join-Path $env:RUNNER_TEMP signature-dot.png)
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Verify native Windows PDF notes, rotation and source preservation
         shell: pwsh
         run: |

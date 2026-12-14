@@ -37,13 +37,12 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models + Offline Bengali/English OCR for APK
+      - name: Acquire native vision models and verified offline OCR for APK
         run: |
           mkdir -p models/tessdata
           curl -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
           curl -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
-          curl -fL --retry 3 -o models/tessdata/ben.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/ben.traineddata
-          curl -fL --retry 3 -o models/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+          python3 scripts/fetch-native-ocr.py
           ls -lh models/ models/tessdata/
 
       - name: Normalize Fixed Signing Keystore Alias
@@ -84,14 +83,16 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Bundle 277MB Apache-2.0 Quad-Brain AI Models + Offline Bengali/English OCR for Desktop EXE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Acquire native vision models and verified offline OCR for Desktop EXE
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path models/tessdata | Out-Null
           curl.exe -fL --retry 3 -o models/doc_aligner_fastvit_sa24.onnx https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx
           curl.exe -fL --retry 3 -o models/u2net.onnx https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx
-          curl.exe -fL --retry 3 -o models/tessdata/ben.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/ben.traineddata
-          curl.exe -fL --retry 3 -o models/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+          python scripts/fetch-native-ocr.py
           Get-ChildItem models,models/tessdata | Select-Object Name,Length
 
       - name: Build Standalone Native Windows Desktop EXE
