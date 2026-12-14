@@ -38,7 +38,7 @@ jobs:
           "$RUNNER_TEMP/camlab-python/bin/pip" install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
       - name: Download and verify the pinned offline test assets
         run: bash scripts/fetch-web-test-runtime.sh "$RUNNER_TEMP/camlab-runtime"
-      - name: Verify offline OCR, searchable PDF and Office in Chromium
+      - name: Verify offline storage, scanning and exports in Chromium
         run: |
           python3 -m http.server 48121 --bind 127.0.0.1 &
           server=$!
@@ -60,6 +60,7 @@ jobs:
           export CAMLAB_TEST_CAMERA_FIXTURE="$RUNNER_TEMP/camlab-fake-camera.y4m"
           ffmpeg -nostdin -loglevel error -f lavfi -i color=c=white:s=640x480:r=8 -t 2 -pix_fmt yuv420p "$CAMLAB_TEST_CAMERA_FIXTURE"
           node js/tests/ordered-media.cjs
+          node js/tests/document-whitening.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
@@ -83,6 +84,8 @@ jobs:
         run: sh android/tests/host/test-camera-availability.sh
       - name: Verify ordered and cancellable Android imports
         run: sh android/tests/host/test-ordered-scan-import.sh
+      - name: Verify bounded and byte-identical Android original staging
+        run: sh android/tests/host/test-encoded-scan-staging.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
       - name: Verify physical passport sheet layout
@@ -137,6 +140,8 @@ jobs:
           for lang in ben eng; do
             curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
           done
+      - name: Verify Windows Magic Color and Soft White native pipeline
+        run: dotnet run --project desktop/tests/whitening/WhiteningSmoke.csproj --configuration Release
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

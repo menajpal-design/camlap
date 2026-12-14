@@ -10,3 +10,9 @@ This records the existing product against the 20 requested features. It is not a
 - Platform evidence: [Android](android.md), [Web](web.md), [Windows](desktop.md).
 
 **Highest priority:** protect existing documents before increasing batch size or allowing destructive edits. Eliminate sample/placeholder results for real imports, make failed writes visible, test immutable originals and rollback, and qualify release signing and asset provenance. Follow the requested capture → quality → recognition → tools → integration sequence, with storage safety and honest capability labels as prerequisites rather than scope to defer.
+
+## In-progress upgrade evidence
+
+- [Phase 2 capture, offline detection, and preservation](PHASE-2.md)
+- [Phase 3 whitening and original-source slice](PHASE-3.md)
+- [Web real-camera SmartDoc benchmark](SMARTDOC.md)

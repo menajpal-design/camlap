@@ -94,7 +94,7 @@ public sealed partial class MainForm : Form
 
     private static readonly string[] FilterNames =
     {
-        "আসল", "অটো", "ম্যাজিক", "গ্রে", "B&W", "B&W2", "উজ্জ্বল"
+        "আসল", "অটো", "ম্যাজিক", "গ্রে", "B&W", "B&W2", "সফট সাদা"
     };
 
     // === Me View State ===

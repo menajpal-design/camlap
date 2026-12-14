@@ -649,7 +649,7 @@ public sealed partial class MainForm
         var loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, 1800);
         var cropped = _store.Settings.AutoCrop ? NativeEngine.AutoCropDocument(loaded) : new Bitmap(loaded);
         loaded.Dispose();
-        var filtered = NativeEngine.ApplyDocFilter(cropped, 2);
+        var filtered = NativeEngine.EnhanceIdCardColor(cropped);
         cropped.Dispose();
 
         if (isFront)

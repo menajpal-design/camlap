@@ -815,10 +815,18 @@ public static class NativeEngine
     }
 
     /// <summary>
-    /// Applies one of 7 document filters (with camlab Pro shadow removal) plus brightness & contrast adjustments.
-    /// Modes: 0=Original, 1=Auto, 2=Magic Color, 3=Gray, 4=B&W, 5=B&W2, 6=Lighten.
+    /// Applies one of 7 document filters with optional brightness and contrast.
+    /// Modes: 0=Original, 1=Auto, 2=Magic Color, 3=Gray, 4=B&W, 5=B&W2, 6=Soft White.
     /// </summary>
-    public static Bitmap ApplyDocFilterWithAdjust(Bitmap src, int mode, int brightnessDelta, int contrastDelta)
+    public static Bitmap ApplyDocFilterWithAdjust(Bitmap src, int mode, int brightnessDelta, int contrastDelta) =>
+        mode is 2 or 6
+            ? DocumentWhiteningBitmap.Apply(src, soft: mode == 6, brightnessDelta, contrastDelta)
+            : ApplyLegacyDocFilter(src, mode, brightnessDelta, contrastDelta);
+
+    // IDs are photographic documents; keep their previous color treatment and do not bleach the portrait.
+    internal static Bitmap EnhanceIdCardColor(Bitmap src) => ApplyLegacyDocFilter(src, 2, 0, 0);
+
+    private static Bitmap ApplyLegacyDocFilter(Bitmap src, int mode, int brightnessDelta, int contrastDelta)
     {
         if (mode == 0 && brightnessDelta == 0 && contrastDelta == 0)
             return new Bitmap(src);
@@ -830,7 +838,6 @@ public static class NativeEngine
             3 => RemoveDocumentShadows(src, 0.65f),
             4 => RemoveDocumentShadows(src, 0.90f),
             5 => RemoveDocumentShadows(src, 0.94f),
-            6 => RemoveDocumentShadows(src, 0.62f),
             _ => null
         };
         Bitmap workSrc = shadowClean ?? src;
@@ -847,7 +854,6 @@ public static class NativeEngine
             3 => 1.14f, // Gray
             4 => 1.75f, // B&W
             5 => 2.25f, // B&W 2
-            6 => 1.12f, // Lighten
             _ => 1.00f  // Original
         };
         float baseBright = mode switch
@@ -857,7 +863,6 @@ public static class NativeEngine
             3 => 0.02f,
             4 => 0.02f,
             5 => 0.04f,
-            6 => 0.12f,
             _ => 0.00f
         };
 

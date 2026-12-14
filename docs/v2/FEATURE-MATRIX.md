@@ -26,3 +26,17 @@
 | 20 | PDF annotations | Partial: image markup; standard editable PDF annotations not verified | Partial: raster/overlay tools; standard PDF annotation persistence absent | Partial: raster markup; PDF-native annotations absent |
 
 For source file/line references, tests and exact limitations, see the platform reports linked from [Phase 1](README.md).
+
+## Verified subsets added since the baseline
+
+The entries below refine the evidence only; no requirement is marked
+complete across platforms.
+
+| # | New verification | Still open |
+|--:|---|---|
+| 1–3 | Android camera availability policy host test; Chrome uses the bundled models after a cold offline reload and corrects a measured synthetic perspective defect. [18 real camera frames](SMARTDOC.md) were compared against annotations. | Physical handsets/cameras, varied real captures, full manual camera UX, Windows live camera, and non-Chromium browser acceptance. |
+| 4 | [Web and Windows whitening](PHASE-3.md) protect faint strokes and stamps in hard-shadow fixtures; Android host fixture remains green. | Real mixed-language forms and printer/hardware review. |
+| 5 | Android can export original encoded input in the current editor without rescaling. Web/Windows whitening preserve decoded image dimensions. | Full-resolution edited exports, deterministic reopen from immutable sources, memory measurements and backward-compatible persistence. |
+| 6 | Web and Windows hard-shadow fixtures now exercise the actual revised filter. | Reliable finger detection, manually correctable masks, and conservative preservation of source pixels and legible text. |
+| 7 | Web fake-camera and picker tests verify order, cancellation and failed input handling; Android host queue checks reject stale results. | Android hardware throughput, physical camera/permission verification and Windows async capture/scan pipeline. |
+| 14 | Web opens/downloads original PDF bytes offline as read-only instead of saving a placeholder. | Durable PDF import, PDF-native editing and annotations. |

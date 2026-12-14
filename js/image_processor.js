@@ -686,32 +686,10 @@ class ImageProcessor {
                 break;
 
             case 'magic':
-                // Signature camlab Magic Color: remove shadows -> pure white paper, sharp ink & vibrant colors
-                ImageProcessor.divideByIlluminationMap(imageData, 0.92);
-                for (let i = 0; i < len; i += 4) {
-                    let r = d[i], g = d[i+1], b = d[i+2];
-                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-                    if (lum > 180) {
-                        // Whiten clean paper background to pure crisp white
-                        r = Math.min(255, r * 1.16 + 14);
-                        g = Math.min(255, g * 1.16 + 14);
-                        b = Math.min(255, b * 1.16 + 14);
-                    } else if (lum < 135) {
-                        // Deepen text & colored stamps
-                        r = Math.max(0, r * 0.78 - 8);
-                        g = Math.max(0, g * 0.78 - 8);
-                        b = Math.max(0, b * 0.78 - 8);
-                    }
-                    // Gentle saturation & contrast boost
-                    const avg = (r + g + b) / 3;
-                    r = Math.min(255, Math.max(0, avg + (r - avg) * 1.22));
-                    g = Math.min(255, Math.max(0, avg + (g - avg) * 1.22));
-                    b = Math.min(255, Math.max(0, avg + (b - avg) * 1.22));
-
-                    d[i] = Math.min(255, Math.max(0, 1.22 * (r - 124) + 124 + brightness));
-                    d[i+1] = Math.min(255, Math.max(0, 1.22 * (g - 124) + 124 + brightness));
-                    d[i+2] = Math.min(255, Math.max(0, 1.22 * (b - 124) + 124 + brightness));
-                }
+            case 'paper_soft':
+                CamLabDocumentWhitening.apply(imageData, {
+                    soft: filterType === 'paper_soft', brightness, contrastFactor: factor
+                });
                 break;
 
             case 'bw':

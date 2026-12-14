@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <WhiteningWindowsTests Condition="'$(WhiteningWindowsTests)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">true</WhiteningWindowsTests>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(WhiteningWindowsTests)' == 'true'">net8.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(WhiteningWindowsTests)' == 'true'">true</UseWindowsForms>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../DocumentWhitening.cs" Link="DocumentWhitening.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WhiteningWindowsTests)' == 'true'">
+    <Compile Include="../../DocumentWhiteningBitmap.cs" Link="DocumentWhiteningBitmap.cs" />
+    <Compile Include="../../NativeEngine.cs" Link="NativeEngine.cs" />
+    <Compile Include="../../AiDocDetector.cs" Link="AiDocDetector.cs" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.19.2" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+</Project>

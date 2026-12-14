@@ -1,6 +1,7 @@
 package com.camlab.studio;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -8,6 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PointF;
 import android.graphics.Typeface;
@@ -39,6 +41,10 @@ import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -76,6 +82,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private final List<Bitmap> uncroppedPages = new ArrayList<>();
     private final List<Bitmap> rawPages = new ArrayList<>();
     private final List<Bitmap> filteredPages = new ArrayList<>();
+    private final List<StagedOriginal> originalSources = new ArrayList<>();
     private int currentPageIdx = 0;
     private int currentFilterMode = 1; // 0=Orig, 1=Magic, 2=B&W, 3=B&W2, 4=Gray, 5=Lighten, 6=Auto
     private float currentBrightness = 0f;
@@ -108,15 +115,34 @@ public class DocScannerActivity extends AppCompatActivity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final OrderedScanImport scanImports = new OrderedScanImport();
     private Future<?> importWorker;
+    private File originalStagingFolder; // Only read/written by the editor worker.
+    private StagedOriginal pendingOriginalExport;
     private View importPanel;
     private TextView importStatus;
 
+    private static final class StagedOriginal {
+        final File file;
+        final String mime;
+        final int width, height;
+        final long bytes;
+
+        StagedOriginal(File file, BitmapFactory.Options probe) {
+            this.file = file;
+            this.mime = probe.outMimeType == null ? "application/octet-stream" : probe.outMimeType;
+            this.width = probe.outWidth;
+            this.height = probe.outHeight;
+            this.bytes = file.length();
+        }
+    }
+
     private static final class ImportedPage {
         final Bitmap original, raw, filtered;
-        ImportedPage(Bitmap original, Bitmap raw, Bitmap filtered) {
+        final StagedOriginal source;
+        ImportedPage(Bitmap original, Bitmap raw, Bitmap filtered, StagedOriginal source) {
             this.original = original;
             this.raw = raw;
             this.filtered = filtered;
+            this.source = source;
         }
     }
 
@@ -127,6 +153,7 @@ public class DocScannerActivity extends AppCompatActivity {
         final int filter;
         final float brightness, contrast;
         final String autoAction;
+        int originalsUnavailable; // UI-thread count of otherwise successful inputs.
 
         ImageImport(OrderedScanImport.Ticket ticket, List<String> uris, List<String> quads,
                     boolean bookSplit, boolean crop, int filter, float brightness,
@@ -147,6 +174,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private ActivityResultLauncher<String> galleryLauncher;
     private ActivityResultLauncher<String> pdfImportLauncher;
     private ActivityResultLauncher<String> cameraPermLauncher;
+    private ActivityResultLauncher<Intent> originalExportLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,6 +250,21 @@ public class DocScannerActivity extends AppCompatActivity {
             if (uri != null) {
                 importPdfUri(uri);
             }
+        });
+
+        originalExportLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+            StagedOriginal original = pendingOriginalExport;
+            pendingOriginalExport = null;
+            Uri destination = res.getResultCode() == RESULT_OK && res.getData() != null
+                    ? res.getData().getData() : null;
+            if (original == null) {
+                if (destination != null) Toast.makeText(this,
+                        "আগের এডিট সেশন শেষ হয়েছে। মূল ছবি আবার ইমপোর্ট করুন।",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (destination != null) saveEncodedOriginal(original, destination);
+            releaseOriginalIfUnused(original);
         });
 
         cameraPermLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -342,10 +385,12 @@ public class DocScannerActivity extends AppCompatActivity {
                 uncroppedPages.clear();
                 rawPages.clear();
                 filteredPages.clear();
+                originalSources.clear();
                 for (Bitmap b : loaded) {
                     uncroppedPages.add(b);
                     rawPages.add(b);
                     filteredPages.add(b);
+                    originalSources.add(null); // Existing v1 documents only have the rendered page.
                 }
                 currentPageIdx = 0;
                 gridMode = false;
@@ -481,25 +526,78 @@ public class DocScannerActivity extends AppCompatActivity {
             Toast.makeText(this, "প্রথমে অন্তত একটি ডকুমেন্ট পেজ যোগ করুন!", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] opts = new String[]{
+        StagedOriginal original = originalSources.get(currentPageIdx);
+        List<String> opts = new ArrayList<>();
+        Collections.addAll(opts,
                 "📄 PDF হিসেবে শেয়ার / সেভ",
-                "🖼️ বর্তমান পেজ JPG হিসেবে সেভ",
+                "🖼️ সম্পাদিত পেজ JPG হিসেবে সেভ",
                 "📜 লং ইমেজ (সব পেজ একসাথে)",
                 "📝 Word (.docx) এক্সপোর্ট (OCR)",
                 "🖨️ সরাসরি প্রিন্ট করুন",
-                "🔎 সার্চযোগ্য PDF (বাংলা + ইংরেজি)"
-        };
+                "🔎 সার্চযোগ্য PDF (বাংলা + ইংরেজি)");
+        if (original != null) opts.add("মূল ছবি হুবহু সংরক্ষণ");
         new AlertDialog.Builder(this)
                 .setTitle("📤 শেয়ার ও এক্সপোর্ট")
-                .setItems(opts, (d, which) -> {
+                .setItems(opts.toArray(new String[0]), (d, which) -> {
                     if (which == 0) saveCurrentPdf();
                     else if (which == 1) saveCurrentJpg();
                     else if (which == 2) saveLongImage();
                     else if (which == 3) runOcrOnCurrentPage();
                     else if (which == 4) printCurrentPage();
-                    else saveSearchablePdf();
+                    else if (which == 5) saveSearchablePdf();
+                    else if (original != null) chooseOriginalDestination(original);
                 })
                 .show();
+    }
+
+    private void chooseOriginalDestination(StagedOriginal original) {
+        new AlertDialog.Builder(this)
+                .setTitle("মূল ছবি হুবহু সংরক্ষণ")
+                .setMessage(original.width + " × " + original.height
+                        + " পিক্সেলের মূল ছবি। ক্রপ বা ফিল্টার থাকবে না। ছবিতে লোকেশন বা অন্য মেটাডেটা থাকলে সেটিও সংরক্ষণ হবে।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("ফাইলের জায়গা বাছুন", (dialog, button) -> {
+                    pendingOriginalExport = original;
+                    Intent destination = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(original.mime)
+                            .putExtra(Intent.EXTRA_TITLE, "CamLab_Original_" + System.currentTimeMillis()
+                                    + EncodedScanStaging.extension(original.mime));
+                    try {
+                        originalExportLauncher.launch(destination);
+                    } catch (ActivityNotFoundException e) {
+                        pendingOriginalExport = null;
+                        Toast.makeText(this, "ফাইল সংরক্ষণের অ্যাপ পাওয়া যায়নি", Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private void saveEncodedOriginal(StagedOriginal original, Uri destination) {
+        executor.execute(() -> {
+            try (InputStream in = new FileInputStream(original.file);
+                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                if (out == null) throw new IOException("Destination is not writable");
+                EncodedScanStaging.copyExact(in, out, original.bytes);
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) Toast.makeText(this,
+                            "মূল ছবি সংরক্ষিত হয়নি। গন্তব্যে অসম্পূর্ণ ফাইল থাকতে পারে।",
+                            Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) Toast.makeText(this,
+                        "মূল ছবি বদলানো ছাড়া সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void releaseOriginalIfUnused(StagedOriginal original) {
+        if (original != null && original != pendingOriginalExport && !originalSources.contains(original)) {
+            // File deletion follows any pending export on the same worker.
+            executor.execute(original.file::delete);
+        }
     }
 
     private void showMoreMenu(View anchor) {
@@ -712,6 +810,7 @@ public class DocScannerActivity extends AppCompatActivity {
         if (currentPageIdx < uncroppedPages.size()) uncroppedPages.remove(currentPageIdx);
         rawPages.remove(currentPageIdx);
         filteredPages.remove(currentPageIdx);
+        releaseOriginalIfUnused(originalSources.remove(currentPageIdx));
         if (currentPageIdx >= filteredPages.size() && currentPageIdx > 0) {
             currentPageIdx = filteredPages.size() - 1;
         }
@@ -725,21 +824,24 @@ public class DocScannerActivity extends AppCompatActivity {
             Toast.makeText(this, "আগে একটি বইয়ের পেজ স্ক্যান করুন!", Toast.LENGTH_SHORT).show();
             return;
         }
+        final int pageIndex = currentPageIdx;
+        final Bitmap src = rawPages.get(pageIndex);
         executor.execute(() -> {
-            Bitmap src = rawPages.get(currentPageIdx);
             Bitmap[] halves = NativeImageUtils.splitBookPages(src);
             if (halves.length == 2) {
                 Bitmap leftProc = processBitmap(halves[0]);
                 Bitmap rightProc = processBitmap(halves[1]);
                 runOnUiThread(() -> {
-                    if (currentPageIdx < uncroppedPages.size()) {
-                        uncroppedPages.set(currentPageIdx, halves[0]);
-                        uncroppedPages.add(currentPageIdx + 1, halves[1]);
-                    }
-                    rawPages.set(currentPageIdx, halves[0]);
-                    filteredPages.set(currentPageIdx, leftProc);
-                    rawPages.add(currentPageIdx + 1, halves[1]);
-                    filteredPages.add(currentPageIdx + 1, rightProc);
+                    if (isFinishing() || isDestroyed() || pageIndex >= rawPages.size()
+                            || rawPages.get(pageIndex) != src) return;
+                    uncroppedPages.set(pageIndex, halves[0]);
+                    uncroppedPages.add(pageIndex + 1, halves[1]);
+                    rawPages.set(pageIndex, halves[0]);
+                    filteredPages.set(pageIndex, leftProc);
+                    rawPages.add(pageIndex + 1, halves[1]);
+                    filteredPages.add(pageIndex + 1, rightProc);
+                    originalSources.add(pageIndex + 1, originalSources.get(pageIndex));
+                    if (currentPageIdx > pageIndex) currentPageIdx++;
                     dirty = true;
                     refreshPreview();
                     Toast.makeText(this, "📖 বইয়ের বাম ও ডান পেজ আলাদা হয়েছে!", Toast.LENGTH_SHORT).show();
@@ -948,7 +1050,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 if (!canAcceptImport(ticket)) return;
                 List<ImportedPage> pages = new ArrayList<>();
                 for (Bitmap b : rendered) {
-                    if (b != null) pages.add(new ImportedPage(b, b, b));
+                    if (b != null) pages.add(new ImportedPage(b, b, b, null));
                 }
                 if (scanImports.accept(ticket, 0, pages.size()) == null) return;
                 appendImportedPages(pages);
@@ -1017,13 +1119,23 @@ public class DocScannerActivity extends AppCompatActivity {
             } catch (RuntimeException failure) {
                 pages = Collections.emptyList();
             }
-            if (!scanImports.isCurrent(job.ticket)) return;
+            if (!scanImports.isCurrent(job.ticket)) {
+                discardPreparedSource(pages);
+                return;
+            }
             List<ImportedPage> prepared = pages;
             runOnUiThread(() -> {
-                if (!canAcceptImport(job.ticket)) return;
+                if (!canAcceptImport(job.ticket)) {
+                    discardPreparedSource(prepared);
+                    return;
+                }
                 OrderedScanImport.Summary accepted = scanImports.accept(job.ticket, index, prepared.size());
-                if (accepted == null) return;
+                if (accepted == null) {
+                    discardPreparedSource(prepared);
+                    return;
+                }
                 appendImportedPages(prepared);
+                if (!prepared.isEmpty() && prepared.get(0).source == null) job.originalsUnavailable++;
                 importStatus.setText(accepted.processed + "/" + accepted.sources + " ইনপুট দেখা হয়েছে"
                         + (accepted.failed == 0 ? "" : " · " + accepted.failed + " ব্যর্থ"));
                 if (accepted.unprocessed > 0) {
@@ -1032,6 +1144,8 @@ public class DocScannerActivity extends AppCompatActivity {
                     finishImport(job.ticket);
                     String info = accepted.pages + "টি পেজ যুক্ত হয়েছে";
                     if (accepted.failed > 0) info += " · " + accepted.failed + "টি ছবি পড়া যায়নি";
+                    if (job.originalsUnavailable > 0) info += " · " + job.originalsUnavailable
+                            + "টি ইনপুটের মূল ফাইল সেশনে রাখা যায়নি";
                     Toast.makeText(this, info, Toast.LENGTH_LONG).show();
                     if (accepted.pages > 0 && job.autoAction != null && !job.autoAction.isEmpty()) {
                         currentPageIdx = filteredPages.size() - 1;
@@ -1043,23 +1157,58 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
-    private List<ImportedPage> prepareImportSource(ImageImport job, int index) {
-        Bitmap original = NativeImageUtils.loadBitmapSafe(this, Uri.parse(job.uris.get(index)), 1600);
-        if (original == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
-        PointF[] hint = index < job.quads.size() ? NativeImageUtils.parseQuad(job.quads.get(index)) : null;
-        Bitmap cropped = job.crop ? NativeImageUtils.autoPerspectiveCropDocWithHint(original, hint) : original;
-        if (cropped == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
-        Bitmap[] raw = job.bookSplit ? NativeImageUtils.splitBookPages(cropped) : new Bitmap[]{cropped};
-        List<ImportedPage> result = new ArrayList<>(raw.length);
-        for (Bitmap page : raw) {
-            if (page == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
-            Bitmap filtered = NativeImageUtils.applyDocFilter(page, job.filter);
-            if (filtered == null) return Collections.emptyList();
-            Bitmap processed = NativeImageUtils.adjustBrightnessContrast(filtered, job.brightness, job.contrast);
-            if (processed == null) return Collections.emptyList();
-            result.add(new ImportedPage(job.bookSplit ? page : original, page, processed));
+    private StagedOriginal stageSelectedOriginal(Uri uri, OrderedScanImport.Ticket ticket) {
+        File staged = null;
+        try (InputStream source = getContentResolver().openInputStream(uri)) {
+            if (originalStagingFolder == null) originalStagingFolder = EncodedScanStaging.openSession(getCacheDir());
+            staged = EncodedScanStaging.stage(originalStagingFolder, source,
+                    EncodedScanStaging.MAX_SOURCE_BYTES, EncodedScanStaging.MAX_SESSION_BYTES,
+                    () -> scanImports.isCurrent(ticket));
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(staged.getAbsolutePath(), probe);
+            if (probe.outWidth <= 0 || probe.outHeight <= 0) throw new IOException("Unreadable image");
+            return new StagedOriginal(staged, probe);
+        } catch (IOException | RuntimeException e) {
+            if (staged != null) staged.delete();
+            // The original-file option is omitted if staging exceeds limits or is unavailable.
+            // The edited scan can still be created from the normal URI decode path.
+            return null;
         }
-        return result;
+    }
+
+    private static void discardPreparedSource(List<ImportedPage> prepared) {
+        // At most one original is staged per input; book halves share it.
+        if (!prepared.isEmpty() && prepared.get(0).source != null) prepared.get(0).source.file.delete();
+    }
+
+    private List<ImportedPage> prepareImportSource(ImageImport job, int index) {
+        Uri uri = Uri.parse(job.uris.get(index));
+        StagedOriginal staged = stageSelectedOriginal(uri, job.ticket);
+        boolean retain = false;
+        try {
+            if (!scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+            Uri input = staged == null ? uri : Uri.fromFile(staged.file);
+            Bitmap original = NativeImageUtils.loadBitmapSafe(this, input, 1600);
+            if (original == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+            PointF[] hint = index < job.quads.size() ? NativeImageUtils.parseQuad(job.quads.get(index)) : null;
+            Bitmap cropped = job.crop ? NativeImageUtils.autoPerspectiveCropDocWithHint(original, hint) : original;
+            if (cropped == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+            Bitmap[] raw = job.bookSplit ? NativeImageUtils.splitBookPages(cropped) : new Bitmap[]{cropped};
+            List<ImportedPage> result = new ArrayList<>(raw.length);
+            for (Bitmap page : raw) {
+                if (page == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+                Bitmap filtered = NativeImageUtils.applyDocFilter(page, job.filter);
+                if (filtered == null) return Collections.emptyList();
+                Bitmap processed = NativeImageUtils.adjustBrightnessContrast(filtered, job.brightness, job.contrast);
+                if (processed == null) return Collections.emptyList();
+                result.add(new ImportedPage(job.bookSplit ? page : original, page, processed, staged));
+            }
+            retain = !result.isEmpty();
+            return result;
+        } finally {
+            if (!retain && staged != null) staged.file.delete();
+        }
     }
 
     private void appendImportedPages(List<ImportedPage> pages) {
@@ -1070,6 +1219,7 @@ public class DocScannerActivity extends AppCompatActivity {
             uncroppedPages.add(page.original);
             rawPages.add(page.raw);
             filteredPages.add(page.filtered);
+            originalSources.add(page.source);
         }
         if (empty) currentPageIdx = 0;
         dirty = true;
@@ -1677,6 +1827,7 @@ public class DocScannerActivity extends AppCompatActivity {
         if (from < 0 || to < 0 || from >= filteredPages.size() || to >= filteredPages.size()) return;
         swapList(filteredPages, from, to);
         swapList(rawPages, from, to);
+        swapList(originalSources, from, to);
         if (from < uncroppedPages.size() && to < uncroppedPages.size()) {
             swapList(uncroppedPages, from, to);
         }
@@ -1788,6 +1939,7 @@ public class DocScannerActivity extends AppCompatActivity {
         // Invalidate without publishing UI or writing to storage while tearing down the editor.
         scanImports.cancel();
         if (importWorker != null) importWorker.cancel(false);
+        executor.execute(() -> EncodedScanStaging.closeSession(originalStagingFolder));
         executor.shutdown();
         super.onDestroy();
     }
