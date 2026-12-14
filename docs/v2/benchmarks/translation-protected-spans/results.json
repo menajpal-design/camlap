@@ -1,0 +1,335 @@
+{
+  "fixtureSHA256": "b12918a8ba8f5bc9a732f1be7d9ec849643655a419e03628a6ba87956e50f968",
+  "history": [
+    {
+      "tag": "plain certificate",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Changes certification into conviction.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    },
+    {
+      "tag": "due negative",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Preserves negation but substitutes launch for invoice.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    },
+    {
+      "tag": "receipt and Bengali digits",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Receipt becomes a name-like label and currency is lost despite digits surviving.",
+      "exact": [
+        {
+          "source": "০০১২",
+          "exact": false,
+          "asciiDiagnostic": true
+        },
+        {
+          "source": "১২,৫০০ টাকা",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "exact date",
+      "beams": 1,
+      "meaningAudit": true,
+      "humanFinding": null,
+      "exact": [
+        {
+          "source": "০৭/০৪/২০০৫",
+          "exact": false,
+          "asciiDiagnostic": true
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "names",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Father role and name disappear; applicant name changes.",
+      "exact": [
+        {
+          "source": "রুবাইয়া নূর",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "সায়েম আলী",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "mixed ASCII",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Both identifier and amount change.",
+      "exact": [
+        {
+          "source": "CL-00417",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "BDT 12500.50",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "guarded identifiers A",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Amount role and second marker lost.",
+      "exact": [
+        {
+          "source": "ZXQA0012",
+          "exact": true,
+          "asciiDiagnostic": true
+        },
+        {
+          "source": "ZXQA12500",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "guarded identifiers B",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Both markers fail; labels/roles not reliable.",
+      "exact": [
+        {
+          "source": "[LITERAL_A]",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "[LITERAL_B]",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "negative consent",
+      "beams": 1,
+      "meaningAudit": false,
+      "humanFinding": "Preserves negation but omits the granting authority.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    },
+    {
+      "tag": "plain certificate",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Changes certification into conviction.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    },
+    {
+      "tag": "due negative",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Preserves negation but substitutes launch for invoice.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    },
+    {
+      "tag": "receipt and Bengali digits",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Receipt becomes a name-like label and currency is lost despite digits surviving.",
+      "exact": [
+        {
+          "source": "০০১২",
+          "exact": false,
+          "asciiDiagnostic": true
+        },
+        {
+          "source": "১২,৫০০ টাকা",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "exact date",
+      "beams": 4,
+      "meaningAudit": true,
+      "humanFinding": null,
+      "exact": [
+        {
+          "source": "০৭/০৪/২০০৫",
+          "exact": false,
+          "asciiDiagnostic": true
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "names",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Father role and name disappear; applicant name changes.",
+      "exact": [
+        {
+          "source": "রুবাইয়া নূর",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "সায়েম আলী",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "mixed ASCII",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Both identifier and amount change.",
+      "exact": [
+        {
+          "source": "CL-00417",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "BDT 12500.50",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "guarded identifiers A",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Amount role and second marker lost.",
+      "exact": [
+        {
+          "source": "ZXQA0012",
+          "exact": true,
+          "asciiDiagnostic": true
+        },
+        {
+          "source": "ZXQA12500",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "guarded identifiers B",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Both markers fail; labels/roles not reliable.",
+      "exact": [
+        {
+          "source": "[LITERAL_A]",
+          "exact": false,
+          "asciiDiagnostic": false
+        },
+        {
+          "source": "[LITERAL_B]",
+          "exact": false,
+          "asciiDiagnostic": false
+        }
+      ],
+      "reviewPolicy": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "negative consent",
+      "beams": 4,
+      "meaningAudit": false,
+      "humanFinding": "Preserves negation but omits the granting authority.",
+      "exact": [],
+      "reviewPolicy": "HUMAN_REVIEW_REQUIRED"
+    }
+  ],
+  "failures": [
+    {
+      "tag": "missing",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "duplicate",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "reordered",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "cross-row",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "mutated sentinel",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "stitched placeholder",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "ben-digit injection",
+      "code": "untrusted-target-literal-or-markup"
+    },
+    {
+      "tag": "Latin digit injection",
+      "code": "untrusted-target-literal-or-markup"
+    },
+    {
+      "tag": "extra invented token",
+      "code": "marker-loss-duplicate-reorder-or-cross-row"
+    },
+    {
+      "tag": "tag injection",
+      "code": "untrusted-target-literal-or-markup"
+    },
+    {
+      "tag": "direction overriding control",
+      "code": "target-shape"
+    },
+    {
+      "tag": "caller draft missing line",
+      "code": "target-shape"
+    }
+  ],
+  "semanticAdversaries": [
+    {
+      "description": "Same marker order, roles swapped",
+      "literalStage": "HUMAN_REVIEW_REQUIRED",
+      "independentReview": "role polarity fails"
+    },
+    {
+      "description": "Literal-free negation reversed",
+      "literalStage": "HUMAN_REVIEW_REQUIRED",
+      "independentReview": "negation fails"
+    }
+  ],
+  "positiveFixtureSource": "authored synthetic/placeholder cases, not inferred text",
+  "noAutomaticRelease": true
+}

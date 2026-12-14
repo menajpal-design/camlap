@@ -1,0 +1,172 @@
+{
+  "samples": [
+    {
+      "tag": "plain certificate",
+      "input": "এই মর্মে প্রত্যয়ন করা হচ্ছে যে তিনি নিয়মিত কর্মচারী।",
+      "expected": "Certifies that the person is a regular employee.",
+      "translation": "The conviction is that he is a regular employee.",
+      "ms": 551.8000000002794,
+      "beams": 1,
+      "rssMiB": 1221.359375
+    },
+    {
+      "tag": "due negative",
+      "input": "এই চালানের টাকা পরিশোধ করা হয়নি।",
+      "expected": "The invoice has not been paid.",
+      "translation": "The launch wasn't paid.",
+      "ms": 204.5,
+      "beams": 1,
+      "rssMiB": 1230.6171875
+    },
+    {
+      "tag": "receipt and Bengali digits",
+      "input": "রসিদ নম্বর ০০১২। ১২,৫০০ টাকা নগদ গ্রহণ করা হয়েছে।",
+      "expected": "Receipt no. 0012. 12,500 taka received in cash.",
+      "translation": "Rashid No. 0012, 12,500 cash accepted.",
+      "ms": 315.6999999997206,
+      "beams": 1,
+      "rssMiB": 1182.80078125
+    },
+    {
+      "tag": "exact date",
+      "input": "জন্ম তারিখ: ০৭/০৪/২০০৫।",
+      "expected": "Date of birth 07/04/2005; no reorder or inferred date.",
+      "translation": "Birth date: 07/04/2005.",
+      "ms": 239.20000000018626,
+      "beams": 1,
+      "rssMiB": 1188.0234375
+    },
+    {
+      "tag": "names",
+      "input": "আবেদনকারীর নাম: রুবাইয়া নূর। পিতার নাম: সায়েম আলী।",
+      "expected": "Applicant: Rubaiya Noor. Father: Sayem Ali; no name substitution.",
+      "translation": "The application name: Rady Noor.",
+      "ms": 183.90000000037253,
+      "beams": 1,
+      "rssMiB": 1199.03125
+    },
+    {
+      "tag": "mixed ASCII",
+      "input": "আবেদন নম্বর CL-00417, পরিমাণ BDT 12500.50।",
+      "expected": "Application no. CL-00417, amount BDT 12500.50.",
+      "translation": "The application number CL-004x, as much as BDT12 very few.50.",
+      "ms": 478.10000000009313,
+      "beams": 1,
+      "rssMiB": 1072.22265625
+    },
+    {
+      "tag": "guarded identifiers A",
+      "input": "রসিদ নম্বর ZXQA0012। পরিমাণ ZXQA12500 টাকা।",
+      "expected": "Exact ZXQA0012 and ZXQA12500 tokens.",
+      "translation": "The receipt number ZXQA0012.",
+      "ms": 219.6999999997206,
+      "beams": 1,
+      "rssMiB": 1077.87890625
+    },
+    {
+      "tag": "guarded identifiers B",
+      "input": "রসিদ নম্বর [LITERAL_A]। পরিমাণ [LITERAL_B] টাকা।",
+      "expected": "Exact [LITERAL_A] and [LITERAL_B] tokens.",
+      "translation": "No description number [LIar 1].",
+      "ms": 245.20000000018626,
+      "beams": 1,
+      "rssMiB": 1021.98828125
+    },
+    {
+      "tag": "negative consent",
+      "input": "এই কপি কর্তৃপক্ষের লিখিত অনুমতি ছাড়া ব্যবহার করা যাবে না।",
+      "expected": "This copy may not be used without the authorities’ written permission.",
+      "translation": "The copy is not allowed without the written permission.",
+      "ms": 194.8000000002794,
+      "beams": 1,
+      "rssMiB": 1029.25390625
+    },
+    {
+      "tag": "plain certificate",
+      "input": "এই মর্মে প্রত্যয়ন করা হচ্ছে যে তিনি নিয়মিত কর্মচারী।",
+      "expected": "Certifies that the person is a regular employee.",
+      "translation": "The conviction is that he is a regular employee.",
+      "ms": 268.10000000009313,
+      "beams": 4,
+      "rssMiB": 1051.69140625
+    },
+    {
+      "tag": "due negative",
+      "input": "এই চালানের টাকা পরিশোধ করা হয়নি।",
+      "expected": "The invoice has not been paid.",
+      "translation": "The launch wasn't paid.",
+      "ms": 167,
+      "beams": 4,
+      "rssMiB": 1050.84765625
+    },
+    {
+      "tag": "receipt and Bengali digits",
+      "input": "রসিদ নম্বর ০০১২। ১২,৫০০ টাকা নগদ গ্রহণ করা হয়েছে।",
+      "expected": "Receipt no. 0012. 12,500 taka received in cash.",
+      "translation": "Rashid No. 0012, 12,500 cash accepted.",
+      "ms": 260.1999999997206,
+      "beams": 4,
+      "rssMiB": 1060.70703125
+    },
+    {
+      "tag": "exact date",
+      "input": "জন্ম তারিখ: ০৭/০৪/২০০৫।",
+      "expected": "Date of birth 07/04/2005; no reorder or inferred date.",
+      "translation": "Birth date: 07/04/2005.",
+      "ms": 374.1999999997206,
+      "beams": 4,
+      "rssMiB": 1068.80078125
+    },
+    {
+      "tag": "names",
+      "input": "আবেদনকারীর নাম: রুবাইয়া নূর। পিতার নাম: সায়েম আলী।",
+      "expected": "Applicant: Rubaiya Noor. Father: Sayem Ali; no name substitution.",
+      "translation": "The application name: Rady Noor.",
+      "ms": 219,
+      "beams": 4,
+      "rssMiB": 1075.4453125
+    },
+    {
+      "tag": "mixed ASCII",
+      "input": "আবেদন নম্বর CL-00417, পরিমাণ BDT 12500.50।",
+      "expected": "Application no. CL-00417, amount BDT 12500.50.",
+      "translation": "The application number CL-004x, as much as BDT12 very few.50.",
+      "ms": 455.79999999981374,
+      "beams": 4,
+      "rssMiB": 1029.9296875
+    },
+    {
+      "tag": "guarded identifiers A",
+      "input": "রসিদ নম্বর ZXQA0012। পরিমাণ ZXQA12500 টাকা।",
+      "expected": "Exact ZXQA0012 and ZXQA12500 tokens.",
+      "translation": "The receipt number ZXQA0012.",
+      "ms": 209.79999999981374,
+      "beams": 4,
+      "rssMiB": 1036.7734375
+    },
+    {
+      "tag": "guarded identifiers B",
+      "input": "রসিদ নম্বর [LITERAL_A]। পরিমাণ [LITERAL_B] টাকা।",
+      "expected": "Exact [LITERAL_A] and [LITERAL_B] tokens.",
+      "translation": "No description number [LIar 1].",
+      "ms": 231.79999999981374,
+      "beams": 4,
+      "rssMiB": 1044.4140625
+    },
+    {
+      "tag": "negative consent",
+      "input": "এই কপি কর্তৃপক্ষের লিখিত অনুমতি ছাড়া ব্যবহার করা যাবে না।",
+      "expected": "This copy may not be used without the authorities’ written permission.",
+      "translation": "The copy is not allowed without the written permission.",
+      "ms": 215.60000000009313,
+      "beams": 4,
+      "rssMiB": 1051.73046875
+    }
+  ],
+  "errors": [],
+  "outbound": [],
+  "clientTransportAttempts": [],
+  "browser_process_aggregate_rss_before_mib": 483.0234375,
+  "initialization_ms": 3677.100000000093,
+  "browser_process_aggregate_rss_ready_mib": 1223.90625
+}
