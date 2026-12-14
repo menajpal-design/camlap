@@ -89,6 +89,9 @@ public class PassportStudioActivity extends AppCompatActivity {
     private ActivityResultLauncher<Intent> cameraLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
     private ActivityResultLauncher<String> cameraPermLauncher;
+    private ActivityResultLauncher<String> savePassportPng, savePassportJpeg;
+    private PassportImageFile.Result pendingSingle;
+    private boolean singleExportBusy;
 
     @SuppressLint("ClickableViewAccessibility")
     @Override
@@ -96,6 +99,10 @@ public class PassportStudioActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_passport_studio);
         lastSize = getSharedPreferences("id_photo_size", MODE_PRIVATE);
+        savePassportPng = registerForActivityResult(new ActivityResultContracts.CreateDocument("image/png"),
+                this::writeSingleDestination);
+        savePassportJpeg = registerForActivityResult(new ActivityResultContracts.CreateDocument("image/jpeg"),
+                this::writeSingleDestination);
 
         ivSingle = findViewById(R.id.iv_pp_single);
         ivA4Preview = findViewById(R.id.iv_a4_preview);
@@ -678,7 +685,7 @@ public class PassportStudioActivity extends AppCompatActivity {
     }
 
     private void refreshActionAvailability() {
-        findViewById(R.id.btn_pp_save_single).setEnabled(!loading && croppedBitmap != null);
+        findViewById(R.id.btn_pp_save_single).setEnabled(!loading && !singleExportBusy && croppedBitmap != null);
         boolean canPrint = !loading && croppedBitmap != null && renderedLayout != null;
         findViewById(R.id.btn_pp_save_pdf).setEnabled(canPrint);
         findViewById(R.id.btn_pp_print).setEnabled(canPrint);
@@ -726,20 +733,170 @@ public class PassportStudioActivity extends AppCompatActivity {
     private void reRenderSheetOnly() { reRenderPassport(); }
 
     private void saveSinglePhoto() {
-        Bitmap photo = croppedBitmap;
-        if (photo == null) return;
-        rememberSize();
-        executor.execute(() -> {
+        if (croppedBitmap == null || loading || singleExportBusy) return;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        Spinner formats = new Spinner(this);
+        formats.setContentDescription("ছবির ফরম্যাট");
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[]{"PNG", "JPEG"});
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        formats.setAdapter(adapter);
+        box.addView(formats);
+        EditText dpi = outputField(box, "DPI (72–600)", "300");
+        EditText kib = outputField(box, "সর্বোচ্চ KiB (ঐচ্ছিক, ১–৮১৯২)", "");
+        TextView hint = new TextView(this);
+        hint.setText("DPI থেকে পিক্সেল মাপ হিসাব হবে, নতুন ডিটেইল যোগ হবে না। "
+                + "ফাইলের সীমা মেলাতে পিক্সেল কমানো হবে না। A4 প্রিন্ট বদলাবে না।");
+        box.addView(hint);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("একক ছবি সেভ")
+                .setView(box).setNegativeButton("বাতিল", null).setPositiveButton("পরীক্ষা করুন", null).create();
+        dialog.setOnShowListener(event -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int density, max;
             try {
-                String name = "camlab_Passport_" + System.currentTimeMillis() + ".png";
-                File saved = NativePdfUtils.saveBitmapImage(this, photo, name, Bitmap.CompressFormat.PNG);
+                density = Integer.parseInt(dpi.getText().toString().trim());
+                PassportImageFile.dimensions(photoMmW, photoMmH, density);
+            } catch (IllegalArgumentException ex) {
+                dpi.setError("৭২–৬০০ DPI দিন। বড় মাপে DPI কমান (৪০৯৬ px / ৪ MP সীমা)।");
+                return;
+            }
+            try {
+                String entered = kib.getText().toString().trim();
+                max = entered.isEmpty() ? 0 : Integer.parseInt(entered);
+                if (!entered.isEmpty() && max < 1) throw new IllegalArgumentException();
+                PassportImageFile.byteLimit(max);
+            } catch (IllegalArgumentException ex) {
+                kib.setError("১–৮১৯২ KiB দিন অথবা খালি রাখুন।");
+                return;
+            }
+            dialog.dismiss();
+            prepareSingleImage(PassportImageFile.Format.values()[formats.getSelectedItemPosition()], density, max);
+        }));
+        dialog.show();
+    }
+
+    private EditText outputField(android.widget.LinearLayout box, String label, String value) {
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        box.addView(caption);
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        field.setContentDescription(label);
+        field.setText(value);
+        box.addView(field);
+        return field;
+    }
+
+    private void prepareSingleImage(PassportImageFile.Format format, int dpi, int kib) {
+        if (croppedBitmap == null || rawBitmap == null || loading || singleExportBusy) return;
+        int generation = renderGeneration;
+        int[] size = PassportImageFile.dimensions(photoMmW, photoMmH, dpi);
+        Bitmap source = rawBitmap, mask = cutoutBitmap;
+        NativeImageUtils.PortraitInfo profile = new NativeImageUtils.PortraitInfo();
+        profile.centerX = portraitInfo.centerX;
+        profile.crownY = portraitInfo.crownY;
+        profile.chinY = portraitInfo.chinY;
+        float zoom = userZoom, x = panX * size[0] / croppedBitmap.getWidth(),
+                y = panY * size[1] / croppedBitmap.getHeight();
+        int suit = suitMode, color = bgColor;
+        boolean replace = replaceBgEnabled && mask != null;
+        Runtime rt = Runtime.getRuntime();
+        long free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+        long needed = (long) size[0] * size[1] * 4 + 4L * PassportImageFile.byteLimit(kib) + 5L * 1024 * 1024;
+        if (free < needed) {
+            Toast.makeText(this, "পর্যাপ্ত মেমরি নেই। DPI বা ছবির মাপ কমান।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        singleExportBusy = true;
+        refreshActionAvailability();
+        Toast.makeText(this, "ছবির মাপ ও ফাইলের আকার পরীক্ষা হচ্ছে…", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            Bitmap rendered = null;
+            try {
+                rendered = NativeImageUtils.renderPassportPhoto(source, mask, profile, size[0], size[1],
+                        zoom, x, y, suit, color, replace);
+                Bitmap output = rendered;
+                boolean png = format == PassportImageFile.Format.PNG;
+                if (!png) new android.graphics.Canvas(output).drawColor(Color.WHITE,
+                        android.graphics.PorterDuff.Mode.DST_OVER);
+                PassportImageFile.Result result = PassportImageFile.encode(format, size[0], size[1], dpi, kib,
+                        (quality, stream) -> output.compress(png ? Bitmap.CompressFormat.PNG
+                                : Bitmap.CompressFormat.JPEG, quality, stream));
                 runOnUiThread(() -> {
-                    if (!isDestroyed()) NativePdfUtils.shareFile(this, saved, "image/png");
+                    if (isFinishing() || isDestroyed()) return;
+                    if (generation != renderGeneration) {
+                        finishSingleExport();
+                        Toast.makeText(this, "ছবি বদলেছে। আবার সেভ করুন।", Toast.LENGTH_SHORT).show();
+                    } else showSingleResult(result);
                 });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "ছবি সেভ করা যায়নি।", Toast.LENGTH_SHORT).show());
+            } catch (Exception | OutOfMemoryError ex) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    finishSingleExport();
+                    String message = ex instanceof PassportImageFile.LimitExceeded
+                            ? "এই মাপে KiB সীমা মেলেনি। কিছু সেভ হয়নি। JPEG বা কম DPI চেষ্টা করুন।"
+                            : "ছবি তৈরি হয়নি। কম DPI বা ছোট মাপ চেষ্টা করুন।";
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                if (rendered != null && rendered != source && rendered != mask) rendered.recycle();
             }
         });
+    }
+
+    private void showSingleResult(PassportImageFile.Result result) {
+        String detail = String.format(Locale.US, "%s · %d × %d px · %d DPI%n%,d bytes (%.2f KiB)",
+                result.format.label, result.width, result.height, result.dpi,
+                result.bytes.length, result.bytes.length / 1024.0);
+        new AlertDialog.Builder(this).setTitle("ফাইল প্রস্তুত").setMessage(detail)
+                .setNegativeButton("বাতিল", (d, v) -> finishSingleExport())
+                .setOnCancelListener(d -> finishSingleExport())
+                .setPositiveButton("ফাইল সেভ করুন", (d, v) -> {
+                    pendingSingle = result;
+                    String name = "camlab_Passport_" + System.currentTimeMillis() + "." + result.format.extension;
+                    try {
+                        if (result.format == PassportImageFile.Format.PNG) savePassportPng.launch(name);
+                        else savePassportJpeg.launch(name);
+                    } catch (RuntimeException ex) {
+                        finishSingleExport();
+                        Toast.makeText(this, "ফাইল সেভ করার জায়গা খোলা যায়নি।", Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+    }
+
+    private void writeSingleDestination(Uri destination) {
+        PassportImageFile.Result result = pendingSingle;
+        pendingSingle = null;
+        if (destination == null || result == null) {
+            finishSingleExport();
+            if (destination != null) Toast.makeText(this, "সেশন বদলেছে। আবার ছবি সেভ করুন।", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        executor.execute(() -> {
+            boolean finished = false;
+            try (java.io.OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
+                if (stream == null) throw new java.io.IOException("No destination stream");
+                stream.write(result.bytes);
+                stream.flush();
+                finished = true;
+            } catch (Exception ex) { finished = false; }
+            boolean saved = finished;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                finishSingleExport();
+                Toast.makeText(this, saved ? result.format.label + " সেভ হয়েছে: " + result.bytes.length + " bytes"
+                        : "ছবি সেভ হয়নি।", Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void finishSingleExport() {
+        pendingSingle = null;
+        singleExportBusy = false;
+        refreshActionAvailability();
     }
 
     private void saveA4Pdf() {
@@ -773,6 +930,7 @@ public class PassportStudioActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        pendingSingle = null;
         super.onDestroy();
         renderGeneration++;
         executor.shutdownNow();

@@ -133,6 +133,10 @@ jobs:
           "$RUNNER_TEMP/camlab-android-python/bin/pip" install python-docx==1.2.0 Pillow==11.3.0
           export PATH="$RUNNER_TEMP/camlab-android-python/bin:$PATH"
           TESSDATA_DIR=models/tessdata sh android/tests/host/test-structured-scan-docx.sh
+      - name: Verify Android single-photo output density and final byte cap
+        run: |
+          export PATH="$RUNNER_TEMP/camlab-android-python/bin:$PATH"
+          sh android/tests/host/test-passport-image-output.sh
       - name: Prepare Android SDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
