@@ -53,3 +53,5 @@ complete across platforms.
 | 17 | [Identity-protecting passport background workflow](PHASE-5-PASSPORT-PRINT.md) with synthetic refusal tests; plain backgrounds on Web and Windows, mask-confidence gate on Android. | Representative portrait/lighting validation, native device UI and physical printer tests; real boundaries and full compatibility. |
 
 [Web mobile editor acceptance](WEB_MOBILE_EDITOR.md) measures crop, whitening, comparison, and persistence at four narrow sizes. Physical mobile-browser QA remains open.
+
+See [release acceptance gates](RELEASE-GATES.md) for physical checks and model limits that the green host/CI tests do not close.

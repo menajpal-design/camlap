@@ -29,3 +29,5 @@ This records the existing product against the 20 requested features. It is not a
 For Android release readiness, see the [backup and migration gate](ANDROID-MIGRATION.md).
 
 Additional evidence: [offline Web object count](WEB_LOCAL_OBJECT_COUNT.md), [book dewarp refusal benchmark](benchmarks/uvdoc/REPORT.md), and [Android native PDF feasibility (host only)](android-pdf-qpdf/README.md).
+
+[Physical QA, migration, signing and production release gates](RELEASE-GATES.md)

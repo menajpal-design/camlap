@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(NativeCameraDiagnostic)' != 'false'">net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(NativeCameraDiagnostic)' == 'false'">net8.0</TargetFramework>
+    <EnableWindowsTargeting Condition="'$(NativeCameraDiagnostic)' != 'false'">true</EnableWindowsTargeting>
+    <SupportedOSPlatformVersion Condition="'$(NativeCameraDiagnostic)' != 'false'">10.0.17763.0</SupportedOSPlatformVersion>
+    <DefineConstants Condition="'$(NativeCameraDiagnostic)' != 'false'">$(DefineConstants);CAMERA_METADATA_WINRT</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NativeCameraDiagnostic)' == 'false'">
+    <Compile Remove="WinRtVideoMetadata.cs" />
+  </ItemGroup>
+</Project>

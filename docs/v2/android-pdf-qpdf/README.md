@@ -151,3 +151,5 @@ then expose a new SAF save; discard partial output and never write the source.
 Test document text, page-tree inherited rotations, signed/encrypted markers
 plus real unmodified signature fixtures, interactive forms, existing annotations
 and fault behavior on Android independently before showing a native editor.
+
+Follow-up [API 35 x86_64 isolated service diagnostic](https://github.com/menajpal-design/camlap/actions/runs/49391833146) verified ±90° with protected-document refusals and independent output checks. This was a standalone diagnostic with no app linkage. See [parser/resource and safe-save readiness](../../../scripts/qpdf-release-readiness/README.md) before considering production activation.
