@@ -2012,13 +2012,29 @@
                 <a id="reader-pdf-download" class="cs-icon-btn" download>আসল PDF ডাউনলোড</a>
                 <details id="reader-pdf-notes">
                     <summary>PDF সম্পাদনা (আলাদা কপি)</summary>
-                    <small>একবারে একটি পেজে ৯০° ঘোরান বা একটি নোট যোগ করুন। নোট দেখতে মন্তব্য সমর্থন করে এমন PDF রিডার ব্যবহার করুন।</small>
+                    <small>একবারে একটি পেজ ঘোরান, একটি নোট দিন বা একটি অঞ্চল হাইলাইট করুন। নোট দেখতে মন্তব্য সমর্থন করে এমন PDF রিডার ব্যবহার করুন।</small>
                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                         <label>পেজ <input type="number" id="reader-pdf-note-page" value="1" min="1" max="200" step="1" style="width:65px;"></label>
                         <label>নোট <textarea id="reader-pdf-note-text" maxlength="1000" rows="2" style="vertical-align:middle;"></textarea></label>
                         <button type="button" id="reader-pdf-rotate-save" class="cs-icon-btn">পেজ ডানে ৯০° ঘুরিয়ে PDF নামান</button>
                         <button type="button" id="reader-pdf-note-save" class="cs-icon-btn">নোটসহ PDF ডাউনলোড</button>
                     </div>
+                    <details id="reader-pdf-highlight-settings" style="margin-top:8px;">
+                        <summary>আয়তাকার হাইলাইট (শতাংশের গ্রিড)</summary>
+                        <p style="font-size:.78rem;margin:.4rem 0;">এটি অবস্থান বোঝার গ্রিড, PDF পেজের আসল প্রিভিউ নয়। পেজের দৃশ্যমান অংশের ওপর-বাম কোণ থেকে শতাংশ দিন। শুধু সোজা পেজে চলবে।</p>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                            <label>বাম (%) <input id="reader-pdf-region-left" type="number" min="0" max="100" step="0.1" value="10" style="width:64px;"></label>
+                            <label>ওপর (%) <input id="reader-pdf-region-top" type="number" min="0" max="100" step="0.1" value="10" style="width:64px;"></label>
+                            <label>ডান (%) <input id="reader-pdf-region-right" type="number" min="0" max="100" step="0.1" value="50" style="width:64px;"></label>
+                            <label>নিচ (%) <input id="reader-pdf-region-bottom" type="number" min="0" max="100" step="0.1" value="20" style="width:64px;"></label>
+                            <button type="button" id="reader-pdf-highlight-save" class="cs-icon-btn">হাইলাইটসহ PDF নামান</button>
+                        </div>
+                        <svg id="reader-pdf-region-grid" viewBox="0 0 100 100" width="112" height="112" role="img" aria-label="নির্বাচিত অঞ্চলের অবস্থান দেখানো খালি গ্রিড">
+                            <rect x=".5" y=".5" width="99" height="99" fill="#fff" stroke="#64748b"/>
+                            <path d="M25 0v100m25-100v100m25-100v100M0 25h100m-100 25h100m-100 25h100" stroke="#cbd5e1" stroke-width=".8" fill="none"/>
+                            <rect id="reader-pdf-region-rect" x="10" y="10" width="40" height="10" fill="#facc15" fill-opacity=".5" stroke="#854d0e"/>
+                        </svg>
+                    </details>
                     <div id="reader-pdf-note-status" role="status"></div>
                 </details>
             </div>

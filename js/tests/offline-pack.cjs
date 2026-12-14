@@ -460,6 +460,8 @@ raw = bytes.fromhex(re.search(rb'/Contents <([A-Fa-f0-9]+)>', note)[1].decode())
 assert raw.decode('utf-16') == sys.argv[2]
 `, notePath, noteText], { stdio: 'inherit' });
         const rotateButton = page.locator('#reader-pdf-rotate-save');
+        const showHighlight = () => page.locator('#reader-pdf-highlight-settings > summary').click();
+        const highlightButton = page.locator('#reader-pdf-highlight-save');
         const pdfStatusIncludes = expected => page.waitForFunction(text =>
             document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
         await page.locator('#reader-pdf-note-page').fill('3');
@@ -542,6 +544,9 @@ for file in sys.argv[2:]:
             await page.waitForFunction(text => document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
             await rotateButton.click();
             await pdfStatusIncludes(expected);
+            await showHighlight();
+            await highlightButton.click();
+            await pdfStatusIncludes(expected);
         }
         for (const [name, expected] of [['form.pdf','ফর্মযুক্ত PDF'], ['portfolio.pdf','কাঠামো বা পেজের মাপ']]) {
             const original = Buffer.from(await page.evaluate(name => {
@@ -560,7 +565,131 @@ for file in sys.argv[2:]:
             await choosePDF(original, name);
             await rotateButton.click();
             await pdfStatusIncludes(expected);
+            await showHighlight();
+            await highlightButton.click();
+            await pdfStatusIncludes(expected);
         }
+        const setRegion = async values => {
+            for (const [index, edge] of ['left','top','right','bottom'].entries()) {
+                await page.locator('#reader-pdf-region-' + edge).fill(String(values[index]));
+            }
+        };
+        const makeHighlightFixture = async mode => Buffer.from(await page.evaluate(mode => {
+            const pdf = new window.jspdf.jsPDF({ unit:'pt', format:[300,400] });
+            pdf.text('Unselected page remains searchable',40,65);
+            pdf.addPage([300,400],'portrait');
+            pdf.text('Selected page remains searchable',42,73);
+            pdf.internal.events.subscribe('putPage', ({ pageNumber }) => {
+                if (pageNumber===2) {
+                    pdf.internal.write(mode==='outside' ? '/CropBox [20 30 310 370]' : '/CropBox [20 30 280 370]');
+                    if (mode==='units') pdf.internal.write('/UserUnit 2');
+                }
+            });
+            if (mode==='action') pdf.internal.events.subscribe('putCatalog', () =>
+                pdf.internal.write('/OpenAction << /S /JavaScript /JS () >>'));
+            return Array.from(new Uint8Array(pdf.output('arraybuffer')));
+        }, mode));
+        const cropOriginal = await makeHighlightFixture('normal');
+        await choosePDF(cropOriginal,'crop-original.pdf');
+        await page.locator('#reader-pdf-note-page').fill('2');
+        await page.locator('#reader-pdf-note-text').fill('আগের নোট থাকবে');
+        const [withNote] = await Promise.all([page.waitForEvent('download'), page.locator('#reader-pdf-note-save').click()]);
+        const noteSource = path.join(tempDir,'crop-with-note.pdf');
+        await withNote.saveAs(noteSource);
+        const noteOriginal = fs.readFileSync(noteSource);
+        await choosePDF(noteOriginal,'crop-with-note.pdf');
+        await page.locator('#reader-pdf-note-page').fill('2');
+        await showHighlight();
+        await setRegion([80,30,20,55]);
+        await highlightButton.click();
+        await pdfStatusIncludes('৩ × ৩');
+        assert.ok(await page.locator('#reader-pdf-region-rect').isHidden());
+        await setRegion([20,30,20.1,55]);
+        await highlightButton.click();
+        await pdfStatusIncludes('৩ × ৩');
+        await page.waitForFunction(() => !document.getElementById('reader-pdf-highlight-save').disabled);
+        await page.locator('#reader-pdf-note-page').fill('3');
+        await setRegion([20,30,70,55]);
+        await highlightButton.click();
+        await pdfStatusIncludes('সঠিক পেজ নম্বর');
+        await page.locator('#reader-pdf-note-page').fill('2');
+        assert.equal(await page.locator('#reader-pdf-region-rect').getAttribute('width'),'50');
+        const [highlighted] = await Promise.all([page.waitForEvent('download'), highlightButton.click()]);
+        assert.equal(highlighted.suggestedFilename(),'crop-with-note-highlight.pdf');
+        const highlightPath = path.join(tempDir,'region-highlight.pdf');
+        await highlighted.saveAs(highlightPath);
+        assert.equal(extractedPdfText(highlightPath),extractedPdfText(noteSource));
+        const [originalAfterHighlight] = await Promise.all([
+            page.waitForEvent('download'), page.locator('#reader-pdf-download').click()
+        ]);
+        assert.deepEqual(fs.readFileSync(await originalAfterHighlight.path()),noteOriginal);
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import re, subprocess, sys, zlib
+from pathlib import Path
+def read_document(path):
+    raw=Path(path).read_bytes()
+    objects=dict(re.findall(rb'(?ms)^(\\d+) 0 obj\\s*(.*?)\\s*^endobj',raw))
+    ids=re.search(rb'/Kids\\s*\\[\\s*(\\d+) 0 R\\s*(\\d+) 0 R',raw)
+    pages=[objects[ref] for ref in ids.groups()]
+    return (objects,pages)
+def stream(obj):
+    size=int(re.search(rb'/Length\\s+(\\d+)',obj)[1])
+    start=re.search(rb'\\bstream\\r?\\n',obj).end()
+    return obj[start:start+size]
+def contents(objects,pages):
+    streams=[]
+    for page in pages:
+        entry=re.search(rb'/Contents\\s+(\\[[^\\]]*\\]|\\d+ 0 R)',page)[1]
+        refs=re.findall(rb'(\\d+) 0 R',entry)
+        assert refs
+        streams.append([stream(objects[ref]) for ref in refs])
+    return streams
+old,old_pages=read_document(sys.argv[1])
+objects,pages=read_document(sys.argv[2])
+assert pages[0]==old_pages[0] and b'/Annots' not in pages[0]
+assert contents(old,old_pages)==contents(objects,pages)
+assert re.search(rb'/CropBox\\s*\\[\\s*20\\s+30\\s+280\\s+370\\s*\\]',pages[1])
+ref=re.search(rb'/Annots\\s*\\[\\s*(\\d+) 0 R\\s+(\\d+) 0 R\\s*\\]',pages[1])
+note,hl=[objects[value] for value in ref.groups()]
+assert b'/Subtype /Text' in note and b'/Subtype /Highlight' in hl
+contents_hex=re.search(rb'/Contents <([A-Fa-f0-9]+)>',note)[1]
+assert bytes.fromhex(contents_hex.decode()).decode('utf-16')=='আগের নোট থাকবে'
+def numbers(key,obj):
+    return [float(x) for x in re.search(rb'/'+key+rb'\\s*\\[([^\\]]+)\\]',obj)[1].split()]
+assert numbers(b'Rect',hl)==[72,183,202,268]
+assert numbers(b'QuadPoints',hl)==[72,268,202,268,72,183,202,183]
+appearance=objects[re.search(rb'/AP\\s*<<\\s*/N\\s+(\\d+) 0 R',hl)[1]]
+assert b'/Subtype /Form' in appearance and b'/BM /Multiply' in appearance
+assert b'130.000000 85.000000 re f Q' in zlib.decompress(stream(appearance))
+def raster(file,page):
+    return subprocess.check_output(['pdftoppm','-f',str(page),'-l',str(page),'-r','72','-cropbox','-singlefile',file])
+assert raster(sys.argv[1],1)==raster(sys.argv[2],1)
+def pixel(blob,x,y):
+    header=re.match(rb'P6\\s+(\\d+)\\s+(\\d+)\\s+255[ \\t]*\\r?\\n',blob)
+    w,h=map(int,header.groups())
+    assert (w,h)==(260,340)
+    off=header.end()+3*(y*w+x)
+    return tuple(blob[off:off+3])
+before=raster(sys.argv[1],2)
+after=raster(sys.argv[2],2)
+assert pixel(before,100,150)==(255,255,255)
+inside=pixel(after,100,150)
+assert inside[0]>=245 and inside[1]>=220 and inside[2]<220, inside
+assert pixel(before,20,150)==pixel(after,20,150)==(255,255,255)
+`,noteSource,highlightPath],{stdio:'inherit'});
+        for (const [fixture, name, expected] of [
+            [fs.readFileSync(rotationPath),'rotated-highlight-denied.pdf','হাইলাইট সমর্থিত নয়'],
+            [await makeHighlightFixture('outside'),'outside-highlight-denied.pdf','হাইলাইট সমর্থিত নয়'],
+            [await makeHighlightFixture('units'),'units-highlight-denied.pdf','হাইলাইট সমর্থিত নয়'],
+            [await makeHighlightFixture('action'),'active-highlight-denied.pdf','সক্রিয় লিংক']
+        ]) {
+            await choosePDF(fixture,name);
+            await page.locator('#reader-pdf-note-page').fill('2');
+            await showHighlight();
+            await highlightButton.click();
+            await pdfStatusIncludes(expected);
+        }
+        console.log('Cold offline native PDF highlight: separate editable QuadPoints and visible appearance, exact crop placement, text/original/previous note and other page unchanged, invalid/unsafe inputs refused.');
         console.log('Cold offline PDF rotation: only selected page rotated +90° per copy, text/order and original bytes preserved, unsupported inputs refused.');
         console.log('Cold offline PDF notes: native Unicode annotation on selected page, unchanged source and extractable text, invalid page, malformed, encrypted and signed-marker files refused.');
         // Real review dialog: selection, shade-only changes, PNG copy, undo and refusal.

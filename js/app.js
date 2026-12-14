@@ -6209,7 +6209,7 @@ function _renderReaderContent() {
     const download = document.getElementById('reader-pdf-download');
     if (note) note.hidden = !pdf;
     if (noteText && pdf) noteText.textContent =
-        'মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে। চাইলে আলাদা কপিতে পেজ ঘোরান বা নোট দিন।'
+        'মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে। চাইলে আলাদা কপিতে পেজ ঘোরান, নোট দিন বা হাইলাইট করুন।'
         + (_readerState.pdfSelectionCount > 1 ? ' প্রথম PDFটি খোলা হয়েছে; বাকি PDF আলাদা করে খুলুন।' : '');
     if (download) {
         if (pdf) {
@@ -6252,6 +6252,21 @@ function _renderReaderContent() {
     }
 }
 
+const readerPdfRegionEdges = ['left','top','right','bottom'];
+function readerPdfRegion() {
+    return readerPdfRegionEdges.map(edge => document.getElementById('reader-pdf-region-' + edge).valueAsNumber);
+}
+function validReaderPdfRegion(region) {
+    return region.every(n => Number.isFinite(n) && n>=0 && n<=100) && region[0]<region[2] && region[1]<region[3];
+}
+function renderReaderPdfRegion() {
+    const rect = document.getElementById('reader-pdf-region-rect');
+    const region = readerPdfRegion();
+    rect.style.display = validReaderPdfRegion(region) ? '' : 'none';
+    if (rect.style.display === 'none') return;
+    const [l,t,r,b] = region;
+    for (const [key,value] of Object.entries({x:l,y:t,width:r-l,height:b-t})) rect.setAttribute(key,value);
+}
 let readerPdfEdit = null;
 function cancelReaderPdfEdit() {
     if (readerPdfEdit) {
@@ -6261,6 +6276,10 @@ function cancelReaderPdfEdit() {
     }
     document.getElementById('reader-pdf-note-save').disabled = false;
     document.getElementById('reader-pdf-rotate-save').disabled = false;
+    document.getElementById('reader-pdf-highlight-save').disabled = false;
+    document.getElementById('reader-pdf-highlight-settings').open = false;
+    readerPdfRegionEdges.forEach((edge,i) => { document.getElementById('reader-pdf-region-' + edge).value = [10,10,50,20][i]; });
+    renderReaderPdfRegion();
     document.getElementById('reader-pdf-note-page').value = '1';
     document.getElementById('reader-pdf-note-text').value = '';
     document.getElementById('reader-pdf-note-status').textContent = '';
@@ -6268,30 +6287,35 @@ function cancelReaderPdfEdit() {
 }
 
 function exportReaderPdfEdit(operation) {
-    const rotating = operation === 'rotate';
+    const rotating = operation === 'rotate', highlighting = operation === 'highlight';
     const source = _readerState.mode === 'pdf' && _readerState.pdfSource;
     if (!source || readerPdfEdit) return;
     const pageNumber = document.getElementById('reader-pdf-note-page').valueAsNumber;
     const note = document.getElementById('reader-pdf-note-text').value.trim();
     const status = document.getElementById('reader-pdf-note-status');
-    const buttons = ['reader-pdf-note-save', 'reader-pdf-rotate-save'].map(id => document.getElementById(id));
+    const region = highlighting ? readerPdfRegion() : null;
+    const buttons = ['reader-pdf-note-save', 'reader-pdf-rotate-save', 'reader-pdf-highlight-save'].map(id => document.getElementById(id));
     const setBusy = busy => buttons.forEach(button => { button.disabled = busy; });
     const errors = {
         LIMIT: 'সম্পাদনার জন্য সর্বোচ্চ ১২ MiB ও ২০০ পেজের PDF ব্যবহার করুন।',
         PAGE: 'এই পেজে কাজ করা যায়নি। সঠিক পেজ নম্বর দিন।',
         NOTE: '১–১০০০ অক্ষরের নোট লিখুন।',
         SIGNED: 'ডিজিটাল স্বাক্ষর থাকা PDF সম্পাদনা করা হয়নি।',
-        FORM: 'ফর্মযুক্ত PDF ঘোরানো সমর্থিত নয়। মূল ফাইল বদলায়নি।',
+        FORM: 'ফর্মযুক্ত PDF এইভাবে সম্পাদনা সমর্থিত নয়। মূল ফাইল বদলায়নি।',
+        ACTIVE: 'সক্রিয় লিংক, স্ক্রিপ্ট বা সংযুক্তি থাকা PDF-এ হাইলাইট যোগ করা হয়নি।',
+        BOUNDS: 'ঘোরানো, অস্বাভাবিক ইউনিট বা অনির্ভরযোগ্য পেজ সীমানার PDF-এ হাইলাইট সমর্থিত নয়।',
+        REGION: '০–১০০% সীমার মধ্যে অন্তত ৩ × ৩ PDF পয়েন্টের অঞ্চল দিন।',
         UNSUPPORTED: 'এই PDF-এর কাঠামো বা পেজের মাপ সমর্থিত নয়। কোনো কপি তৈরি হয়নি।',
         UNREADABLE: 'PDF পড়া যায়নি। নষ্ট বা পাসওয়ার্ড দেওয়া ফাইলের কপি তৈরি হয়নি।',
         RUNTIME: 'PDF সম্পাদনা টুল কাজ শেষ করতে পারেনি। কোনো কপি তৈরি হয়নি।'
     };
     if (source.size > 12 * 1024 * 1024) { status.textContent = errors.LIMIT; return; }
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 200) { status.textContent = errors.PAGE; return; }
-    if (!rotating && (!note || note.length > 1000)) { status.textContent = errors.NOTE; return; }
+    if (operation === 'note' && (!note || note.length > 1000)) { status.textContent = errors.NOTE; return; }
+    if (highlighting && !validReaderPdfRegion(region)) { status.textContent = errors.REGION; return; }
     try {
         const worker = new Worker('js/pdf_note_worker.js');
-        const filename = (_readerState.pdfName.replace(/\.pdf$/i, '') || 'CamLab') + (rotating ? '-rotated.pdf' : '-note.pdf');
+        const filename = (_readerState.pdfName.replace(/\.pdf$/i, '') || 'CamLab') + (rotating ? '-rotated.pdf' : highlighting ? '-highlight.pdf' : '-note.pdf');
         const job = { worker, timer: 0 };
         const finish = ({ bytes, error }) => {
             if (readerPdfEdit !== job || _readerState.pdfSource !== source) return;
@@ -6307,6 +6331,7 @@ function exportReaderPdfEdit(operation) {
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 15000);
             status.textContent = rotating ? 'পেজ ঘোরানো আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।'
+                : highlighting ? 'হাইলাইটসহ আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।'
                 : 'নোটসহ আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।';
         };
         readerPdfEdit = job;
@@ -6315,7 +6340,7 @@ function exportReaderPdfEdit(operation) {
         worker.onerror = () => finish({ error: 'RUNTIME' });
         setBusy(true);
         status.textContent = 'PDF কপি তৈরি হচ্ছে…';
-        try { worker.postMessage({ file: source, pageNumber, note, operation }); }
+        try { worker.postMessage({ file: source, pageNumber, note, operation, region }); }
         catch { finish({ error: 'RUNTIME' }); }
     } catch { status.textContent = errors.RUNTIME; }
 }
@@ -6325,6 +6350,8 @@ function _wireDocumentReaderOnce() {
     _readerState.wired = true;
     document.getElementById('reader-pdf-note-save')?.addEventListener('click', () => exportReaderPdfEdit('note'));
     document.getElementById('reader-pdf-rotate-save')?.addEventListener('click', () => exportReaderPdfEdit('rotate'));
+    document.getElementById('reader-pdf-highlight-save').addEventListener('click', () => exportReaderPdfEdit('highlight'));
+    readerPdfRegionEdges.forEach(edge => document.getElementById('reader-pdf-region-' + edge).addEventListener('input', renderReaderPdfRegion));
 
     document.getElementById('btn-reader-close')?.addEventListener('click', () => {
         _stopReaderTts();

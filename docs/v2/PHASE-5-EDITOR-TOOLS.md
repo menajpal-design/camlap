@@ -25,3 +25,7 @@ The existing document editor retains its controls and actions. Navigation has it
 ## Windows editable region highlight
 
 The Windows PDF tools can place one editable native highlight on an unrotated, standard-unit page and save a separate copy. Pick its bounds on a proportional crop grid or enter percentages from the visible page top-left. The grid is a schematic, not a preview of the PDF or a text selector. Test fixtures show the appearance renders yellow, the quad uses correct crop-relative geometry, existing annotation and searchable page content remain intact, and another reader can edit the native highlight. Protected, interactive and ambiguous-geometry PDFs are refused. See the [fixture and reproduction notes](../../desktop/tests/pdf-note/README.md). No interactive Windows or physical test is implied.
+
+## Web editable region highlight
+
+The Web PDF Reader saves a native, editable rectangle highlight to a separate searchable PDF from the offline browser. Its percentage grid is a schematic, not the live PDF content or text selection. Exact crop-relative placement and visible highlight pixels, unchanged decoded page streams and existing note, and encrypted, signed, interactive and invalid-geometry refusal are independently tested. See the [Web workflow and reproducible tests](WEB_PDF_REGION_HIGHLIGHT.md).
