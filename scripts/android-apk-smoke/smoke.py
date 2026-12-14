@@ -357,7 +357,9 @@ def main():
     p.add_argument("--serial")
     p.add_argument("--apk", type=Path)
     p.add_argument("--evidence", type=Path)
-    p.add_argument("--synthetic-import", action="store_true")
+    scenario = p.add_mutually_exclusive_group()
+    scenario.add_argument("--synthetic-import", action="store_true")
+    scenario.add_argument("--whitening", action="store_true")
     args = p.parse_args()
     if args.self_test:
         self_test()
@@ -381,7 +383,11 @@ def main():
             "APK lacks direct x86_64 native code: use the isolated QA debug ABI override; no translation assumed")
     libraries = verify_x86_jni(args.apk)
     print("APK verified x86_64 JNI entries: " + ", ".join(libraries), flush=True)
-    test = Smoke(args.serial, adb, args.evidence)
+    test_class = Smoke
+    if args.whitening:
+        from whitening import brightness_qa_class
+        test_class = brightness_qa_class(Smoke)
+    test = test_class(args.serial, adb, args.evidence)
     test.guard(args.serial, emulator)
     args.evidence.mkdir(parents=True, exist_ok=False)
     try:
