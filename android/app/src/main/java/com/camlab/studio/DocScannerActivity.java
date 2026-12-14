@@ -402,9 +402,17 @@ public class DocScannerActivity extends AppCompatActivity {
         currentDocTags = new ArrayList<>(doc.tags);
         tvTitle.setText(currentDocTitle);
 
+        setEditorBusy(true);
+        final int expectedPages = doc.pages.size();
         executor.execute(() -> {
             List<Bitmap> loaded = DocumentStore.loadAllPageBitmaps(this, doc, 1600);
             runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (loaded.isEmpty() || loaded.size() != expectedPages) {
+                    Toast.makeText(this, "সব পেজ খোলা যায়নি। আগের স্ক্যান বদলানো হয়নি।", Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
                 uncroppedPages.clear();
                 rawPages.clear();
                 filteredPages.clear();
@@ -417,6 +425,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 }
                 currentPageIdx = 0;
                 gridMode = false;
+                setEditorBusy(false);
                 refreshPreview();
             });
         });
@@ -430,19 +439,28 @@ public class DocScannerActivity extends AppCompatActivity {
         final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
         final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle;
         executor.execute(() -> {
-            if (currentDocId == null) {
-                DocumentStore.DocItem created = DocumentStore.createDoc(
-                        this, title, currentDocFolder, currentDocTags, snapshot
-                );
-                currentDocId = created.id;
-            } else {
-                DocumentStore.updateDocPages(this, currentDocId, title, snapshot);
+            if (!persistPages(snapshot, title)) {
+                runOnUiThread(this::showSaveFailure);
+                return;
             }
             dirty = false;
             if (showToast) {
                 runOnUiThread(() -> Toast.makeText(this, "✅ ডকুমেন্ট সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show());
             }
         });
+    }
+
+    private boolean persistPages(List<Bitmap> snapshot, String title) {
+        if (currentDocId != null) return DocumentStore.updateDocPages(this, currentDocId, title, snapshot);
+        DocumentStore.DocItem created = DocumentStore.createDoc(
+                this, title, currentDocFolder, currentDocTags, snapshot);
+        if (created == null) return false;
+        currentDocId = created.id;
+        return true;
+    }
+
+    private void showSaveFailure() {
+        Toast.makeText(this, "সেভ হয়নি। আগের লাইব্রেরি কপি বদলানো হয়নি।", Toast.LENGTH_LONG).show();
     }
 
     private void leaveEditor() {
@@ -461,13 +479,9 @@ public class DocScannerActivity extends AppCompatActivity {
         if (dirty && !filteredPages.isEmpty()) {
             final List<Bitmap> snapshot = new ArrayList<>(filteredPages);
             final String title = currentDocTitle.isEmpty() ? DocumentStore.defaultTitle(this) : currentDocTitle;
-            if (currentDocId == null) {
-                DocumentStore.DocItem created = DocumentStore.createDoc(
-                        this, title, currentDocFolder, currentDocTags, snapshot
-                );
-                currentDocId = created.id;
-            } else {
-                DocumentStore.updateDocPages(this, currentDocId, title, snapshot);
+            if (!persistPages(snapshot, title)) {
+                showSaveFailure();
+                return;
             }
             dirty = false;
         }
@@ -786,6 +800,10 @@ public class DocScannerActivity extends AppCompatActivity {
                             currentDocTags,
                             new ArrayList<>(filteredPages)
                     );
+                    if (created == null) {
+                        showSaveFailure();
+                        return true;
+                    }
                     currentDocId = created.id;
                     dirty = false;
                 }
@@ -853,6 +871,10 @@ public class DocScannerActivity extends AppCompatActivity {
                     currentDocTags,
                     new ArrayList<>(filteredPages)
             );
+            if (created == null) {
+                showSaveFailure();
+                return;
+            }
             currentDocId = created.id;
             dirty = false;
         }

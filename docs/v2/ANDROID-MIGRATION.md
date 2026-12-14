@@ -15,3 +15,7 @@ The old import path is not yet an atomic, verified restore. The JSON export does
 3. Qualify a size-bounded transactional legacy restore: refuse incomplete inputs; keep destination documents, existing settings and the index untouched on any failure; verify order and image bytes, lock handling and repeat import behavior. Use synthetic fixtures until the flow passes.
 4. Qualify both clean install and the intended compatibility/migration flow on supported API levels, including interrupted I/O and low space. Verify signing certificate and package identity for the exact release candidate; unsafe historical credentials must not be used to claim a secure update.
 5. Publish migration directions only after the tested path is known. Keep trusted backups and exported files until the new installation is independently verified.
+
+## Saved pages and the index
+
+Standard editor saves now create a uniquely named set of rendered pages and publish the index only once every new page has been written and synced. A failed encoder or index write leaves the previous page references intact and retains the edit screen. A successful edit keeps the previous image bytes on disk without exposing them as an undo stack; storage use can increase. Permanent deletion in Trash still requires a user action, and removes page bytes only after the index update. The host checks index byte preservation during simulated partial writes and refused renames; low-space Android, crash/reboot, legacy restore, and older process-instance migration still need verification.

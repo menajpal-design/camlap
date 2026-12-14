@@ -101,6 +101,8 @@ jobs:
           sh android/tests/host/test-book-dewarp-evidence.sh
       - name: Verify bounded Android page rotation undo and redo
         run: sh android/tests/host/test-page-rotation-history.sh
+      - name: Verify Android staged index publication and old-index recovery
+        run: sh android/tests/host/test-document-index-commit.sh
       - name: Verify Android legacy backup export without partial archive
         run: sh android/tests/host/test-legacy-backup-write.sh
       - name: Verify Android editor control inventory and accessibility labels

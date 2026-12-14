@@ -20,10 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -169,24 +167,27 @@ public final class DocumentStore {
         } catch (Exception ignored) { indexReadFailed = true; }
     }
 
-    private static void saveInternal(Context ctx) {
+    private static boolean saveInternal(Context ctx) {
         try {
+            if (indexReadFailed) throw new IOException("Refusing to replace an unreadable library index");
             JSONObject root = new JSONObject();
             root.put("version", 1);
             root.put("app", "camlab");
             JSONArray fArr = new JSONArray();
             for (String fn : folders) fArr.put(fn);
             root.put("folders", fArr);
-
             JSONArray dArr = new JSONArray();
             for (DocItem item : docs) dArr.put(item.toJson());
             root.put("docs", dArr);
 
-            File f = new File(ctx.getFilesDir(), STORE_FILE);
-            try (FileOutputStream fos = new FileOutputStream(f)) {
-                fos.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (Exception ignored) {}
+            File target = new File(ctx.getFilesDir(), STORE_FILE);
+            byte[] encoded = root.toString(2).getBytes(StandardCharsets.UTF_8);
+            DocumentIndexCommit.write(target, out -> out.write(encoded));
+            return true;
+        } catch (Exception error) {
+            android.util.Log.w("CamLabDocumentStore", "Library index could not be saved", error);
+            return false;
+        }
     }
 
     public static File getDocDir(Context ctx, String docId) {
@@ -312,52 +313,103 @@ public final class DocumentStore {
             item.updated = item.created;
             item.folder = folder == null ? "" : folder;
             if (tags != null) item.tags.addAll(tags);
-            item.pages = writePagesToDir(ctx, item.id, pages);
+            if (indexReadFailed) return null;
+            List<String> newFiles = writePagesToDir(ctx, item.id, pages);
+            if (newFiles == null) {
+                removeEmptyDocDir(ctx, item.id);
+                return null;
+            }
+            item.pages = newFiles;
             docs.add(0, item);
-            saveInternal(ctx);
-            return item;
+            if (saveInternal(ctx)) return item;
+            docs.remove(item);
+            deletePageGeneration(ctx, item.id, newFiles);
+            removeEmptyDocDir(ctx, item.id);
+            return null;
         }
     }
 
-    public static void updateDocPages(Context ctx, String docId, String newTitle, List<Bitmap> pages) {
+    public static boolean updateDocPages(Context ctx, String docId, String newTitle, List<Bitmap> pages) {
         synchronized (LOCK) {
             ensureLoaded(ctx);
             DocItem item = getById(ctx, docId);
-            if (item == null) return;
-            if (newTitle != null && !newTitle.trim().isEmpty()) {
-                item.title = newTitle.trim();
-            }
+            if (item == null || indexReadFailed) return false;
             List<String> newFiles = writePagesToDir(ctx, item.id, pages);
-            Set<String> keep = new HashSet<>(newFiles);
-            File dir = getDocDir(ctx, item.id);
-            File[] existing = dir.listFiles();
-            if (existing != null) {
-                for (File ef : existing) {
-                    if (!keep.contains(ef.getName())) ef.delete();
-                }
-            }
+            if (newFiles == null) return false;
+            List<String> oldPages = item.pages;
+            String oldTitle = item.title;
+            long oldUpdated = item.updated;
+            if (newTitle != null && !newTitle.trim().isEmpty()) item.title = newTitle.trim();
             item.pages = newFiles;
             item.updated = System.currentTimeMillis();
-            saveInternal(ctx);
+            if (saveInternal(ctx)) {
+                // Keep previous page bytes in place. They are not a public undo/history feature.
+                return true;
+            }
+            item.pages = oldPages;
+            item.title = oldTitle;
+            item.updated = oldUpdated;
+            deletePageGeneration(ctx, docId, newFiles);
+            return false;
         }
     }
 
     private static List<String> writePagesToDir(Context ctx, String docId, List<Bitmap> pages) {
+        if (pages == null || pages.isEmpty()) return null;
         List<String> names = new ArrayList<>();
-        if (pages == null) return names;
-        File dir = getDocDir(ctx, docId);
-        long ts = System.currentTimeMillis();
-        for (int i = 0; i < pages.size(); i++) {
-            Bitmap b = pages.get(i);
-            if (b == null) continue;
-            String fname = "p_" + i + "_" + ts + ".jpg";
-            File out = new File(dir, fname);
-            try (FileOutputStream fos = new FileOutputStream(out)) {
-                b.compress(Bitmap.CompressFormat.JPEG, 90, fos);
-                names.add(fname);
-            } catch (Exception ignored) {}
+        String generation = UUID.randomUUID().toString();
+        try {
+            File dir = safeDocDir(ctx, docId);
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Missing page directory");
+            for (int i = 0; i < pages.size(); i++) {
+                Bitmap bitmap = pages.get(i);
+                if (bitmap == null) throw new IOException("Cannot save an unavailable page");
+                String name = "p_" + i + "_" + generation + ".jpg";
+                File target = new File(dir, name);
+                if (!target.createNewFile()) throw new IOException("Page already exists");
+                names.add(name);
+                try (FileOutputStream out = new FileOutputStream(target)) {
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                        throw new IOException("The page could not be encoded");
+                    }
+                    out.getFD().sync();
+                }
+                if (target.length() == 0) throw new IOException("Page was empty");
+            }
+            return names;
+        } catch (Exception error) {
+            deletePageGeneration(ctx, docId, names);
+            android.util.Log.w("CamLabDocumentStore", "Page generation could not be saved", error);
+            return null;
         }
-        return names;
+    }
+
+    private static File safeDocDir(Context ctx, String docId) throws IOException {
+        File root = new File(ctx.getFilesDir(), DOCS_DIR).getCanonicalFile();
+        File dir = new File(root, docId).getCanonicalFile();
+        if (!root.equals(dir.getParentFile()) || !docId.equals(dir.getName())) {
+            throw new IOException("Invalid library directory");
+        }
+        return dir;
+    }
+
+    private static void deletePageGeneration(Context ctx, String docId, List<String> names) {
+        try {
+            File dir = safeDocDir(ctx, docId);
+            for (String name : names) new File(dir, name).delete();
+        } catch (IOException ignored) {
+            // If a generated copy cannot be discarded, keep it rather than deleting an uncertain path.
+        }
+    }
+
+    private static void removeEmptyDocDir(Context ctx, String docId) {
+        try {
+            File dir = safeDocDir(ctx, docId);
+            String[] entries = dir.list();
+            if (entries != null && entries.length == 0) dir.delete();
+        } catch (IOException ignored) {
+            // Nothing more to remove after a failed new save.
+        }
     }
 
     public static void renameDoc(Context ctx, String id, String newTitle) {
@@ -459,30 +511,58 @@ public final class DocumentStore {
         }
     }
 
-    public static void deletePermanently(Context ctx, String id) {
+    public static boolean deletePermanently(Context ctx, String id) {
         synchronized (LOCK) {
             ensureLoaded(ctx);
             DocItem target = getById(ctx, id);
-            if (target != null) {
-                docs.remove(target);
-                deleteRecursive(getDocDir(ctx, id));
-                saveInternal(ctx);
+            if (target == null || !target.trashed || indexReadFailed) return false;
+            int position = docs.indexOf(target);
+            docs.remove(position);
+            if (!saveInternal(ctx)) {
+                docs.add(position, target);
+                return false;
             }
+            return purgeDocumentDirectory(ctx, id);
         }
     }
 
-    public static void emptyTrash(Context ctx) {
+    public static boolean emptyTrash(Context ctx) {
         synchronized (LOCK) {
             ensureLoaded(ctx);
+            if (indexReadFailed) return false;
+            List<DocItem> previous = new ArrayList<>(docs);
             List<DocItem> toRemove = new ArrayList<>();
             for (DocItem d : docs) {
                 if (d.trashed) toRemove.add(d);
             }
-            for (DocItem d : toRemove) {
-                docs.remove(d);
-                deleteRecursive(getDocDir(ctx, d.id));
+            if (toRemove.isEmpty()) return true;
+            docs.removeAll(toRemove);
+            if (!saveInternal(ctx)) {
+                docs.clear();
+                docs.addAll(previous);
+                return false;
             }
-            saveInternal(ctx);
+            boolean complete = true;
+            for (DocItem d : toRemove) if (!purgeDocumentDirectory(ctx, d.id)) complete = false;
+            return complete;
+        }
+    }
+
+    private static boolean purgeDocumentDirectory(Context ctx, String docId) {
+        try {
+            File dir = safeDocDir(ctx, docId);
+            if (!dir.exists()) return true;
+            if (!dir.isDirectory()) return false;
+            File[] children = dir.listFiles();
+            if (children == null) return false;
+            for (File child : children) {
+                if (!dir.equals(child.getCanonicalFile().getParentFile())
+                        || !child.getName().equals(child.getCanonicalFile().getName())
+                        || !child.isFile() || !child.delete()) return false;
+            }
+            return dir.delete();
+        } catch (IOException error) {
+            return false;
         }
     }
 
@@ -490,10 +570,11 @@ public final class DocumentStore {
         List<Bitmap> allPages = new ArrayList<>();
         for (String id : docIds) {
             DocItem item = getById(ctx, id);
-            if (item == null) continue;
+            if (item == null || item.pages.isEmpty()) return null;
             for (String p : item.pages) {
                 Bitmap b = loadPageBitmap(ctx, item.id, p, 1600);
-                if (b != null) allPages.add(b);
+                if (b == null) return null;
+                allPages.add(b);
             }
         }
         if (allPages.isEmpty()) return null;

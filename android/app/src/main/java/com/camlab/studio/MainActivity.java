@@ -478,9 +478,8 @@ public class MainActivity extends AppCompatActivity {
             DocumentStore.DocItem merged = DocumentStore.mergeDocs(this, ids, "মার্জড ডকুমেন্ট");
             runOnUiThread(() -> {
                 exitSelectMode();
-                if (merged != null) {
-                    Toast.makeText(this, "✅ নতুন মার্জড ডকুমেন্ট তৈরি হয়েছে!", Toast.LENGTH_SHORT).show();
-                }
+                Toast.makeText(this, merged != null ? "✅ নতুন মার্জড ডকুমেন্ট তৈরি হয়েছে!"
+                        : "মার্জড ডকুমেন্ট সেভ হয়নি। আগের স্ক্যানগুলো বদলায়নি।", Toast.LENGTH_SHORT).show();
             });
         });
     }
@@ -924,10 +923,10 @@ public class MainActivity extends AppCompatActivity {
                 refreshFilesTab();
                 Toast.makeText(this, "♻️ ডকুমেন্ট রিস্টোর হয়েছে!", Toast.LENGTH_SHORT).show();
             } else if (id == 11) {
-                DocumentStore.deletePermanently(this, doc.id);
+                boolean removed = DocumentStore.deletePermanently(this, doc.id);
                 refreshFilesTab();
                 refreshMeTab();
-                Toast.makeText(this, "✅ স্থায়ীভাবে মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, removed ? "✅ স্থায়ীভাবে মুছে ফেলা হয়েছে" : "মুছে ফেলা পুরোপুরি যাচাই করা যায়নি", Toast.LENGTH_SHORT).show();
             }
             return true;
         });
@@ -976,10 +975,10 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("🗑️ ট্র্যাশ খালি করবেন?")
                 .setMessage("ট্র্যাশের সকল ডকুমেন্ট স্থায়ীভাবে মুছে যাবে।")
                 .setPositiveButton("খালি করুন", (d, w) -> {
-                    DocumentStore.emptyTrash(this);
+                    boolean emptied = DocumentStore.emptyTrash(this);
                     refreshFilesTab();
                     refreshMeTab();
-                    Toast.makeText(this, "✅ ট্র্যাশ খালি করা হয়েছে", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, emptied ? "✅ ট্র্যাশ খালি করা হয়েছে" : "ট্র্যাশ খালি করা পুরোপুরি যাচাই করা যায়নি", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("বাতিল", null)
                 .show());
