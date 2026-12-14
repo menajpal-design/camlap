@@ -403,8 +403,9 @@ public class DocScannerActivity extends AppCompatActivity {
                 "📄 PDF হিসেবে শেয়ার / সেভ",
                 "🖼️ বর্তমান পেজ JPG হিসেবে সেভ",
                 "📜 লং ইমেজ (সব পেজ একসাথে)",
-                "📝 Word (.doc) এক্সপোর্ট (OCR)",
-                "🖨️ সরাসরি প্রিন্ট করুন"
+                "📝 Word (.docx) এক্সপোর্ট (OCR)",
+                "🖨️ সরাসরি প্রিন্ট করুন",
+                "🔎 সার্চযোগ্য PDF (বাংলা + ইংরেজি)"
         };
         new AlertDialog.Builder(this)
                 .setTitle("📤 শেয়ার ও এক্সপোর্ট")
@@ -413,7 +414,8 @@ public class DocScannerActivity extends AppCompatActivity {
                     else if (which == 1) saveCurrentJpg();
                     else if (which == 2) saveLongImage();
                     else if (which == 3) runOcrOnCurrentPage();
-                    else printCurrentPage();
+                    else if (which == 4) printCurrentPage();
+                    else saveSearchablePdf();
                 })
                 .show();
     }
@@ -1118,24 +1120,24 @@ public class DocScannerActivity extends AppCompatActivity {
                             }
                         })
                         .setNeutralButton("📝 Word / Excel", (d, w) -> {
-                            String[] fmts = new String[]{"📝 MS Word (.doc)", "📊 Excel CSV (.csv)"};
+                            String[] fmts = new String[]{"📝 MS Word (.docx)", "📊 Excel CSV (.csv)"};
                             new AlertDialog.Builder(this)
                                     .setTitle("ফরম্যাট বেছে নিন")
                                     .setItems(fmts, (d2, which) -> executor.execute(() -> {
                                         try {
                                             if (which == 0) {
-                                                String docName = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                                                File f = NativePdfUtils.exportToWordDoc(this, currentDocTitle, msg, docName);
+                                                String docName = "camlab_Word_" + System.currentTimeMillis() + ".docx";
+                                                File f = NativePdfUtils.exportToWordDocx(this, currentDocTitle, msg, docName);
                                                 runOnUiThread(() -> {
                                                     Toast.makeText(this, "✅ Word সেভ হয়েছে: " + docName, Toast.LENGTH_LONG).show();
-                                                    NativePdfUtils.shareFile(this, f, "application/msword");
+                                                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.DOCX);
                                                 });
                                             } else {
-                                                String csvName = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
-                                                File f = NativePdfUtils.exportToExcelCsv(this, msg, csvName);
+                                                String xlsxName = "camlab_Excel_" + System.currentTimeMillis() + ".xlsx";
+                                                File f = NativePdfUtils.exportToExcelXlsx(this, msg, xlsxName);
                                                 runOnUiThread(() -> {
-                                                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + csvName, Toast.LENGTH_LONG).show();
-                                                    NativePdfUtils.shareFile(this, f, "text/csv");
+                                                    Toast.makeText(this, "✅ Excel XLSX সেভ হয়েছে: " + xlsxName, Toast.LENGTH_LONG).show();
+                                                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.XLSX);
                                                 });
                                             }
                                         } catch (Exception ignored) {}
@@ -1387,6 +1389,35 @@ public class DocScannerActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void saveSearchablePdf() {
+        if (filteredPages.isEmpty()) return;
+        saveToStore(false);
+        final List<Bitmap> pages = new ArrayList<>(filteredPages);
+        SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
+        boolean letter = "Letter".equals(prefs.getString("pdf_size", "A4"));
+        String quality = prefs.getString("pdf_quality", "উচ্চ");
+        int jpgQuality = "কম".equals(quality) ? 70 : "মাঝারি".equals(quality) ? 85 : 95;
+        final String name = "camlab_searchable_" + System.currentTimeMillis() + ".pdf";
+        Toast.makeText(this, "অফলাইনে স্ক্যানের লেখা পড়া হচ্ছে…", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            try {
+                File saved = NativePdfUtils.saveSearchableScanPdf(this, pages, name,
+                        letter ? 215.9f : 210f, letter ? 279.4f : 297f, jpgQuality);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "সার্চযোগ্য PDF তৈরি হয়েছে", Toast.LENGTH_SHORT).show();
+                    NativePdfUtils.shareFile(this, saved, "application/pdf");
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "সার্চযোগ্য PDF তৈরি হয়নি: " + ex.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

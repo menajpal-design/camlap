@@ -1995,21 +1995,31 @@ public final class NativeImageUtils {
      * Offline Bengali + English Neural OCR (Tesseract 4.x LSTM ben+eng) with ML Kit Latin fallback.
      */
     public static String extractTextOCR(Bitmap src) {
+        return extractTextOCR(AiDocumentDetector.getAppContext(), src);
+    }
+
+    /** Use explicit context when OCR starts independently of the document detector. */
+    public static String extractTextOCR(Context ctx, Bitmap src) {
         if (src == null) return "";
         try {
-            Context ctx = AiDocumentDetector.getAppContext();
             if (ctx != null) {
-                String tessText = BengaliOcrEngine.recognize(ctx, src);
-                if (tessText != null && tessText.trim().length() >= 2) {
+                String tessText = BengaliOcrEngine.recognize(ctx.getApplicationContext(), src);
+                if (tessText != null && !tessText.trim().isEmpty()) {
                     return tessText.trim();
                 }
             }
         } catch (Throwable ignored) {}
         try {
             TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-            Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(src, 0)));
-            recognizer.close();
-            return result != null ? result.getText() : "";
+            try {
+                Text result = Tasks.await(recognizer.process(InputImage.fromBitmap(src, 0)));
+                return result != null ? result.getText() : "";
+            } finally {
+                recognizer.close();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
         } catch (Exception e) {
             return "";
         }

@@ -20,5 +20,7 @@
 - [x] 8-handle manual crop + perspective warp + rotate + non-destructive originals
 - [x] 9+ filters (Original, Auto, Document, Magic, AI Super, Grayscale, B&W, B&W 2, Light, Dark) + Exposure/Saturation/Sharpness + Before/After toggle
 - [x] Multi-page drag-and-drop reorder, page duplicate, apply filter to all pages
-- [x] Offline Bengali + English OCR (`ben+eng`), per-page OCR storage, full-text OCR search, Searchable PDF export
+- [ ] Verify Bengali + English OCR (`ben+eng`) and actual search/copy across viewers. Web OCR-layer export is distinct from Android and desktop image PDF output.
 - [x] Starred docs, copy doc, folders, trash/restore, PIN lock, vault backup/restore
+
+For the current release acceptance checklist and open platform gaps, see [Offline parity](OFFLINE_PARITY.md). The non-publishing verification workflow never updates the public release.

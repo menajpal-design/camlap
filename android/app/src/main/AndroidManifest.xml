@@ -5,12 +5,10 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -70,6 +68,7 @@
 
         <activity
             android:name=".InAppCameraActivity"
+            android:theme="@style/Theme.CamLabStudio.Viewfinder"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -85,6 +84,7 @@
 
         <activity
             android:name=".DocumentReaderActivity"
+            android:theme="@style/Theme.CamLabStudio.Viewfinder"
             android:exported="false"
             android:screenOrientation="portrait" />
     </application>

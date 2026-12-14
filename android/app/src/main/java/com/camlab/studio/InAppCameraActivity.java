@@ -10,6 +10,7 @@ import android.graphics.PointF;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -47,6 +48,8 @@ import java.util.concurrent.Executors;
  */
 public class InAppCameraActivity extends AppCompatActivity {
 
+    // The old setting was cosmetic and defaulted on; require opt-in for the active shutter.
+    static final String PREF_AUTO_CAPTURE = "auto_capture_enabled";
     public static final String EXTRA_SCAN_MODE = "scan_mode";
     public static final String EXTRA_BATCH_URIS = "batch_uris";
     public static final String EXTRA_BATCH_QUADS = "batch_quads";
@@ -71,22 +74,26 @@ public class InAppCameraActivity extends AppCompatActivity {
     private final Map<String, String> modeLabels = new LinkedHashMap<>();
     private final ArrayList<String> capturedUris = new ArrayList<>();
     private final ArrayList<String> capturedQuads = new ArrayList<>();
-    private long captureCooldownUntil = 0L;
+    private volatile long captureCooldownUntil = 0L;
 
     private ImageCapture imageCapture;
     private androidx.camera.core.Camera boundCamera;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
     private int flashMode = ImageCapture.FLASH_MODE_AUTO;
-    private String scanMode = "doc";
+    private volatile String scanMode = "doc";
     private boolean batchEnabled = true; // Continuous one-by-one scanning by default
 
-    private boolean autoSelectEnabled = false; // Manual shutter only — never auto-click
+    private final AutoCaptureGate autoCaptureGate = new AutoCaptureGate();
+    private volatile boolean cameraResumed;
+    private volatile int captureSession;
+    private boolean autoCaptureEnabled;
+    private boolean galleryOpen;
     private volatile boolean isCapturing = false;
     private volatile boolean previewAnalyzeBusy = false;
     private volatile long lastImageAnalysisMs = 0L;
     private long lastAnalysisMs = 0L;
-    private PointF[] prevQuad = null;
-    private int steadyCount = 0;
+    private volatile PointF[] prevQuad = null;
+    private volatile int steadyCount = 0;
     private int missedFrames = 0;
     private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
     private final android.os.Handler previewPollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -103,7 +110,7 @@ public class InAppCameraActivity extends AppCompatActivity {
         setContentView(R.layout.activity_in_app_camera);
 
         SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
-        autoSelectEnabled = false; // User shutter click only — never auto-click
+        autoCaptureEnabled = prefs.getBoolean(PREF_AUTO_CAPTURE, false);
 
         viewFinder = findViewById(R.id.view_finder);
         // COMPATIBLE (TextureView) guarantees LiveQuadOverlayView renders cleanly on top AND enables
@@ -140,8 +147,10 @@ public class InAppCameraActivity extends AppCompatActivity {
         }
 
         galleryLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            galleryOpen = false;
+            invalidateAutoCaptureFrames();
             if (uri == null) return;
-            if (batchEnabled) {
+            if (batchEnabled && supportsBatchForMode(scanMode)) {
                 capturedUris.add(uri.toString());
                 capturedQuads.add("");
                 updateBatchUi();
@@ -157,13 +166,20 @@ public class InAppCameraActivity extends AppCompatActivity {
         });
 
         btnDone.setOnClickListener(v -> finishBatchReturn());
-        btnGallery.setOnClickListener(v -> galleryLauncher.launch("image/*"));
+        btnGallery.setOnClickListener(v -> {
+            if (isCapturing || galleryOpen) return;
+            galleryOpen = true;
+            invalidateAutoCaptureFrames();
+            galleryLauncher.launch("image/*");
+        });
 
         btnToggleSingle.setOnClickListener(v -> {
+            if (isCapturing) return;
             batchEnabled = false;
             updateBatchToggleUi();
         });
         btnToggleBatch.setOnClickListener(v -> {
+            if (isCapturing) return;
             batchEnabled = true;
             updateBatchToggleUi();
         });
@@ -179,8 +195,11 @@ public class InAppCameraActivity extends AppCompatActivity {
 
         updateAutoButtonUi();
         btnAutoSelect.setOnClickListener(v -> {
-            triggerFocusAt(viewFinder.getWidth() * 0.5f, viewFinder.getHeight() * 0.5f);
-            Toast.makeText(this, "🎯 অটো ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
+            if (!supportsBatchForMode(scanMode) || isCapturing) return;
+            autoCaptureEnabled = !autoCaptureEnabled;
+            prefs.edit().putBoolean(PREF_AUTO_CAPTURE, autoCaptureEnabled).apply();
+            invalidateAutoCaptureFrames();
+            updateAutoButtonUi();
         });
 
         findViewById(R.id.btn_cam_grid).setOnClickListener(v -> {
@@ -215,16 +234,26 @@ public class InAppCameraActivity extends AppCompatActivity {
         TextView tv = findViewById(viewId);
         modeViews.put(modeKey, tv);
         modeLabels.put(modeKey, label);
+        tv.setPadding(dp(10), 0, dp(10), 0);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setMinHeight(dp(44));
+        tv.setFocusable(true);
         tv.setOnClickListener(v -> switchMode(modeKey));
     }
 
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void switchMode(String mode) {
+        if (isCapturing || galleryOpen) return;
         scanMode = mode;
-        steadyCount = 0;
+        invalidateAutoCaptureFrames();
         if (!supportsBatchForMode(mode)) {
             batchEnabled = false;
         }
         configureGuideForMode(mode);
+        updateAutoButtonUi();
         updateModeTabsUi();
         updateBatchToggleUi();
     }
@@ -241,7 +270,9 @@ public class InAppCameraActivity extends AppCompatActivity {
             String baseLabel = modeLabels.get(key);
             boolean selected = key.equals(activeKey);
             if (selected) {
-                tv.setText("• " + baseLabel + " •");
+                tv.setText(baseLabel);
+                tv.setBackgroundResource(R.drawable.bg_pill_teal);
+                tv.setSelected(true);
                 tv.setTextColor(Color.WHITE);
                 tv.setTypeface(null, Typeface.BOLD);
                 tv.setTextSize(14f);
@@ -251,7 +282,9 @@ public class InAppCameraActivity extends AppCompatActivity {
                 });
             } else {
                 tv.setText(baseLabel);
-                tv.setTextColor(Color.parseColor("#94A3B8"));
+                tv.setBackgroundColor(Color.TRANSPARENT);
+                tv.setSelected(false);
+                tv.setTextColor(Color.parseColor("#CBD5E1"));
                 tv.setTypeface(null, Typeface.NORMAL);
                 tv.setTextSize(13f);
             }
@@ -289,8 +322,14 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void updateAutoButtonUi() {
-        btnAutoSelect.setText("🎯 ফোকাস");
-        btnAutoSelect.setBackgroundResource(R.drawable.bg_pill_teal);
+        boolean supported = supportsBatchForMode(scanMode);
+        btnAutoSelect.setVisibility(supported ? View.VISIBLE : View.GONE);
+        btnAutoSelect.setText(autoCaptureEnabled ? "অটো চালু" : "অটো বন্ধ");
+        btnAutoSelect.setContentDescription(autoCaptureEnabled
+                ? "অটো ক্যাপচার চালু, বন্ধ করতে চাপুন"
+                : "অটো ক্যাপচার বন্ধ, চালু করতে চাপুন");
+        btnAutoSelect.setBackgroundResource(autoCaptureEnabled
+                ? R.drawable.bg_pill_teal : R.drawable.bg_pill_dark);
     }
 
     private void triggerFocusAt(float x, float y) {
@@ -310,6 +349,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void finishBatchReturn() {
+        if (isCapturing) return;
         Intent data = new Intent();
         if (!capturedUris.isEmpty()) {
             data.setData(Uri.parse(capturedUris.get(0)));
@@ -386,6 +426,8 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void toggleCameraLens() {
+        if (isCapturing || galleryOpen) return;
+        invalidateAutoCaptureFrames();
         lensFacing = (lensFacing == CameraSelector.LENS_FACING_BACK)
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
@@ -399,24 +441,29 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void processLiveFrame(Bitmap bmp, boolean isDirectPreviewCoords) {
-        if (bmp == null) return;
+        if (bmp == null || !cameraResumed) return;
+        final int session = captureSession;
         try {
             PointF[] quad = NativeImageUtils.detectDocumentQuadLive(bmp);
+            if (!cameraResumed || session != captureSession || isCapturing) return;
             if (quad != null) {
+                boolean usableForAutoCapture = hasUsableAutoCaptureOutline(quad);
+                final long detectedAt = SystemClock.elapsedRealtime();
                 missedFrames = 0;
-                boolean steady = isQuadSteady(prevQuad, quad);
-                if (prevQuad != null) {
+                final PointF[] previousQuad = prevQuad;
+                boolean steady = isQuadSteady(previousQuad, quad);
+                if (previousQuad != null) {
                     // Adaptive Kalman-style deadband smoothing: rock-steady when still, fast snap on page change
                     float maxDelta = 0f;
                     for (int i = 0; i < 4; i++) {
-                        float d = (float) Math.hypot(prevQuad[i].x - quad[i].x, prevQuad[i].y - quad[i].y);
+                        float d = (float) Math.hypot(previousQuad[i].x - quad[i].x, previousQuad[i].y - quad[i].y);
                         if (d > maxDelta) maxDelta = d;
                     }
                     float alpha = maxDelta < 0.008f ? 0.14f : (maxDelta < 0.035f ? 0.42f : 0.78f);
                     float inv = 1.0f - alpha;
                     for (int i = 0; i < 4; i++) {
-                        quad[i].x = prevQuad[i].x * inv + quad[i].x * alpha;
-                        quad[i].y = prevQuad[i].y * inv + quad[i].y * alpha;
+                        quad[i].x = previousQuad[i].x * inv + quad[i].x * alpha;
+                        quad[i].y = previousQuad[i].y * inv + quad[i].y * alpha;
                     }
                 }
                 prevQuad = quad;
@@ -429,13 +476,30 @@ public class InAppCameraActivity extends AppCompatActivity {
                 }
                 final boolean aiActive = AiDocumentDetector.isReady();
                 runOnUiThread(() -> {
-                    if (!isCapturing) {
+                    if (!canUseFrame(session)) return;
+                    if (autoCaptureEnabled && supportsBatchForMode(scanMode)) {
+                        if (SystemClock.elapsedRealtime() - detectedAt > 500L) return;
+                        if (autoCaptureGate.onFrame(detectedAt, usableForAutoCapture, steady)) {
+                            capturePhoto();
+                            return;
+                        }
+                        tvHint.setText(autoCaptureGate.isWaitingForRemoval()
+                                ? "পেজটি ফ্রেম থেকে সরান, তারপর পরের পেজ ধরুন"
+                                : "অটো ক্যাপচারের জন্য পেজটি স্থির রাখুন");
+                    } else {
                         tvHint.setText(aiActive
                                 ? "✅ AI ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন"
                                 : "✨ ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন");
                     }
                 });
             } else {
+                final long detectedAt = SystemClock.elapsedRealtime();
+                runOnUiThread(() -> {
+                    if (canUseFrame(session) && autoCaptureEnabled && supportsBatchForMode(scanMode)
+                            && SystemClock.elapsedRealtime() - detectedAt <= 500L) {
+                        autoCaptureGate.onFrame(detectedAt, false, false);
+                    }
+                });
                 missedFrames++;
                 if (missedFrames >= 4) {
                     prevQuad = null;
@@ -443,7 +507,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                     liveQuadOverlay.setDetectedQuad(null, false);
                     final boolean aiActive = AiDocumentDetector.isReady();
                     runOnUiThread(() -> {
-                        if (!isCapturing && capturedUris.isEmpty()) {
+                        if (canUseFrame(session) && capturedUris.isEmpty()) {
                             tvHint.setText(aiActive
                                     ? "✨ AI স্ক্যানার প্রস্তুত — ডকুমেন্ট ফ্রেমে ধরুন"
                                     : "📷 ডকুমেন্ট ফ্রেমে রাখুন");
@@ -454,17 +518,44 @@ public class InAppCameraActivity extends AppCompatActivity {
         } catch (Throwable ignored) {}
     }
 
+    private boolean hasUsableAutoCaptureOutline(PointF[] quad) {
+        if (quad.length != 4) return false;
+        float[] normalized = new float[8];
+        for (int i = 0; i < 4; i++) {
+            normalized[i * 2] = quad[i].x;
+            normalized[i * 2 + 1] = quad[i].y;
+        }
+        return AutoCaptureGate.isUsableQuad(normalized);
+    }
+
+    private boolean autoModeFrameRelevant(int session) {
+        return cameraResumed && session == captureSession;
+    }
+
+    private boolean canUseFrame(int session) {
+        return autoModeFrameRelevant(session) && !isCapturing && !galleryOpen
+                && !isDestroyed() && !isFinishing()
+                && SystemClock.elapsedRealtime() >= captureCooldownUntil;
+    }
+
+    private void invalidateAutoCaptureFrames() {
+        captureSession++;
+        autoCaptureGate.resetStability();
+        steadyCount = 0;
+        prevQuad = null;
+    }
+
     private void startPreviewFallbackLoop() {
         stopPreviewFallbackLoop();
         previewPollTask = new Runnable() {
             @Override
             public void run() {
                 if (isFinishing() || isDestroyed()) return;
-                long now = System.currentTimeMillis();
+                long now = SystemClock.elapsedRealtime();
                 // Run direct TextureView bitmap AI analysis whenever ImageAnalysis isn't delivering frames
                 // (e.g., LEGACY/LIMITED Camera2 devices that only allow 2 hardware streams)
                 boolean analysisStalled = (now - lastImageAnalysisMs) > 950L;
-                if (analysisStalled && !isCapturing && !previewAnalyzeBusy && now >= captureCooldownUntil) {
+                if (cameraResumed && analysisStalled && !isCapturing && !previewAnalyzeBusy && now >= captureCooldownUntil) {
                     if (shouldRunQuadDetection()) {
                         Bitmap snap = viewFinder != null ? viewFinder.getBitmap() : null;
                         if (snap != null) {
@@ -526,9 +617,9 @@ public class InAppCameraActivity extends AppCompatActivity {
                         .build();
 
                 imageAnalysis.setAnalyzer(analysisExecutor, imageProxy -> {
-                    long now = System.currentTimeMillis();
+                    long now = SystemClock.elapsedRealtime();
                     lastImageAnalysisMs = now;
-                    if (isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 160) {
+                    if (!cameraResumed || isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 160) {
                         if (!shouldRunQuadDetection()) {
                             liveQuadOverlay.setDetectedQuad(null, false);
                         }
@@ -599,10 +690,11 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void capturePhoto() {
-        if (imageCapture == null || isCapturing) {
+        if (imageCapture == null || !cameraResumed || isCapturing || galleryOpen || isFinishing()) {
             return;
         }
         isCapturing = true;
+        autoCaptureGate.onCaptureStarted();
         final String lockedQuadStr = NativeImageUtils.serializeQuad(prevQuad);
         btnShutter.setEnabled(false);
         btnShutter.setAlpha(0.55f);
@@ -627,8 +719,8 @@ public class InAppCameraActivity extends AppCompatActivity {
                             capturedUris.add(fileUri.toString());
                             capturedQuads.add(lockedQuadStr);
                             isCapturing = false;
-                            steadyCount = 0;
-                            captureCooldownUntil = System.currentTimeMillis() + 350L;
+                            invalidateAutoCaptureFrames();
+                            captureCooldownUntil = SystemClock.elapsedRealtime() + 350L;
                             btnShutter.setEnabled(true);
                             btnShutter.setAlpha(1f);
                             updateBatchUi();
@@ -648,7 +740,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                     @Override
                     public void onError(@NonNull ImageCaptureException exception) {
                         isCapturing = false;
-                        steadyCount = 0;
+                        invalidateAutoCaptureFrames();
                         btnShutter.setEnabled(true);
                         btnShutter.setAlpha(1f);
                         tvHint.setText("ছবি তোলা ব্যর্থ হয়েছে — আবার চেষ্টা করুন");
@@ -658,6 +750,20 @@ public class InAppCameraActivity extends AppCompatActivity {
                     }
                 }
         );
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        invalidateAutoCaptureFrames();
+        cameraResumed = true;
+    }
+
+    @Override
+    protected void onPause() {
+        cameraResumed = false;
+        invalidateAutoCaptureFrames();
+        super.onPause();
     }
 
     @Override

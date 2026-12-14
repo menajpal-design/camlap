@@ -1,19 +1,16 @@
 package com.camlab.studio;
 
-import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -63,6 +60,7 @@ public class MainActivity extends AppCompatActivity {
     private View tabHome, tabFiles, tabTools, tabMe;
     private TextView navHome, navFiles, navTools, navMe;
     private int activeTab = 0;
+    private static final String STATE_TAB = "camlab.selected_tab";
 
     // Home views
     private View searchBarContainer;
@@ -98,7 +96,6 @@ public class MainActivity extends AppCompatActivity {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    private ActivityResultLauncher<String[]> permissionLauncher;
     private ActivityResultLauncher<Intent> cameraFabLauncher;
     private ActivityResultLauncher<String> backupRestoreLauncher;
 
@@ -112,14 +109,19 @@ public class MainActivity extends AppCompatActivity {
 
         bindViews();
         registerLaunchers();
-        requestAppPermissions();
         setupBottomNav();
         setupHomeTab();
         setupFilesTab();
         setupToolsTab();
         setupMeTab();
 
-        switchTab(0);
+        switchTab(savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_TAB, 0));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putInt(STATE_TAB, activeTab);
+        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -172,11 +174,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void registerLaunchers() {
-        permissionLauncher = registerForActivityResult(
-                new ActivityResultContracts.RequestMultiplePermissions(),
-                result -> {}
-        );
-
         cameraFabLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 res -> {
@@ -289,26 +286,30 @@ public class MainActivity extends AppCompatActivity {
     private void exportQuickWord(String text) {
         executor.execute(() -> {
             try {
-                String name = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                File f = NativePdfUtils.exportToWordDoc(this, "camlab Document", text, name);
+                String name = "camlab_Word_" + System.currentTimeMillis() + ".docx";
+                File f = NativePdfUtils.exportToWordDocx(this, "camlab Document", text, name);
                 runOnUiThread(() -> {
                     Toast.makeText(this, "✅ Word সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
-                    NativePdfUtils.shareFile(this, f, "application/msword");
+                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.DOCX);
                 });
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Office ফাইল সংরক্ষণ করা যায়নি", Toast.LENGTH_LONG).show());
+            }
         });
     }
 
     private void exportQuickExcel(String text) {
         executor.execute(() -> {
             try {
-                String name = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
-                File f = NativePdfUtils.exportToExcelCsv(this, text, name);
+                String name = "camlab_Excel_" + System.currentTimeMillis() + ".xlsx";
+                File f = NativePdfUtils.exportToExcelXlsx(this, text, name);
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
-                    NativePdfUtils.shareFile(this, f, "text/csv");
+                    Toast.makeText(this, "✅ Excel XLSX সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
+                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.XLSX);
                 });
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Office ফাইল সংরক্ষণ করা যায়নি", Toast.LENGTH_LONG).show());
+            }
         });
     }
 
@@ -332,6 +333,7 @@ public class MainActivity extends AppCompatActivity {
         navTools.setOnClickListener(v -> switchTab(2));
         navMe.setOnClickListener(v -> switchTab(3));
         findViewById(R.id.btn_nav_camera_fab).setOnClickListener(v -> launchCameraWithMode("doc"));
+        findViewById(R.id.btn_home_first_scan).setOnClickListener(v -> launchCameraWithMode("doc"));
     }
 
     private void switchTab(int idx) {
@@ -352,7 +354,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void styleNavItem(TextView tv, boolean active) {
-        tv.setTextColor(Color.parseColor(active ? "#00A884" : "#64748B"));
+        int navColor = ContextCompat.getColor(this, active ? R.color.cl_accent : R.color.cl_muted);
+        tv.setTextColor(navColor);
+        tv.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(navColor));
+        tv.setSelected(active);
         tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
     }
 
@@ -637,7 +642,7 @@ public class MainActivity extends AppCompatActivity {
             }
             TextView chip = new TextView(this);
             chip.setText(chipTxt.toString());
-            chip.setTextColor(Color.parseColor("#00896C"));
+            chip.setTextColor(Color.parseColor("#006C58"));
             chip.setTextSize(10.5f);
             chip.setPadding(0, Math.round(3 * density), 0, 0);
             info.addView(chip);
@@ -1033,7 +1038,7 @@ public class MainActivity extends AppCompatActivity {
             TextView chip = new TextView(this);
             chip.setText("🏷️ " + tag);
             chip.setTextSize(12f);
-            chip.setTextColor(Color.parseColor(sel ? "#FFFFFF" : "#00896C"));
+            chip.setTextColor(Color.parseColor(sel ? "#FFFFFF" : "#006C58"));
             chip.setBackgroundResource(sel ? R.drawable.bg_pill_teal : R.drawable.bg_chip);
             chip.setPadding(Math.round(12 * density), Math.round(6 * density), Math.round(12 * density), Math.round(6 * density));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -1113,7 +1118,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(Color.parseColor(selected ? "#00896C" : "#0F172A"));
+        tv.setTextColor(Color.parseColor(selected ? "#006C58" : "#0F172A"));
         tv.setTextSize(13.5f);
         tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1387,7 +1392,7 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit().putBoolean("auto_crop", isChecked).apply());
 
         switchAutoCapture.setOnCheckedChangeListener((btn, isChecked) ->
-                prefs.edit().putBoolean("auto_capture", isChecked).apply());
+                prefs.edit().putBoolean(InAppCameraActivity.PREF_AUTO_CAPTURE, isChecked).apply());
 
         findViewById(R.id.row_pref_pdf_size).setOnClickListener(v -> {
             String[] sizes = new String[]{"A4", "Letter", "Auto"};
@@ -1520,7 +1525,7 @@ public class MainActivity extends AppCompatActivity {
         tvPrefFilterVal.setText(FILTER_NAMES[filterIdx] + " ›");
 
         switchAutoCrop.setChecked(prefs.getBoolean("auto_crop", true));
-        switchAutoCapture.setChecked(prefs.getBoolean("auto_capture", true));
+        switchAutoCapture.setChecked(prefs.getBoolean(InAppCameraActivity.PREF_AUTO_CAPTURE, false));
         tvPrefPdfSizeVal.setText(prefs.getString("pdf_size", "A4") + " ›");
         tvPrefPdfQualityVal.setText(prefs.getString("pdf_quality", "উচ্চ") + " ›");
         tvPrefDocPrefixVal.setText(DocumentStore.getDocNamePrefix(this) + " ›");
@@ -1534,25 +1539,6 @@ public class MainActivity extends AppCompatActivity {
 
         long cacheBytes = DocumentStore.getCacheSizeBytes(this);
         tvMeCacheSize.setText("অস্থায়ী ক্যাশ: " + formatBytes(cacheBytes));
-    }
-
-    private void requestAppPermissions() {
-        List<String> needed = new ArrayList<>();
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.CAMERA);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.READ_MEDIA_IMAGES);
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-        }
-        if (!needed.isEmpty()) {
-            permissionLauncher.launch(needed.toArray(new String[0]));
-        }
     }
 
     @Override

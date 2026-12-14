@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F8FAFC"
+    android:background="@color/cl_canvas"
     android:fitsSystemWindows="true">
 
     <!-- Header -->
@@ -24,7 +24,7 @@
             android:text="← পেছনে"
             android:textAllCaps="false"
             android:background="@drawable/bg_btn_outline"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="13sp" />
 
         <TextView
@@ -33,7 +33,7 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:text="🔍 OCR টেক্সট এক্সট্র্যাক্টর"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
             android:text="0 শব্দ"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:textStyle="bold"
             android:textSize="12sp" />
     </LinearLayout>
@@ -66,7 +66,7 @@
             android:text="📷 ক্যামেরা"
             android:textAllCaps="false"
             android:textSize="13sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -78,7 +78,7 @@
             android:text="🖼️ গ্যালারি"
             android:textAllCaps="false"
             android:textSize="13sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -101,7 +101,7 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:visibility="gone"
         android:indeterminate="true"
-        android:progressTint="#00896C" />
+        android:progressTint="@color/cl_accent" />
 
     <TextView
         android:id="@+id/tv_ocr_status"
@@ -110,7 +110,7 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="ছবি নিন বা গ্যালারি থেকে ইমপোর্ট করুন"
-        android:textColor="#64748B"
+        android:textColor="@color/cl_muted"
         android:textSize="12sp" />
 
     <!-- Split: Preview + Result -->
@@ -142,7 +142,7 @@
             android:hint="OCR টেক্সট এখানে দেখাবে…"
             android:gravity="top|start"
             android:textSize="13sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_card"
             android:padding="10dp"
             android:scrollbarAlwaysDrawVerticalTrack="true"
@@ -169,7 +169,7 @@
             android:layout_marginEnd="6dp"
             android:hint="টেক্সটে খুঁজুন..."
             android:textSize="13sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
@@ -185,7 +185,7 @@
             android:text="🔍 খুঁজুন"
             android:textAllCaps="false"
             android:textSize="12sp"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:background="@drawable/bg_btn_outline" />
     </LinearLayout>
 
@@ -207,7 +207,7 @@
             android:text="🌐 অনুবাদ"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -219,7 +219,7 @@
             android:text="🏁 QR তৈরি"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -231,7 +231,7 @@
             android:text="📷 QR স্ক্যান"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:background="@drawable/bg_chip" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -242,7 +242,7 @@
             android:text="📜 QR হিস্ট্রি"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
     </LinearLayout>
 
@@ -277,7 +277,7 @@
             android:text="📝 Word"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -289,7 +289,7 @@
             android:text="📊 Excel"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -301,7 +301,7 @@
             android:text="💾 TXT"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton
@@ -313,7 +313,7 @@
             android:text="📄 PDF"
             android:textAllCaps="false"
             android:textSize="11sp"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:background="@drawable/bg_btn_outline" />
 
         <androidx.appcompat.widget.AppCompatButton

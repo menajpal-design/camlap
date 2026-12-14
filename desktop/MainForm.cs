@@ -28,6 +28,7 @@ public sealed partial class MainForm : Form
 
     private readonly DocumentStore _store = new();
     private Image? _logoImage;
+    private bool _scanPdfExportActive;
 
     // Shell controls
     private Panel _sidebarPanel = null!;
@@ -788,7 +789,7 @@ public sealed partial class MainForm : Form
         return bmp;
     }
 
-    private void BatchMergeSelectedHomeDocs()
+    private async void BatchMergeSelectedHomeDocs()
     {
         var checkedDocs = _lvHomeDocs.CheckedItems.Cast<ListViewItem>().Select(i => i.Tag as DocRecord).Where(d => d != null).Cast<DocRecord>().ToList();
         if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
@@ -809,12 +810,7 @@ public sealed partial class MainForm : Form
                 }
             }
             if (allPages.Count == 0) return;
-            using var sfd = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = $"camlab_Merged_{DateTime.Now:yyyyMMdd_HHmm}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            var (pw, ph) = GetConfiguredPdfPageMm();
-            SimplePdfWriter.SaveBitmapsAsPdf(allPages, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show($"✅ {checkedDocs.Count}টি ডকুমেন্ট ({allPages.Count} পেজ) একত্রিত PDF সেভ হয়েছে!", "camlab");
+            await ExportScanPdfAsync(allPages, $"camlab_Merged_{DateTime.Now:yyyyMMdd_HHmm}");
         }
         finally
         {
@@ -1823,20 +1819,13 @@ public sealed partial class MainForm : Form
             MessageBox.Show($"✅ \"{saved.Title}\" ({saved.Pages.Count} পেজ) ভল্টে সংরক্ষিত হয়েছে!", "camlab");
     }
 
-    private void SaveCurrentDocAsPdf()
+    private async void SaveCurrentDocAsPdf()
     {
         if (_docFilteredPages.Count == 0) { MessageBox.Show("প্রথমে ডকুমেন্ট ছবি যোগ করুন!"); return; }
-        string safeName = SanitizeFileName(_txtDocTitle.Text);
-        using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"{safeName}.pdf" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-
-        var (pw, ph) = GetConfiguredPdfPageMm();
-        SimplePdfWriter.SaveBitmapsAsPdf(_docFilteredPages, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
-        SaveCopyToVault(sfd.FileName);
-        MessageBox.Show("✅ PDF সফলভাবে এক্সপোর্ট হয়েছে!", "camlab");
+        await ExportScanPdfAsync(_docFilteredPages, SanitizeFileName(_txtDocTitle.Text), snapshotEditor: true);
     }
 
-    private void ExportDocRecordAsPdf(DocRecord doc)
+    private async void ExportDocRecordAsPdf(DocRecord doc)
     {
         if (doc.Locked && !VerifyMasterPinForAccess($"\"{doc.Title}\" PDF এক্সপোর্ট করতে পিন দিন:"))
             return;
@@ -1851,20 +1840,72 @@ public sealed partial class MainForm : Form
             {
                 var meta = i < doc.Pages.Count ? doc.Pages[i] : new DocPageRecord();
                 processed.Add(NativeEngine.ApplyDocFilterWithAdjust(raws[i], meta.FilterMode, meta.Brightness, meta.Contrast));
-                raws[i].Dispose();
             }
-
-            using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"{SanitizeFileName(doc.Title)}.pdf" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            var (pw, ph) = GetConfiguredPdfPageMm();
-            SimplePdfWriter.SaveBitmapsAsPdf(processed, sfd.FileName, pw, ph, _store.Settings.PdfQuality);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ PDF সফলভাবে এক্সপোর্ট হয়েছে!", "camlab");
+            await ExportScanPdfAsync(processed, SanitizeFileName(doc.Title));
         }
         finally
         {
+            foreach (var b in raws) b.Dispose();
             foreach (var b in processed) b.Dispose();
         }
+    }
+
+    private async Task ExportScanPdfAsync(IReadOnlyList<Bitmap> pages, string suggestedName, bool snapshotEditor = false)
+    {
+        if (_scanPdfExportActive || pages.Count == 0) return;
+        using var dialog = new SaveFileDialog
+        {
+            Title = "স্ক্যান PDF সেভ করুন (Save as type থেকে OCR বেছে নিতে পারেন)",
+            Filter = "Standard PDF (*.pdf)|*.pdf|Searchable PDF – বাংলা + English OCR (*.pdf)|*.pdf",
+            FileName = $"{suggestedName}.pdf"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        bool searchable = dialog.FilterIndex == 2;
+        string destination = dialog.FileName;
+        var (width, height) = GetConfiguredPdfPageMm();
+        long quality = _store.Settings.PdfQuality;
+        int textPages = 0;
+        int pageCount = pages.Count;
+        // Snapshot editor images because WinForms may repaint even when the editor is disabled.
+        var copies = new List<Bitmap>();
+        bool oldWaitCursor = UseWaitCursor;
+        void DeferUserClose(object? sender, FormClosingEventArgs args)
+        {
+            if (args.CloseReason == CloseReason.UserClosing) args.Cancel = true;
+        }
+        FormClosing += DeferUserClose;
+        _scanPdfExportActive = true;
+        Enabled = false;
+        UseWaitCursor = true;
+        try
+        {
+            if (snapshotEditor)
+                foreach (var page in pages) copies.Add(new Bitmap(page));
+            var sourcePages = snapshotEditor ? copies : pages;
+            if (searchable)
+                textPages = await Task.Run(() => SearchableScanPdf.Save(sourcePages, destination, width, height, quality));
+            else
+                await Task.Run(() => SimplePdfWriter.SaveBitmapsAsPdf(sourcePages, destination, width, height, quality));
+        }
+        catch (Exception ex)
+        {
+            Enabled = true;
+            MessageBox.Show(this, $"PDF সংরক্ষণ করা যায়নি: {ex.Message}", "Cam Lab");
+            return;
+        }
+        finally
+        {
+            foreach (var copy in copies) copy.Dispose();
+            FormClosing -= DeferUserClose;
+            UseWaitCursor = oldWaitCursor;
+            Enabled = true;
+            _scanPdfExportActive = false;
+        }
+        if (IsDisposed) return;
+        SaveCopyToVault(destination);
+        MessageBox.Show(this, !searchable ? "✅ PDF সফলভাবে এক্সপোর্ট হয়েছে!" :
+            textPages == 0 ? "PDF সেভ হয়েছে, তবে OCR কোনো লেখা শনাক্ত করতে পারেনি।" :
+            $"✅ PDF সেভ হয়েছে। {pageCount} পেজের মধ্যে {textPages} পেজে খোঁজার মতো লেখা পাওয়া গেছে।", "Cam Lab");
     }
 
     private void ImportExternalPdfToVault()

@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
-    android:background="#F5F7FA">
+    android:background="@color/cl_canvas">
 
     <!-- Top Bar: Back, Editable Title, Page Count/Grid, Share, More -->
     <LinearLayout
@@ -20,12 +20,13 @@
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_doc_back"
+            android:contentDescription="পেছনে"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:text="←"
             android:textAllCaps="false"
             android:background="@drawable/bg_btn_outline"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -36,8 +37,8 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:layout_marginEnd="6dp"
-            android:text="নতুন ডকুমেন্ট ✏️"
-            android:textColor="#0F172A"
+            android:text="নতুন ডকুমেন্ট"
+            android:textColor="@color/cl_ink"
             android:textSize="15sp"
             android:textStyle="bold"
             android:maxLines="1"
@@ -54,40 +55,43 @@
             android:paddingTop="4dp"
             android:paddingBottom="4dp"
             android:text="0 পেজ"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:textStyle="bold"
             android:textSize="11sp" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_doc_grid_toggle"
+            android:contentDescription="পৃষ্ঠা সাজানো"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_btn_outline"
             android:text="⊞"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="15sp" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_doc_share"
+            android:contentDescription="ডকুমেন্ট শেয়ার করুন"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_btn_outline"
-            android:text="🔗"
+            android:text="↗"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="14sp" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btn_doc_more"
+            android:contentDescription="আরও অপশন"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:background="@drawable/bg_btn_outline"
             android:text="⋮"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -123,7 +127,7 @@
                 android:paddingStart="20dp"
                 android:paddingEnd="20dp"
                 android:text="📷 নিচের ➕ পেজ বাটনে চাপ দিয়ে\nক্যামেরা, গ্যালারি বা PDF যোগ করুন"
-                android:textColor="#64748B"
+                android:textColor="@color/cl_muted"
                 android:textSize="14sp" />
 
             <!-- Floating Prev / Next Page Pills -->
@@ -192,7 +196,7 @@
                 android:layout_width="68dp"
                 android:layout_height="wrap_content"
                 android:text="☀️ উজ্জ্বলতা"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -213,7 +217,7 @@
                 android:paddingEnd="8dp"
                 android:text="রিসেট"
                 android:textAllCaps="false"
-                android:textColor="#64748B"
+                android:textColor="@color/cl_muted"
                 android:textSize="10sp" />
         </LinearLayout>
 
@@ -228,7 +232,7 @@
                 android:layout_width="68dp"
                 android:layout_height="wrap_content"
                 android:text="🌗 কনট্রাস্ট"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -276,7 +280,7 @@
                     android:paddingEnd="12dp"
                     android:text="আসল"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -289,7 +293,7 @@
                     android:paddingEnd="12dp"
                     android:text="অটো"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -302,7 +306,7 @@
                     android:paddingEnd="12dp"
                     android:text="ম্যাজিক"
                     android:textAllCaps="false"
-                    android:textColor="#00896C"
+                    android:textColor="@color/cl_accent"
                     android:textStyle="bold"
                     android:textSize="11sp" />
 
@@ -316,7 +320,7 @@
                     android:paddingEnd="12dp"
                     android:text="গ্রে"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -329,7 +333,7 @@
                     android:paddingEnd="12dp"
                     android:text="B&amp;W"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -342,7 +346,7 @@
                     android:paddingEnd="12dp"
                     android:text="B&amp;W 2"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -354,7 +358,7 @@
                     android:paddingEnd="12dp"
                     android:text="উজ্জ্বল"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
             </LinearLayout>
         </HorizontalScrollView>
@@ -381,7 +385,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="✂️ ক্রপ"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -394,7 +398,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="⟲ ঘোরান"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -407,7 +411,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="☀️ আলো"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -420,7 +424,7 @@
                     android:background="@drawable/bg_chip"
                     android:text="📝 লেখা মোছা"
                     android:textAllCaps="false"
-                    android:textColor="#00896C"
+                    android:textColor="@color/cl_accent"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -433,7 +437,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="📺 মোয়ারে"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -446,7 +450,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="✨ HD শার্প"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -459,7 +463,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="📖 স্প্লিট"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -472,7 +476,7 @@
                     android:background="@drawable/bg_btn_outline"
                     android:text="🧹 ইরেজার"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="11sp" />
 
                 <androidx.appcompat.widget.AppCompatButton
@@ -515,7 +519,7 @@
                 android:background="@drawable/bg_btn_outline"
                 android:text="➕ পেজ"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textStyle="bold"
                 android:textSize="11sp" />
 
@@ -528,7 +532,7 @@
                 android:background="@drawable/bg_btn_outline"
                 android:text="✍️ সাইন"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="11sp" />
 
             <androidx.appcompat.widget.AppCompatButton
@@ -540,7 +544,7 @@
                 android:background="@drawable/bg_btn_outline"
                 android:text="🔤 OCR"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="11sp" />
 
             <androidx.appcompat.widget.AppCompatButton
@@ -551,7 +555,7 @@
                 android:background="@drawable/bg_chip"
                 android:text="📤 PDF"
                 android:textAllCaps="false"
-                android:textColor="#00896C"
+                android:textColor="@color/cl_accent"
                 android:textStyle="bold"
                 android:textSize="11sp" />
         </LinearLayout>

@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F7FA"
+    android:background="@color/cl_canvas"
     android:fitsSystemWindows="true">
 
     <!-- Header -->
@@ -27,7 +27,7 @@
             android:text="← পেছনে"
             android:textAllCaps="false"
             android:background="@drawable/bg_btn_outline"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="13sp" />
 
         <TextView
@@ -36,7 +36,7 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:text="🧾 রসিদ ও খরচ"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
             android:paddingEnd="10dp"
             android:text="📊 Excel CSV"
             android:textAllCaps="false"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:textStyle="bold"
             android:textSize="12sp"
             android:background="@drawable/bg_chip" />
@@ -123,7 +123,7 @@
             android:layout_marginEnd="6dp"
             android:text="🖼️ গ্যালারি"
             android:textAllCaps="false"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="12sp"
             android:background="@drawable/bg_btn_outline" />
 
@@ -134,7 +134,7 @@
             android:layout_weight="1"
             android:text="➕ ম্যানুয়াল"
             android:textAllCaps="false"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:textStyle="bold"
             android:textSize="12sp"
             android:background="@drawable/bg_chip" />
@@ -146,7 +146,7 @@
         android:layout_height="4dp"
         style="?android:attr/progressBarStyleHorizontal"
         android:indeterminate="true"
-        android:progressTint="#00A884"
+        android:progressTint="@color/cl_accent"
         android:visibility="gone" />
 
     <TextView
@@ -158,7 +158,7 @@
         android:paddingTop="4dp"
         android:paddingBottom="6dp"
         android:text="রসিদের ছবি স্ক্যান করুন — তারিখ, প্রতিষ্ঠান ও মোট টাকা অটো-শনাক্ত হবে"
-        android:textColor="#64748B"
+        android:textColor="@color/cl_muted"
         android:textSize="12sp" />
 
     <!-- Scrollable Ledger -->
@@ -184,7 +184,7 @@
                 android:gravity="center"
                 android:padding="28dp"
                 android:text="🧾 এখনো কোনো রসিদ যোগ করা হয়নি।\nউপরের 📷 রসিদ স্ক্যান বাটনে চাপ দিন!"
-                android:textColor="#64748B"
+                android:textColor="@color/cl_muted"
                 android:textSize="13sp" />
 
             <LinearLayout

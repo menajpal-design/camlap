@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/styles.css">
     <!-- PDF, OCR & Offline Neural AI Runtime Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body data-theme="light">
@@ -752,8 +752,8 @@
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;">
                         <button id="btn-copy-ocr" class="cs-icon-btn" style="justify-content:center;">📋 টেক্সট কপি করুন</button>
                         <button id="btn-download-ocr-txt" class="cs-icon-btn" style="justify-content:center; background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); font-weight:700;">💾 .TXT ডাউনলোড</button>
-                        <button id="btn-download-ocr-word" class="cs-icon-btn" style="justify-content:center; background:#2563eb; color:#fff; border-color:#2563eb; font-weight:700;">📝 Word (.DOC) সেভ</button>
-                        <button id="btn-download-ocr-excel" class="cs-icon-btn" style="justify-content:center; background:#16a34a; color:#fff; border-color:#16a34a; font-weight:700;">📊 Excel (.CSV) সেভ</button>
+                        <button id="btn-download-ocr-word" class="cs-icon-btn" style="justify-content:center; background:#2563eb; color:#fff; border-color:#2563eb; font-weight:700;">📝 Word (.DOCX) সেভ</button>
+                        <button id="btn-download-ocr-excel" class="cs-icon-btn" style="justify-content:center; background:#16a34a; color:#fff; border-color:#16a34a; font-weight:700;">📊 Excel (.XLSX) সেভ</button>
                     </div>
                 </div>
             </div>
@@ -824,7 +824,7 @@
                         </div>
                         <div class="cs-tool-item" data-action="tool-to-ppt">
                             <div class="cs-tool-icon q-amber">📽️</div>
-                            <span class="cs-tool-name">PDF→PPT</span>
+                            <span class="cs-tool-name">স্ক্যান → PPTX</span>
                         </div>
                         <div class="cs-tool-item" data-action="tool-pdf-to-jpg">
                             <div class="cs-tool-icon q-indigo">🗂️</div>
@@ -968,7 +968,7 @@
                         <div id="me-storage-bar-fill" class="cs-storage-bar-fill" style="width:10%;"></div>
                     </div>
                     <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
-                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 ব্যাকআপ এক্সপোর্ট (.camlab.json)</button>
+                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 স্থানীয় ব্যাকআপ এক্সপোর্ট (.camlab.json)</button>
                         <label class="cs-icon-btn" style="flex:1; justify-content:center; cursor:pointer;">
                             📂 ব্যাকআপ রিস্টোর
                             <input type="file" id="vault-backup-import-input" accept=".camlab,.json" style="display:none;">
@@ -981,6 +981,18 @@
                         </div>
                         <button type="button" id="btn-me-cache-clean" class="cs-icon-btn cs-compact-btn">🧹 ক্যাশ পরিষ্কার করুন (Cache Clean)</button>
                     </div>
+                </div>
+
+                <!-- Offline app and optional downloaded OCR/PDF pack -->
+                <div class="cs-card-panel" style="padding:14px;">
+                    <h4 class="cs-settings-heading">অফলাইন ব্যবহার</h4>
+                    <p id="camlab-offline-status" role="status" aria-live="polite">অফলাইন সুবিধা যাচাই হচ্ছে…</p>
+                    <button type="button" id="camlab-offline-prepare" class="cs-icon-btn" disabled>
+                        অফলাইন বাংলা–ইংরেজি OCR ও PDF ডাউনলোড (প্রায় ৯ MB)
+                    </button>
+                    <p style="font-size:0.8rem; color:var(--cs-text-dim);">
+                        ডাউনলোড করা ফাইল এই ব্রাউজারেই থাকে। উন্নত AI টুলের মডেল ও APK/EXE ডাউনলোডের জন্য সংযোগ লাগতে পারে।
+                    </p>
                 </div>
 
                 <!-- Settings Card (Spec §9) -->
@@ -1407,7 +1419,7 @@
                 </div>
             </div>
 
-            <!-- PDF Page Numbers & Password -->
+            <!-- PDF options -->
             <div style="display:flex; flex-direction:column; gap:8px; background:var(--cs-bg-dark); padding:12px; border-radius:8px;">
                 <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
                     <input type="checkbox" id="pdf-opt-page-num" checked>
@@ -1415,8 +1427,14 @@
                 </label>
                 <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
                     <input type="checkbox" id="pdf-opt-watermark-note">
-                    <span>ডকুমেন্টে camlab ভেরিফাইড সিল যুক্ত করুন</span>
+                    <span>ডকুমেন্টে Cam Lab ওয়াটারমার্ক দিন</span>
                 </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
+                    <input type="checkbox" id="pdf-opt-searchable">
+                    <span>বাংলা ও ইংরেজি লেখা খোঁজা যাবে (OCR)</span>
+                </label>
+                <div id="pdf-ocr-status" role="status" aria-live="polite" hidden
+                     style="font-size:0.82rem; color:var(--cs-text-dim);"></div>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
                     <span style="font-size:0.8rem; color:var(--cs-text-dim); white-space:nowrap;">🔐 পাসওয়ার্ড / কোড:</span>
                     <input type="password" id="pdf-opt-password" placeholder="ঐচ্ছিক পাসওয়ার্ড দিন..." class="cs-input-clean" style="padding:5px 10px; font-size:0.8rem;">
@@ -1961,7 +1979,11 @@
     <script src="js/idcard_scanner.js"></script>
     <script src="js/watermark_signature.js"></script>
     <script src="js/ocr_engine.js"></script>
+    <script src="js/pdf_ocr_font.js"></script>
+    <script src="js/vendor/pptxgen-4.0.1.bundle.js"></script>
+    <script src="js/office_exporter.js"></script>
     <script src="js/pdf_exporter.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/offline.js"></script>
 </body>
 </html>
