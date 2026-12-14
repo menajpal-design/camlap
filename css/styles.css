@@ -5329,3 +5329,28 @@ body.in-select-mode .cs-tabbar {
     object-fit: contain;
 }
 .camlab-paper-cleanup canvas[hidden] { display: none; }
+
+
+/* Cam Lab inline interface icons: no font, image request or JS needed. */
+.cs-line-icon {
+    width: 1.1rem;
+    height: 1.1rem;
+    display: inline-block;
+    flex: 0 0 auto;
+    vertical-align: middle;
+    pointer-events: none;
+}
+.cs-line-icon.large { width: 1.38rem; height: 1.38rem; }
+.cs-line-icon.fab { width: 1.65rem; height: 1.65rem; color: #fff; }
+.cs-camera-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+}
+#cs-camera-gallery-label:focus-within {
+    outline: 2px solid #fff;
+    outline-offset: 4px;
+    border-radius: 4px;
+}

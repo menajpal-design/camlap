@@ -45,3 +45,4 @@ complete across platforms.
 | 16 | [Fixed-size front/back ID-1 PDF](PHASE-5-ID-PRINT.md) on Android, Web and Windows; reversible source handling. | Physical print, real camera fixtures and broader card editor parity. |
 | 15 | [Reviewed two-page book splitting](PHASE-5-BOOK.md) on all three platforms; conservative Android dewarp refusal. | Native remap correctness, natural curved-book benchmarking and hardware/GUI tests. |
 | 14, 19–20 | [Native Web PDF notes, Windows transparent signature PNG, Android bounded rotation history](PHASE-5-EDITOR-TOOLS.md). | Full editor and PDF annotation parity on all platforms, physical-device and GUI testing. |
+| 1, 19–20 | [Independent Web interface artwork, Android transparent signatures and native Windows PDF notes](PHASE-5-EDITOR-TOOLS.md). | Remaining legacy artwork rights, full PDF editor/annotation parity, interactive device and Windows testing. |

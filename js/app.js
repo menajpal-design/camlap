@@ -305,13 +305,10 @@ function navigateToScreen(screenId) {
 
     // Update bottom tabbar active item
     document.querySelectorAll('.cs-tab-item').forEach(tab => {
-        if (tab.dataset.screen === screenId) {
-            tab.classList.add('active');
-        } else if (screenId === 'screen-home' && tab.dataset.screen === 'screen-home') {
-            tab.classList.add('active');
-        } else {
-            tab.classList.remove('active');
-        }
+        const active = tab.dataset.screen === screenId;
+        tab.classList.toggle('active', active);
+        if (active) tab.setAttribute('aria-current', 'page');
+        else tab.removeAttribute('aria-current');
     });
 
     if (screenId === 'screen-home') {
@@ -2161,6 +2158,7 @@ function setupCameraViewfinder() {
             const labels = { auto: 'অটো', on: 'অন', off: 'অফ' };
             currentFlashMode = modes[(modes.indexOf(currentFlashMode) + 1) % modes.length];
             if (flashLabel) flashLabel.textContent = labels[currentFlashMode];
+            torchBtn.setAttribute('aria-label', 'ফ্ল্যাশ: ' + labels[currentFlashMode]);
             torchBtn.style.color = currentFlashMode === 'on' ? '#10B981' : (currentFlashMode === 'off' ? '#94A3B8' : '#FFFFFF');
 
             if (cameraMediaStream) {
@@ -2183,6 +2181,7 @@ function setupCameraViewfinder() {
         gridBtn.addEventListener('click', () => {
             showCameraGrid = !showCameraGrid;
             gridOverlay.style.display = showCameraGrid ? 'block' : 'none';
+            gridBtn.setAttribute('aria-pressed', String(showCameraGrid));
             gridBtn.style.color = showCameraGrid ? '#10B981' : '#FFFFFF';
         });
     }

@@ -1132,26 +1132,26 @@
     </main>
 
     <!-- Bottom Tab Bar (Spec §1: হোম · ফাইল · [📷 FAB] · টুলস · আমি) -->
-    <nav class="cs-tabbar">
-        <button class="cs-tab-item active" data-screen="screen-home">
-            <span class="cs-tab-ico">🏠</span>
+    <nav class="cs-tabbar" aria-label="প্রধান নেভিগেশন">
+        <button class="cs-tab-item active" data-screen="screen-home" aria-current="page">
+            <span class="cs-tab-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 11 12 4l8 7v9h-6v-5h-4v5H4z"/></svg></span>
             <span>হোম</span>
         </button>
         <button class="cs-tab-item" data-screen="screen-files">
-            <span class="cs-tab-ico">📁</span>
+            <span class="cs-tab-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7h7l2 3h9v9H3z"/><path d="M4 6V4h7l2 3h6"/></svg></span>
             <span>ফাইল</span>
         </button>
 
         <button class="cs-fab-shutter" id="cs-fab-camera" title="স্ক্যান করুন" aria-label="ক্যামেরা স্ক্যান">
-            <span class="cs-fab-cam-ico">📷</span>
+            <svg class="cs-line-icon fab" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="14" r="3.25"/></svg>
         </button>
 
         <button class="cs-tab-item" data-screen="screen-tools">
-            <span class="cs-tab-ico">🧰</span>
+            <span class="cs-tab-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6" height="6" rx="1.5"/><circle cx="17" cy="7" r="3"/><path d="M7 14v6m-3-3h6m4 3 5.5-5.5"/></svg></span>
             <span>টুলস</span>
         </button>
         <button class="cs-tab-item" data-screen="screen-me">
-            <span class="cs-tab-ico">👤</span>
+            <span class="cs-tab-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1.5a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5V20"/></svg></span>
             <span>আমি</span>
         </button>
     </nav>
@@ -1161,10 +1161,10 @@
     <!-- ============================================================= -->
     <div id="cs-camera-overlay" class="cs-camera-overlay">
         <div class="cs-camera-topbar">
-            <button id="cs-btn-close-camera" class="cs-camera-top-btn" title="বন্ধ করুন">✕</button>
+            <button id="cs-btn-close-camera" class="cs-camera-top-btn" title="বন্ধ করুন" aria-label="বন্ধ করুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             <div class="cs-camera-top-controls">
-                <button id="cs-btn-camera-torch" class="cs-camera-top-btn" title="ফ্ল্যাশ (অটো/অন/অফ)">⚡ <span id="cs-flash-label" style="font-size:0.7rem;">অটো</span></button>
-                <button id="cs-btn-camera-grid" class="cs-camera-top-btn" title="গ্রিড গাইড">⊞</button>
+                <button id="cs-btn-camera-torch" class="cs-camera-top-btn" title="ফ্ল্যাশ (অটো/অন/অফ)" aria-label="ফ্ল্যাশ: অটো"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 3 5 14h6l-1 7 9-11h-6z"/></svg> <span id="cs-flash-label" style="font-size:0.7rem;">অটো</span></button>
+                <button id="cs-btn-camera-grid" class="cs-camera-top-btn" title="গ্রিড গাইড" aria-label="গ্রিড গাইড" aria-pressed="false"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16m5.4-16v16M4 9.3h16M4 14.7h16"/></svg></button>
                 <button id="cs-btn-toggle-autocapture" class="cs-camera-auto-pill active" title="অটো-ক্যাপচার চালু/বন্ধ">⚙ অটো: চালু</button>
             </div>
         </div>
@@ -1230,28 +1230,28 @@
                 <div id="cs-camera-thumb-wrap" class="cs-camera-thumb-stack" style="display:none;" title="স্ক্যান করা পেজ">
                     <img id="cs-camera-last-thumb" src="" alt="Scanned Page">
                     <span id="cs-camera-page-badge" class="cs-camera-page-badge">0</span>
-                    <button id="cs-btn-camera-undo" class="cs-camera-undo-btn" title="সর্বশেষ পেজ মুছুন">✕</button>
+                    <button id="cs-btn-camera-undo" class="cs-camera-undo-btn" title="সর্বশেষ পেজ মুছুন" aria-label="সর্বশেষ পেজ মুছুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
                 </div>
                 <label class="cs-camera-sub-action" id="cs-camera-gallery-label" title="গ্যালারি থেকে ছবি ইমপোর্ট">
-                    <span style="font-size:22px;">🖼️</span>
+                    <svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 16 5-5 4 4 3-2.5 4 3.5"/><circle cx="16" cy="9" r="1"/></svg>
                     <span>গ্যালারি</span>
-                    <input type="file" id="cs-camera-import-file" accept="image/*" multiple style="display:none;">
+                    <input type="file" id="cs-camera-import-file" accept="image/*" multiple class="cs-camera-file-input" aria-label="গ্যালারি থেকে ছবি ইমপোর্ট">
                 </label>
             </div>
 
             <!-- Center: Big Round White Shutter -->
-            <button class="cs-shutter-main-btn" id="cs-btn-shutter" title="ছবি তুলুন (Spacebar)">
+            <button class="cs-shutter-main-btn" id="cs-btn-shutter" title="ছবি তুলুন (Spacebar)" aria-label="ছবি তুলুন">
                 <div class="cs-shutter-inner"></div>
             </button>
 
             <!-- Right: Complete (N) in batch + Flip camera -->
             <div class="cs-camera-complete-area">
                 <button id="cs-btn-camera-flip" class="cs-camera-sub-action" title="ক্যামেরা ঘোরান">
-                    <span style="font-size:20px;">🔄</span>
+                    <svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 9a7.5 7.5 0 0 1 13-2l2 2m0-5v5h-5M19 15A7.5 7.5 0 0 1 6 17l-2-2m0 5v-5h5"/></svg>
                     <span>ঘোরান</span>
                 </button>
                 <button id="cs-btn-camera-complete" class="cs-btn-camera-complete" style="display:none;" disabled title="স্ক্যান সম্পন্ন করুন">
-                    ✓ সম্পন্ন (<span id="cs-camera-complete-count">0</span>)
+                    <svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4 10-9"/></svg> সম্পন্ন (<span id="cs-camera-complete-count">0</span>)
                 </button>
             </div>
         </div>
@@ -1262,12 +1262,12 @@
     <!-- ============================================================= -->
     <div id="cs-crop-screen" class="cs-crop-screen">
         <div class="cs-crop-topbar">
-            <button id="cs-btn-crop-close" class="cs-camera-top-btn" title="বন্ধ করুন">✕</button>
+            <button id="cs-btn-crop-close" class="cs-camera-top-btn" title="বন্ধ করুন" aria-label="বন্ধ করুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             <span style="font-size:0.95rem; font-weight:700;">ক্রপ ও সীমানা নির্ধারণ</span>
             <div id="cs-crop-batch-nav" class="cs-crop-batch-nav" style="display:none;">
-                <button type="button" id="cs-btn-crop-prev" class="cs-crop-batch-btn">◀</button>
+                <button type="button" id="cs-btn-crop-prev" class="cs-crop-batch-btn" aria-label="আগের পেজ"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
                 <span id="cs-crop-batch-indicator" style="font-size:0.82rem; font-weight:700; color:var(--cs-teal);">1 / 1</span>
-                <button type="button" id="cs-btn-crop-next-page" class="cs-crop-batch-btn">▶</button>
+                <button type="button" id="cs-btn-crop-next-page" class="cs-crop-batch-btn" aria-label="পরের পেজ"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg></button>
             </div>
         </div>
 
@@ -1278,19 +1278,19 @@
 
         <div class="cs-crop-bottombar">
             <button class="cs-crop-btn" id="cs-btn-crop-retake">
-                <span class="cs-crop-ico">↺</span>
+                <span class="cs-crop-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10a8 8 0 1 1 2 8m-2-13v5h5"/></svg></span>
                 <span>রিটেক</span>
             </button>
             <button class="cs-crop-btn" id="cs-btn-crop-rotate">
-                <span class="cs-crop-ico">⟲</span>
+                <span class="cs-crop-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9a8 8 0 0 1 13-3l3 3m0-5v5h-5"/><rect x="4" y="13" width="14" height="7" rx="1"/></svg></span>
                 <span>ঘোরান</span>
             </button>
             <button class="cs-crop-btn" id="cs-btn-crop-toggle-full" data-mode="auto">
-                <span class="cs-crop-ico">⛶</span>
+                <span class="cs-crop-ico"><svg class="cs-line-icon large" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></span>
                 <span id="cs-crop-toggle-label">সম্পূর্ণ</span>
             </button>
             <button class="cs-crop-btn primary" id="cs-btn-crop-done">
-                <span>পরবর্তী →</span>
+                <span>পরবর্তী</span><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m13 5 7 7-7 7m7-7H4"/></svg>
             </button>
         </div>
     </div>
@@ -1300,9 +1300,9 @@
     <!-- ============================================================= -->
     <div id="cs-filter-screen" class="cs-filter-screen">
         <div class="cs-filter-topbar">
-            <button id="cs-btn-filter-back" class="cs-camera-top-btn" title="পেছনে">←</button>
+            <button id="cs-btn-filter-back" class="cs-camera-top-btn" title="পেছনে" aria-label="পেছনে"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m11 5-7 7 7 7m-7-7h16"/></svg></button>
             <input type="text" id="cs-doc-title-input" value="camlab Document" class="cs-filter-title-input">
-            <button id="cs-btn-filter-done" class="cs-icon-btn cs-btn-teal-solid">✓ সংরক্ষণ</button>
+            <button id="cs-btn-filter-done" class="cs-icon-btn cs-btn-teal-solid"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4 10-9"/></svg> সংরক্ষণ</button>
         </div>
 
         <div class="cs-filter-viewport" id="cs-filter-viewport-wrap"></div>
@@ -1377,9 +1377,9 @@
                 <span>🔪 শার্পনেস</span>
                 <input type="range" id="cs-filter-sharpness" min="0" max="100" value="0">
             </div>
-            <button type="button" id="cs-btn-filter-compare" class="cs-filter-mini-btn" title="আসল বনাম এডিট তুলনা">👁️ আগে/পরে</button>
-            <button type="button" id="cs-btn-filter-apply-all" class="cs-filter-mini-btn" title="ডকুমেন্টের সব পেজে এই ফিল্টার প্রয়োগ করুন">📑 সব পেজে</button>
-            <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn">⟲ ঘোরান</button>
+            <button type="button" id="cs-btn-filter-compare" class="cs-filter-mini-btn" title="আসল বনাম এডিট তুলনা"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v18M9 6H4v12h5m6-12h5v12h-5m-10-3 4-4m6 4 4-4"/></svg> আগে/পরে</button>
+            <button type="button" id="cs-btn-filter-apply-all" class="cs-filter-mini-btn" title="ডকুমেন্টের সব পেজে এই ফিল্টার প্রয়োগ করুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3h11v14M5 6h11v14H5zM8 10h5m-5 4h5"/></svg> সব পেজে</button>
+            <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9a8 8 0 0 1 13-3l3 3m0-5v5h-5"/><rect x="4" y="13" width="14" height="7" rx="1"/></svg> ঘোরান</button>
             <button type="button" id="cs-btn-filter-erase-hw" class="cs-filter-mini-btn" title="প্রশ্নপত্রের হাতের লেখা মুছুন">📝 লেখা মোছা</button>
             <button type="button" id="cs-btn-filter-demoire" class="cs-filter-mini-btn" title="স্ক্রিন মোয়ারে রিমুভ">📺 মোয়ারে</button>
             <button type="button" id="cs-btn-filter-hd" class="cs-filter-mini-btn" title="HD শার্পেন রিস্টোর">✨ HD শার্প</button>

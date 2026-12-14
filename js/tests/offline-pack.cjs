@@ -94,6 +94,14 @@ async function main() {
         await context.setOffline(true);
         await page.reload();
         await state('ready');
+        const navigation = page.getByRole('navigation', { name: 'প্রধান নেভিগেশন' });
+        await navigation.getByRole('button', { name: 'হোম' }).locator('svg[aria-hidden="true"]').waitFor({ state: 'visible' });
+        await navigation.getByRole('button', { name: 'ফাইল' }).click();
+        assert.equal(await navigation.getByRole('button', { name: 'ফাইল' }).getAttribute('aria-current'), 'page');
+        assert.equal(await navigation.getByRole('button', { name: 'হোম' }).getAttribute('aria-current'), null);
+        const artwork = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async key =>
+            (await (await caches.open(key)).keys()).map(request => new URL(request.url).pathname)))).flat());
+        assert.ok(artwork.every(path => !/assets\/(cs_ic_tabbar_|home_toolbar_share|ic_capture_shutter|ic_crop_|ic_filter_)/.test(path)));
         const neural = await page.evaluate(async () => {
             await AiDocDetector.init();
             return { point: !!AiDocDetector.pointSession, t8: !!AiDocDetector.t8Session };

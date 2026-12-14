@@ -1403,6 +1403,10 @@ public sealed partial class MainForm
         var toolsCard = CreateCard("📑 মাল্টি-ইমেজ PDF মার্জার, কম্প্রেসর ও কনভার্টার");
         var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
 
+        var note = CreateAccentButton("PDF স্টিকি নোট • নতুন কপি", 340);
+        note.Click += async (_, _) => { note.Enabled = false; try { await OpenPdfStickyNote(); } finally { if (!note.IsDisposed) note.Enabled = true; } };
+        flow.Controls.Add(note);
+
         var btnAddImgs = CreateAccentButton("📂 একাধিক ছবি নির্বাচন করুন (Add Pages)", 340);
         btnAddImgs.Click += (s, e) =>
         {

@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-pdf-notes-1';
+const SHELL_VERSION = 'v2-camlab-interface-icons-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -39,28 +39,6 @@ const shellUrls = new Set([
     "js/app.js",
     "js/offline.js",
     "assets/camlab_icon.png",
-    "assets/cs_ic_tabbar_files_highlight.webp",
-    "assets/cs_ic_tabbar_files_normal.webp",
-    "assets/cs_ic_tabbar_home_normal.webp",
-    "assets/cs_ic_tabbar_me_normal.webp",
-    "assets/cs_ic_tabbar_tools_normal.webp",
-    "assets/home_toolbar_share.webp",
-    "assets/ic_capture_shutter.png",
-    "assets/ic_crop_24.webp",
-    "assets/ic_crop_all.webp",
-    "assets/ic_crop_auto.webp",
-    "assets/ic_crop_line_24px.webp",
-    "assets/ic_crop_maxedge.webp",
-    "assets/ic_crop_rotate.webp",
-    "assets/ic_crop_sn.webp",
-    "assets/ic_crop_toolbar_done.webp",
-    "assets/ic_filter_bw2_5213.webp",
-    "assets/ic_filter_bw_5213.webp",
-    "assets/ic_filter_gray_mode_5213.webp",
-    "assets/ic_filter_lighten_5213.webp",
-    "assets/ic_filter_magic_color_5213.webp",
-    "assets/ic_filter_original_5213.webp",
-    "assets/ic_filter_remove_5213.webp",
     "assets/ic_idcard_car_license_60px.webp",
     "assets/ic_idcard_drive_license_60px.webp",
     "assets/ic_idcard_drive_license_60px_2.webp",

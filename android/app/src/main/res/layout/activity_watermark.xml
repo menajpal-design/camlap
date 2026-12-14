@@ -551,6 +551,28 @@
                 android:background="@color/cl_canvas"
                 android:layout_marginBottom="8dp" />
 
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginBottom="6dp">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_sig_undo" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="4dp" android:text="ফেরান" android:textAllCaps="false"
+                    android:textSize="12sp" android:textColor="@color/cl_ink"
+                    android:background="@drawable/bg_btn_outline" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_sig_redo" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="4dp" android:text="আবার করুন" android:textAllCaps="false"
+                    android:textSize="12sp" android:textColor="@color/cl_ink"
+                    android:background="@drawable/bg_btn_outline" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_sig_png" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="4dp" android:text="স্বচ্ছ PNG" android:textAllCaps="false"
+                    android:textSize="12sp" android:textColor="@color/cl_ink"
+                    android:background="@drawable/bg_btn_outline" />
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

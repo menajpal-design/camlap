@@ -1,0 +1,7 @@
+# Web interface artwork audit (V2)
+
+Scope: Web navigation, camera, crop and filter editor, at QA base `8031963c18a29c2807db4323437ae7e6e4aab205`.
+
+- At that base, the live controls used emoji, text symbols or CSS, rather than the legacy interface bitmaps. The service worker nevertheless precached 22 of those bitmaps: `cs_ic_tabbar_*`, `home_toolbar_share.webp`, `ic_capture_shutter.png`, `ic_crop_*` and `ic_filter_*`. No Web page, CSS rule, JS path or manifest used them. Those cache references are removed; the underlying files are not deleted in this slice.
+- The newly added SVG paths in `index.html` are independently authored generic Cam Lab line icons. They are decorative, inline, use the control text color, need no external font or request, and have no external icon library. Native control names, focus and visible labels are retained. Filter thumbnails remain actual document previews.
+- Unresolved: `assets/camlab_icon.png` is still used by the favicon, PWA manifest and app headers, and its artwork provenance was not established here. Legacy `ic_idcard_*`, `icon_type_pdf.webp`, `image_idcard.webp` and `img_lead_idcards_240_126.webp` remain in the service-worker cache and repository; their rights and appropriate disposition remain unverified. Native Android/Windows resources and other branding are outside this audit. File names or visual resemblance alone are not evidence of infringement, ownership or clearance.

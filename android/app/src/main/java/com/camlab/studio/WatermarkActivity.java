@@ -59,6 +59,9 @@ public class WatermarkActivity extends AppCompatActivity {
     private ActivityResultLauncher<Intent> cameraLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
     private ActivityResultLauncher<String> cameraPermLauncher;
+    private ActivityResultLauncher<String> signaturePngLauncher;
+    private Bitmap pendingSignaturePng;
+    private boolean signatureExportBusy;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -169,6 +172,64 @@ public class WatermarkActivity extends AppCompatActivity {
 
         SignaturePadView sigPad = findViewById(R.id.sig_pad_view);
         findViewById(R.id.btn_sig_clear).setOnClickListener(v -> sigPad.clear());
+        findViewById(R.id.btn_sig_undo).setOnClickListener(v -> sigPad.undo());
+        findViewById(R.id.btn_sig_redo).setOnClickListener(v -> sigPad.redo());
+        Runnable updateInkActions = () -> {
+            findViewById(R.id.btn_sig_undo).setEnabled(sigPad.hasSignature());
+            findViewById(R.id.btn_sig_redo).setEnabled(sigPad.canRedo());
+            findViewById(R.id.btn_sig_png).setEnabled(sigPad.hasSignature() && !signatureExportBusy);
+        };
+        sigPad.setOnInkChanged(updateInkActions);
+        updateInkActions.run();
+        signaturePngLauncher = registerForActivityResult(new ActivityResultContracts.CreateDocument("image/png"), uri -> {
+            Bitmap snapshot = pendingSignaturePng;
+            pendingSignaturePng = null;
+            if (uri == null || snapshot == null) {
+                if (snapshot != null) snapshot.recycle();
+                signatureExportBusy = false;
+                updateInkActions.run();
+                if (uri != null) tvStatus.setText("সেশন বদলেছে। আবার PNG সেভ করুন।");
+                return;
+            }
+            executor.execute(() -> {
+                boolean success;
+                try (java.io.OutputStream stream = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (stream == null || !snapshot.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                        throw new java.io.IOException("Could not encode PNG");
+                    success = true;
+                } catch (Exception ex) {
+                    success = false;
+                } finally {
+                    snapshot.recycle();
+                }
+                final boolean saved = success;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    signatureExportBusy = false;
+                    updateInkActions.run();
+                    tvStatus.setText(saved ? "স্বচ্ছ স্বাক্ষর PNG সেভ হয়েছে" : "স্বাক্ষর PNG সেভ হয়নি");
+                });
+            });
+        });
+        findViewById(R.id.btn_sig_png).setOnClickListener(v -> {
+            if (signatureExportBusy) return;
+            try {
+                pendingSignaturePng = sigPad.exportSignatureBitmap();
+                if (pendingSignaturePng == null) {
+                    tvStatus.setText("স্বাক্ষর থেকে PNG তৈরি করা যায়নি।");
+                    return;
+                }
+                signatureExportBusy = true;
+                updateInkActions.run();
+                signaturePngLauncher.launch("camlab_signature.png");
+            } catch (RuntimeException | OutOfMemoryError ex) {
+                if (pendingSignaturePng != null) pendingSignaturePng.recycle();
+                pendingSignaturePng = null;
+                signatureExportBusy = false;
+                updateInkActions.run();
+                tvStatus.setText("স্বাক্ষর PNG তৈরি করা যায়নি।");
+            }
+        });
         findViewById(R.id.btn_sig_stamp).setOnClickListener(v -> stampSignatureOnDocument(sigPad));
 
         findViewById(R.id.btn_wm_apply).setOnClickListener(v -> applyWatermark());
@@ -267,7 +328,13 @@ public class WatermarkActivity extends AppCompatActivity {
             Toast.makeText(this, "আগে একটি ডকুমেন্ট ছবি ইমপোর্ট করুন!", Toast.LENGTH_SHORT).show();
             return;
         }
-        Bitmap sigBmp = sigPad.exportSignatureBitmap();
+        final Bitmap sigBmp;
+        try {
+            sigBmp = sigPad.exportSignatureBitmap();
+        } catch (RuntimeException | OutOfMemoryError ex) {
+            tvStatus.setText("স্বাক্ষরের ছবি তৈরি হয়নি");
+            return;
+        }
         if (sigBmp == null) {
             Toast.makeText(this, "প্রথমে সিগনেচার প্যাডে স্বাক্ষর আঁকুন!", Toast.LENGTH_SHORT).show();
             return;
@@ -275,12 +342,15 @@ public class WatermarkActivity extends AppCompatActivity {
         executor.execute(() -> {
             Bitmap out = rawBitmap.copy(Bitmap.Config.ARGB_8888, true);
             Canvas c = new Canvas(out);
-            float sigW = out.getWidth() * 0.30f;
-            float sigH = sigW * ((float) sigBmp.getHeight() / Math.max(1, sigBmp.getWidth()));
+            float scale = Math.min(out.getWidth() * .30f / sigBmp.getWidth(),
+                    out.getHeight() * .20f / sigBmp.getHeight());
+            float sigW = sigBmp.getWidth() * scale;
+            float sigH = sigBmp.getHeight() * scale;
             float dx = out.getWidth() - sigW - out.getWidth() * 0.05f;
             float dy = out.getHeight() - sigH - out.getHeight() * 0.05f;
             c.drawBitmap(sigBmp, null, new android.graphics.RectF(dx, dy, dx + sigW, dy + sigH),
                     new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
+            sigBmp.recycle();
             runOnUiThread(() -> {
                 rawBitmap = out;
                 processedBitmap = out;
@@ -474,6 +544,8 @@ public class WatermarkActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (pendingSignaturePng != null) pendingSignaturePng.recycle();
+        pendingSignaturePng = null;
         super.onDestroy();
         executor.shutdown();
     }
