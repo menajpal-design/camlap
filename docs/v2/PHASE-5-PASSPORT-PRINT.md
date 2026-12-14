@@ -1,6 +1,6 @@
 # Passport photo printing: exact dimensions
 
-The preset lays out four upright 1.48 × 1.98 inch photos (37.592 × 50.292 mm) per row on landscape A4 (297 × 210 mm). The sheet is landscape; individual portraits are not rotated. Use A4 and **Actual Size / 100%**, not “Fit to page.” Printer driver limits and hard margins can affect the physical output; check a print with a ruler before production use.
+The preset lays out four upright 1.48 × 1.98 inch photos (37.592 × 50.292 mm) per row on landscape A4 (297 × 210 mm). The sheet is landscape; individual portraits are not rotated. Use A4 and **Actual Size / 100%**, not “Fit to page.” Printer driver limits and hard margins can affect the physical output; check a print with a ruler before production use. The [synthetic calibration sheet](../../scripts/physical-print-qa/README.md) separates driver scale from app output: print and measure both the control and an app-exported sheet.
 
 | Platform | Implemented path and evidence |
 | --- | --- |
