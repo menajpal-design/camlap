@@ -1,0 +1,40 @@
+name: QA only - Windows native PDF preview
+on:
+  push:
+    branches: [camlab/qa-windows-pdf-preview]
+permissions:
+  contents: read
+jobs:
+  native-preview:
+    name: Verify WinRT raster alignment on synthetic PDF
+    runs-on: windows-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: qa/windows-pdf-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent PNG inspection dependency
+        run: python -m pip install "Pillow==11.3.0"
+      - name: Render a synthetic local PDF and verify four edge witnesses
+        timeout-minutes: 4
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP ("camlab-pdf-preview-" + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $pdf = Join-Path $scratch 'fixture.pdf'
+          $png = Join-Path $scratch 'native.png'
+          python witness.py make $pdf
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture creation failed' }
+          dotnet run --project NativePdfPreviewSmoke.csproj -c Release -- $pdf $png
+          if ($LASTEXITCODE -ne 0) { throw "Native smoke exited $LASTEXITCODE (3 = unsupported, not a pass)" }
+          python witness.py verify $pdf $png
+          if ($LASTEXITCODE -ne 0) { throw 'Independent CropBox verification failed' }
