@@ -30,7 +30,7 @@ if grep -Fq 'android.permission.INTERNET' "$work/package.txt"; then
   echo 'Diagnostic APK unexpectedly requests INTERNET' >&2
   exit 1
 fi
-timeout 135 "${run[@]}" shell am instrument -w "$pkg/.RotationInstrumentation" | tr -d "\r" | tee "$work/instrumentation.txt"
+timeout 135 "${run[@]}" shell am instrument -w -r "$pkg/.RotationInstrumentation" | tr -d "\r" | tee "$work/instrumentation.txt"
 grep -Fq 'PASS: isolated service, 2 rotations, 8 refused, fixture hashes unchanged.' "$work/instrumentation.txt"
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$work/instrumentation.txt"
 mkdir "$work/results"

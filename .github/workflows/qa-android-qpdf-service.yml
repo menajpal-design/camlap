@@ -1,7 +1,7 @@
 name: QA only - isolated Android PDF service
 on:
   push:
-    branches: [camlab/qa-android-qpdf-service-sdk]
+    branches: [camlab/qa-android-qpdf-service-raw]
 permissions:
   contents: read
 jobs:
