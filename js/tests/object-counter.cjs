@@ -103,17 +103,26 @@ const allowed = new Set(['jspdf.umd.min.js','tesseract.min.js','worker.min.js','
         await status('বিড়াল 0টি');
         assert.match(await pins(), /1$/);
 
-        // Delete exactly the cached JS runtime, leaving the service worker in control.
-        // Count must refuse rather than fetch the public runtime endpoint.
+        // Corrupt a previously verified JS response without changing its
+        // size or stamp. Count must refuse, evict it and not fetch a fallback.
         await page.evaluate(async()=>{
             const runtime=(await caches.keys()).find(name=>name.endsWith('runtime:1'));
             const c=await caches.open(runtime);
             const req=(await c.keys()).find(request=>request.url.endsWith('/__camlab_ocr/ort.min.js'));
-            if(!req||!await c.delete(req))throw new Error('runtime not found');
+            const valid=req && await c.match(req);
+            if(!valid)throw new Error('runtime not found');
+            const bytes=new Uint8Array(await valid.arrayBuffer());
+            bytes[10]^=1;
+            await c.put(req,new Response(bytes,{headers:valid.headers}));
         });
         await count.click();
         await status('রানটাইম পাওয়া যায়নি');
         assert.match(await pins(), /1$/);
+        assert.equal(await page.evaluate(async()=>{
+            const runtime=(await caches.keys()).find(name=>name.endsWith('runtime:1'));
+            const c=await caches.open(runtime);
+            return (await c.keys()).some(request=>request.url.endsWith('/__camlab_ocr/ort.min.js'));
+        }),false,'corrupt cached runtime must be removed');
         assert.deepEqual(leaks,[]);
         console.log('Cold offline semantic object Count: genuine localized cats (1 @ 50%, 2 @ 30%), blank zero, model/runtime refusals, separate preserved pins and no inference transport.');
     } finally { await browser.close(); }

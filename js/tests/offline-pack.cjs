@@ -38,6 +38,8 @@ async function main() {
         let outgoingWhileOffline = 0;
         const disallowedOutbound = [];
         let blockLanguage = true;
+        let corruptLanguage = false;
+        let injectedCorruptions = 0;
         let injectedFailures = 0;
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
@@ -58,6 +60,13 @@ async function main() {
                     status: 503,
                     headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }
                 });
+            }
+            if (corruptLanguage && name === 'eng.traineddata.gz') {
+                const body = fs.readFileSync(path.join(assetDir, name));
+                body[body.length - 1] ^= 1;
+                injectedCorruptions++;
+                return route.fulfill({body, contentType:'application/octet-stream',
+                    headers:{'access-control-allow-origin':'*','cache-control':'no-store'}});
             }
             return route.fulfill({
                 path: path.join(assetDir, name),
@@ -89,8 +98,27 @@ async function main() {
         await state('error');
         assert.equal(injectedFailures, 1);
         blockLanguage = false;
+        corruptLanguage = true;
+        await downloadAssets();
+        await state('error');
+        assert.equal(injectedCorruptions, 1, 'same-length altered runtime bytes must be refused');
+        const cachedEnglish = await page.evaluate(async () => {
+            const name = (await caches.keys()).find(key => key.endsWith(':runtime:1'));
+            return Boolean(name && await (await caches.open(name)).match(new URL('__camlab_ocr/eng.traineddata.gz',location.href)));
+        });
+        assert.equal(cachedEnglish,false);
+        corruptLanguage = false;
         await downloadAssets();
         await state('ready');
+
+        // Emulate the verified old pack schema: exact bytes but no new stamp.
+        await page.evaluate(async () => {
+            const name = (await caches.keys()).find(key => key.endsWith(':runtime:1'));
+            const cache = await caches.open(name);
+            const key = new URL('__camlab_ocr/ort.min.js',location.href);
+            const bytes = await (await cache.match(key)).arrayBuffer();
+            await cache.put(key, new Response(bytes,{headers:{'Content-Type':'text/javascript'}}));
+        });
 
         // Switch transport off before a cold reload; no browser/server document
         // upload and no worker/CDN request is allowed to satisfy recognition.
