@@ -391,6 +391,10 @@ public sealed partial class MainForm
         };
         flow.Controls.Add(_chkTileLandscape);
 
+        var exactPrint = CreateAccentButton("A4 ল্যান্ডস্কেপ • ৪ ছবি/সারি • 100% PDF", 304);
+        exactPrint.Click += (_, _) => ShowExactPassportPrint();
+        flow.Controls.Add(exactPrint);
+
         var btnPrintNow = CreateAccentButton("🖨️ সরাসরি প্রিন্ট আউট (Print A4)", 304);
         btnPrintNow.Margin = new Padding(0, 8, 0, 4);
         btnPrintNow.Click += (s, e) => PrintBitmap(_a4SheetBmp);

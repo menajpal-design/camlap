@@ -29,6 +29,23 @@ public final class PassportSheetLayoutTest {
         near(new PassportSheetLayout(297, 210, w, h, 4, 10, false).rows, 0);
         near(new PassportSheetLayout(297, 210, w, h, 4, 0, false).rows, 3);
         near(new PassportSheetLayout(297, 210, w, h, 4, 1, false).y(0), 8);
+        PassportSheetLayout custom = new PassportSheetLayout(297, 210, w, h, 4, 2, false, 12, 6, false);
+        near(custom.rows, 2);
+        near(custom.y(0), 12);
+        near(custom.y(1) - custom.y(0) - custom.tileH, 6);
+        near(custom.x(1) - custom.x(0) - custom.tileW, 6);
+        near(custom.tileW * PassportSheetLayout.POINTS_PER_MM, 1.48 * 72);
+        near(custom.tileH * PassportSheetLayout.POINTS_PER_MM, 1.98 * 72);
+        near(Math.round(custom.pageW * PassportSheetLayout.POINTS_PER_MM), 842);
+        near(Math.round(custom.pageH * PassportSheetLayout.POINTS_PER_MM), 595);
+        if (custom.cutMarks || !PassportSheetLayout.validSpacing(0, 0, false)
+                || PassportSheetLayout.validSpacing(0, 0, true)
+                || PassportSheetLayout.validSpacing(Float.NaN, 6, false)) {
+            throw new AssertionError("Cut mark clearance validation failed");
+        }
+        PassportSheetLayout rejects = new PassportSheetLayout(297, 210, w, h, 4, 3, false, 30, 30, true);
+        near(rejects.rows, 0);
+        near(rejects.tileW, w);
         IdCardSheetLayout.Box front = IdCardSheetLayout.slot(true, IdCardSheetLayout.BOTH_SIDE_BY_SIDE, true);
         IdCardSheetLayout.Box back = IdCardSheetLayout.slot(false, IdCardSheetLayout.BOTH_SIDE_BY_SIDE, true);
         near(front.width, 85.6);

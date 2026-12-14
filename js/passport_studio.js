@@ -839,8 +839,11 @@ class PassportStudio {
             baseW = 215.9;
             baseH = 355.6;
         } else if (ps === 'custom') {
-            baseW = Math.max(40, Math.min(600, parseFloat(this.printState.customSheetWidthMm) || 210));
-            baseH = Math.max(40, Math.min(600, parseFloat(this.printState.customSheetHeightMm) || 297));
+            baseW = this.printState.customSheetWidthMm;
+            baseH = this.printState.customSheetHeightMm;
+            if (![baseW, baseH].every(n => Number.isFinite(n) && n >= 40 && n <= 600)) {
+                return { error: 'কাস্টম পেপারের প্রস্থ ও উচ্চতা ৪০–৬০০ মিমি দিন।' };
+            }
         }
 
         let sheetWidthMm = baseW;
@@ -857,137 +860,132 @@ class PassportStudio {
             [sheetWidthMm, sheetHeightMm] = [sheetHeightMm, sheetWidthMm];
         }
 
-        const usableW = sheetWidthMm - (this.printState.marginMm || 6) * 2;
-        const gap = this.printState.gapMm || 3.5;
+        const { marginMm: margin, gapMm: gap, showCutLines } = this.printState;
         const tileLand = Boolean(this.printState.tileLandscapeOnSheet);
         const effPhotoW = tileLand ? this.currentPreset.heightMm : this.currentPreset.widthMm;
         const effPhotoH = tileLand ? this.currentPreset.widthMm : this.currentPreset.heightMm;
-        const maxColsFit = Math.max(1, Math.floor((usableW + gap) / (effPhotoW + gap)));
-        const maxRowsFit = Math.max(1, Math.floor(((sheetHeightMm - 18) + gap) / (effPhotoH + gap)));
-        return { sheetWidthMm, sheetHeightMm, maxColsFit, maxRowsFit, effPhotoW, effPhotoH };
-    }
-
-    /**
-     * Generate Print Sheet (A4 / 4x6 / 5x7) respecting exact Photos-Per-Row (এক লাইনে কয়টা ছবি) & Landscape Tile Rotation
-     */
-    generatePrintSheet() {
-        const photoCanvas = this.renderCroppedPhoto();
-        if (!photoCanvas) return null;
-
-        const dpi = 300;
-        const { sheetWidthMm, sheetHeightMm, maxRowsFit, effPhotoW, effPhotoH } = this.getPaperMetrics();
-        const tileLandscape = Boolean(this.printState.tileLandscapeOnSheet);
-
-        const sheetW = Math.round((sheetWidthMm / 25.4) * dpi);
-        const sheetH = Math.round((sheetHeightMm / 25.4) * dpi);
-
-        const sheetCanvas = document.createElement('canvas');
-        sheetCanvas.width = sheetW;
-        sheetCanvas.height = sheetH;
-        const ctx = sheetCanvas.getContext('2d');
-
-        // Pure crisp white photographic / A4 paper
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, sheetW, sheetH);
-
-        let photoW = Math.round((effPhotoW / 25.4) * dpi);
-        let photoH = Math.round((effPhotoH / 25.4) * dpi);
-        let gapPx = Math.round(((this.printState.gapMm || 3.5) / 25.4) * dpi);
-        const marginPx = Math.round(((this.printState.marginMm || 6) / 25.4) * dpi);
-
-        const desiredCols = Math.max(1, parseInt(this.printState.photosPerRow) || (tileLandscape ? 4 : 5));
-        const usableW = sheetW - marginPx * 2;
-
-        // Ensure exact desiredCols photos fit cleanly in one horizontal row
-        const reqWidthWithGap = desiredCols * photoW + (desiredCols - 1) * gapPx;
-        if (reqWidthWithGap > usableW) {
-            // First try reducing gap slightly, then scale down uniformly only if user forced many per line
-            const minGap = Math.round((1.5 / 25.4) * dpi);
-            if (desiredCols * photoW + (desiredCols - 1) * minGap <= usableW) {
-                gapPx = Math.max(minGap, Math.floor((usableW - desiredCols * photoW) / Math.max(1, desiredCols - 1)));
-            } else {
-                const shrink = usableW / reqWidthWithGap;
-                photoW = Math.round(photoW * shrink);
-                photoH = Math.round(photoH * shrink);
-                gapPx = Math.max(8, Math.round(gapPx * shrink));
+        const metrics = { sheetWidthMm, sheetHeightMm, effPhotoW, effPhotoH, tiles: [], marks: [] };
+        const mark = showCutLines ? 1.5 : 0;
+        if (![margin, gap].every(value => Number.isFinite(value) && value >= 0 && value <= 100)
+            || (showCutLines && (margin < mark || gap < mark * 2))) {
+            return { ...metrics, error: 'মার্জিন ও ফাঁক ০–১০০ মিমি দিন। কাট মার্কের জন্য অন্তত ১.৫ মিমি মার্জিন ও ৩ মিমি ফাঁক দিন।' };
+        }
+        const cols = Number(this.printState.photosPerRow);
+        const maxColsFit = Math.floor((sheetWidthMm - 2 * margin + gap + 1e-8) / (effPhotoW + gap));
+        const maxRowsFit = Math.floor((sheetHeightMm - 2 * margin + gap + 1e-8) / (effPhotoH + gap));
+        const rows = this.printState.rowCount === 'full' ? maxRowsFit : Number(this.printState.rowCount);
+        if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
+            cols > maxColsFit || rows > maxRowsFit) {
+            return { ...metrics, error: `এই মাপে যতগুলো ছবি চেয়েছেন তা ফিট হয় না। সর্বোচ্চ ${Math.max(0, maxColsFit)}টি × ${Math.max(0, maxRowsFit)} সারি।` };
+        }
+        const left = (sheetWidthMm - (cols * effPhotoW + (cols - 1) * gap)) / 2;
+        const top = (sheetHeightMm - (rows * effPhotoH + (rows - 1) * gap)) / 2;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+            const x = left + c * (effPhotoW + gap), y = top + r * (effPhotoH + gap);
+            metrics.tiles.push({ x, y });
+            if (mark) for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+                const cx = dx < 0 ? x : x + effPhotoW, cy = dy < 0 ? y : y + effPhotoH;
+                metrics.marks.push([cx, cy, cx + dx * mark, cy], [cx, cy, cx, cy + dy * mark]);
             }
         }
-
-        const rows = this.printState.rowCount === 'full'
-            ? Math.max(1, Math.floor((sheetH - marginPx * 2 + gapPx) / (photoH + gapPx)))
-            : Math.min(maxRowsFit + 2, Math.max(1, parseInt(this.printState.rowCount) || 2));
-
-        const totalPhotos = rows * desiredCols;
-        const totalGridW = desiredCols * photoW + (desiredCols - 1) * gapPx;
-        const startX = (sheetW - totalGridW) / 2;
-        const startY = marginPx + Math.round(dpi * 0.08);
-
-        let drawn = 0;
-        for (let r = 0; r < rows; r++) {
-            const py = startY + r * (photoH + gapPx);
-            if (py + photoH > sheetH - marginPx) break;
-
-            for (let c = 0; c < desiredCols; c++) {
-                if (drawn >= totalPhotos) break;
-                const px = startX + c * (photoW + gapPx);
-
-                if (tileLandscape) {
-                    ctx.save();
-                    ctx.translate(px + photoW / 2, py + photoH / 2);
-                    ctx.rotate(Math.PI / 2);
-                    ctx.drawImage(photoCanvas, -photoH / 2, -photoW / 2, photoH, photoW);
-                    ctx.restore();
-                } else {
-                    ctx.drawImage(photoCanvas, px, py, photoW, photoH);
-                }
-
-                if (this.printState.hasBorder) {
-                    ctx.strokeStyle = '#cbd5e1';
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(px, py, photoW, photoH);
-                }
-
-                if (this.printState.showCutLines) {
-                    this.drawCuttingMarks(ctx, px, py, photoW, photoH, gapPx);
-                }
-                drawn++;
-            }
-        }
-
-        // Studio Print Sheet Footer
-        ctx.fillStyle = '#64748b';
-        ctx.font = `bold ${Math.round(dpi * 0.042)}px sans-serif`;
-        ctx.fillText(
-            `camlab Print Studio | ${this.currentPreset.name_en} | ${desiredCols} Photos/Row • ${drawn} Total • 300 DPI`,
-            Math.max(marginPx, startX),
-            sheetH - Math.round(dpi * 0.12)
-        );
-
-        return sheetCanvas;
+        return { ...metrics, cols, rows };
     }
 
-    drawCuttingMarks(ctx, x, y, w, h, gap) {
-        ctx.save();
-        ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 5]);
+    getPrintTile() {
+        const photo = this.renderCroppedPhoto();
+        if (!photo || !this.printState.tileLandscapeOnSheet) return photo;
+        const rotated = document.createElement('canvas');
+        rotated.width = photo.height;
+        rotated.height = photo.width;
+        const ctx = rotated.getContext('2d');
+        ctx.translate(rotated.width, 0);
+        ctx.rotate(Math.PI / 2);
+        ctx.drawImage(photo, 0, 0);
+        return rotated;
+    }
 
-        const markLen = Math.max(10, Math.min(22, gap / 2));
-
+    generatePrintSheet(layout = this.getPaperMetrics()) {
+        if (layout.error) return null;
+        const photo = this.getPrintTile();
+        if (!photo) return null;
+        const { sheetWidthMm, sheetHeightMm, effPhotoW, effPhotoH, tiles, marks } = layout;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(sheetWidthMm * 300 / 25.4);
+        canvas.height = Math.round(sheetHeightMm * 300 / 25.4);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(canvas.width / sheetWidthMm, canvas.height / sheetHeightMm);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, sheetWidthMm, sheetHeightMm);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 0.15;
+        for (const { x, y } of tiles) {
+            ctx.drawImage(photo, x, y, effPhotoW, effPhotoH);
+            if (this.printState.hasBorder) ctx.strokeRect(x, y, effPhotoW, effPhotoH);
+        }
         ctx.beginPath();
-        ctx.moveTo(x - markLen, y); ctx.lineTo(x, y);
-        ctx.moveTo(x, y - markLen); ctx.lineTo(x, y);
-
-        ctx.moveTo(x + w, y); ctx.lineTo(x + w + markLen, y);
-        ctx.moveTo(x + w, y - markLen); ctx.lineTo(x + w, y);
-
-        ctx.moveTo(x - markLen, y + h); ctx.lineTo(x, y + h);
-        ctx.moveTo(x, y + h); ctx.lineTo(x, y + h + markLen);
-
-        ctx.moveTo(x + w, y + h); ctx.lineTo(x + w + markLen, y + h);
-        ctx.moveTo(x + w, y + h); ctx.lineTo(x + w, y + h + markLen);
-
+        for (const [x1, y1, x2, y2] of marks) {
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+        }
         ctx.stroke();
-        ctx.restore();
+        return canvas;
     }
+
+    downloadExactPrintPDF(layout) {
+        if (layout.error) throw new Error(layout.error);
+        const PDF = globalThis.jspdf?.jsPDF;
+        if (!PDF) throw new Error('PDF টুল লোড হয়নি। অফলাইন প্যাক প্রস্তুত করে আবার চেষ্টা করুন।');
+        const photo = this.getPrintTile();
+        if (!photo) return;
+        const { sheetWidthMm, sheetHeightMm, effPhotoW, effPhotoH, tiles, marks } = layout;
+        const pdf = new PDF({ unit: 'mm', format: [sheetWidthMm, sheetHeightMm],
+            orientation: sheetWidthMm > sheetHeightMm ? 'landscape' : 'portrait', precision: 6 });
+        // Tell PDF viewers not to scale by default; the printer's Actual Size setting still controls output.
+        pdf.viewerPreferences({ PrintScaling: 'None' });
+        pdf.setDrawColor('#64748b');
+        pdf.setLineWidth(0.15);
+        const jpeg = photo.toDataURL('image/jpeg', 0.96);
+        for (const { x, y } of tiles) {
+            pdf.addImage(jpeg, 'JPEG', x, y, effPhotoW, effPhotoH, 'passport-photo');
+            if (this.printState.hasBorder) pdf.rect(x, y, effPhotoW, effPhotoH);
+        }
+        for (const mark of marks) pdf.line(...mark);
+        pdf.save('CamLab_Passport_Print.pdf');
+    }
+
+    savePrintSettings() {
+        if (this.getPaperMetrics().error) return false;
+        const { id, widthMm, heightMm } = this.currentPreset;
+        try {
+            localStorage.setItem('camlab-passport-print-v1', JSON.stringify({
+                id, widthMm, heightMm, print: this.printState
+            }));
+            return true;
+        } catch { return false; }
+    }
+
+    restorePrintSettings() {
+        try {
+            const saved = JSON.parse(localStorage.getItem('camlab-passport-print-v1') || 'null');
+            if (!saved?.print || ![saved.widthMm, saved.heightMm].every(n => Number.isFinite(n) && n >= 12 && n <= 250)) return false;
+            const defaults = this.printState;
+            const restored = Object.fromEntries(Object.entries(defaults).map(([key, value]) =>
+                [key, typeof saved.print[key] === typeof value || (key === 'rowCount' && typeof saved.print[key] === 'string')
+                    ? saved.print[key] : value]));
+            if (!['A4', '4x6', '5x7', 'legal', 'custom'].includes(restored.paperSize)
+                || !['portrait', 'landscape'].includes(restored.sheetOrientation)) return false;
+            const prevPreset = this.currentPreset, prevBg = this.state.bgColor;
+            this.printState = restored;
+            this.state.photoOrientation = saved.widthMm > saved.heightMm ? 'landscape' : 'portrait';
+            const id = PASSPORT_PRESETS.some(row => row.id === saved.id) ? saved.id : 'custom';
+            this.setPreset(id, saved.widthMm, saved.heightMm);
+            if (!this.getPaperMetrics().error) return true;
+            this.currentPreset = prevPreset;
+            this.state.bgColor = prevBg;
+            this.state.photoOrientation = 'portrait';
+            this.printState = defaults;
+        } catch { /* storage unavailable */ }
+        return false;
+    }
+
 }

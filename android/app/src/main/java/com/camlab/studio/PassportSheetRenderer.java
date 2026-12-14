@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 final class PassportSheetRenderer {
-    private static final float POINTS_PER_MM = 72f / 25.4f;
+    private static final float POINTS_PER_MM = PassportSheetLayout.POINTS_PER_MM;
 
     private PassportSheetRenderer() {}
 
@@ -25,6 +25,7 @@ final class PassportSheetRenderer {
 
     static void writePdf(OutputStream out, Bitmap photo, PassportSheetLayout layout,
                          boolean rotate) throws IOException {
+        if (layout.rows < 1) throw new IOException("Photo layout does not fit");
         PdfDocument closeable = new PdfDocument();
         try {
             PdfDocument.Page page = closeable.startPage(new PdfDocument.PageInfo.Builder(
@@ -61,6 +62,7 @@ final class PassportSheetRenderer {
                 float h = rotate ? layout.tileW : layout.tileH;
                 c.drawBitmap(photo, null, new RectF(0, 0, w, h), image);
                 c.restore();
+                if (!layout.cutMarks) continue;
                 float right = x + layout.tileW, bottom = y + layout.tileH;
                 for (float cx : new float[] {x, right}) {
                     for (float cy : new float[] {y, bottom}) {

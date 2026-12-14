@@ -433,11 +433,20 @@
                         <div class="cs-a4-inline-header">
                             <div>
                                 <div style="font-weight:800; font-size:0.9rem; color:var(--cs-text-white);">📄 A4 পেপার প্রিন্ট সাজানো ও লাইভ প্রিভিউ (Print Ready)</div>
-                                <div id="inline-sheet-summary" style="font-size:0.76rem; color:var(--cs-teal); margin-top:2px;">A4 পেপার (২১০ × ২৯৭ মিমি) • এক লাইনে ৫টি × ২ সারি = ১০টি ছবি</div>
+                                <div id="inline-sheet-summary" aria-live="polite" style="font-size:0.76rem; color:var(--cs-teal); margin-top:2px;">A4 পেপার (২১০ × ২৯৭ মিমি) • এক লাইনে ৫টি × ২ সারি = ১০টি ছবি</div>
                             </div>
                             <button type="button" id="btn-direct-print-passport" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); font-weight:700;">🖨️ সরাসরি প্রিন্ট আউট (A4 Print)</button>
                         </div>
 
+                        <div class="cs-sheet-orient-bar">
+                            <button type="button" class="cs-icon-btn" id="passport-a4-four-preset">A4 ল্যান্ডস্কেপ · ৪টি/সারি · 1.48 × 1.98 in</button>
+                            <button type="button" class="cs-icon-btn" id="passport-print-save">সেটিংস সেভ</button>
+                            <button type="button" class="cs-icon-btn" id="passport-print-last">Last Size</button>
+                            <label>মার্জিন (mm) <input id="passport-print-margin" class="cs-input-clean" type="number" min="0" max="100" step="any" value="6" style="width:72px"></label>
+                            <label>সমান ফাঁক (mm) <input id="passport-print-gap" class="cs-input-clean" type="number" min="0" max="100" step="any" value="3.5" style="width:72px"></label>
+                        </div>
+                        <small id="passport-print-status" role="status"></small>
+                        <p style="font-size:0.75rem;">সঠিক মাপে প্রিন্টের জন্য PDF খুলে Actual Size / 100% দিন। Fit to page বন্ধ রাখুন।</p>
                         <div class="cs-a4-inline-controls">
                             <div>
                                 <label>পেপারের সাইজ</label>
@@ -455,7 +464,7 @@
                                     <option value="2">২ টি (প্রতি লাইনে)</option>
                                     <option value="3">৩ টি (প্রতি লাইনে)</option>
                                     <option value="4">৪ টি (প্রতি লাইনে)</option>
-                                    <option value="5" selected>৫ টি (প্রতি লাইনে — A4 বেস্ট)</option>
+                                    <option value="5" selected>৫ টি (প্রতি লাইনে)</option>
                                     <option value="6">৬ টি (প্রতি লাইনে)</option>
                                     <option value="7">৭ টি (প্রতি লাইনে)</option>
                                     <option value="8">৮ টি (প্রতি লাইনে)</option>
@@ -521,8 +530,8 @@
                         </div>
 
                         <div id="custom-size-inputs" style="display:none; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
-                            <input type="number" id="custom-width" placeholder="প্রস্থ (মিমি)" value="35" class="cs-input-clean">
-                            <input type="number" id="custom-height" placeholder="উচ্চতা (মিমি)" value="45" class="cs-input-clean">
+                            <input type="number" id="custom-width" step="any" placeholder="প্রস্থ (মিমি)" value="35" class="cs-input-clean">
+                            <input type="number" id="custom-height" step="any" placeholder="উচ্চতা (মিমি)" value="45" class="cs-input-clean">
                         </div>
                     </div>
 
@@ -1509,7 +1518,7 @@
                         <option value="2">২ টি (প্রতি লাইনে)</option>
                         <option value="3">৩ টি (প্রতি লাইনে)</option>
                         <option value="4">৪ টি (প্রতি লাইনে)</option>
-                        <option value="5" selected>৫ টি (প্রতি লাইনে — A4 বেস্ট)</option>
+                        <option value="5" selected>৫ টি (প্রতি লাইনে)</option>
                         <option value="6">৬ টি (প্রতি লাইনে)</option>
                         <option value="7">৭ টি (প্রতি লাইনে)</option>
                         <option value="8">৮ টি (প্রতি লাইনে)</option>

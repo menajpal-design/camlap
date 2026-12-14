@@ -18,3 +18,5 @@ This records the existing product against the 20 requested features. It is not a
 - [Web real-camera SmartDoc benchmark](SMARTDOC.md)
 - [Phase 4 offline translation model shortlist](TRANSLATION-EVALUATION.md)
 - [Phase 4 editable structure and grid OCR](PHASE-4.md)
+
+- [Passport photo exact-size print layout](PHASE-5-PASSPORT-PRINT.md)

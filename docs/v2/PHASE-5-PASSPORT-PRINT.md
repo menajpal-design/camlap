@@ -1,0 +1,11 @@
+# Passport photo printing: exact dimensions
+
+The preset lays out four upright 1.48 × 1.98 inch photos (37.592 × 50.292 mm) per row on landscape A4 (297 × 210 mm). The sheet is landscape; individual portraits are not rotated. Use A4 and **Actual Size / 100%**, not “Fit to page.” Printer driver limits and hard margins can affect the physical output; check a print with a ruler before production use.
+
+| Platform | Implemented path and evidence |
+| --- | --- |
+| Web | A landscape-A4 preset keeps four exact-size upright photos per row. Preview and vector-tile PDF share the same layout; saved Last Size restores dimensions and print choices. Chromium verifies the downloaded PDF's page box, 12 exact-size photo placements, custom equal spacing and 96 vector cut segments. Unsupported arrangements refuse export rather than shrink. Browser print settings still must be set to 100%. |
+| Android | The existing photo layout now lets users set margins, equal gaps and cut marks and restore them with Last Size. Preview, PDF, and native printing share the geometry. The host test checks at point scale and rejects impossible configurations; the debug APK is build/signature verified. Android's PDF backend rounds the page bounding box to whole points (842 × 595) while the photo rectangles retain their fractional point dimensions. Native device PDF serialization and printer behavior are unverified. |
+| Windows | Passport Studio's exact A4 PDF action fits four portraits per row with equal spacing and configurable margins, rows and cut marks. Last Size is saved after a successful PDF export. The existing print and vault tools are unchanged. The host PDF test uses the production writer; independent inspection verified the page box, twelve 106.56 × 142.56 point placements on the default three-row sheet, and lossless image pixels. Windows UI interaction and physical printing are unverified. |
+
+If a requested arrangement does not fit, change dimensions, margins, spacing or row count instead of scaling the finished PDF. The original source image and stored documents are not overwritten. This print work does not claim cross-platform foreground-segmentation accuracy, printer compatibility, or full passport/ID scanner parity.

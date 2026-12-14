@@ -61,6 +61,9 @@ public class PassportStudioActivity extends AppCompatActivity {
     private boolean tileLandscapeOnSheet = false;
 
     private int photosPerRow = 4;
+    private float sheetMargin = PassportSheetLayout.MARGIN;
+    private float sheetGap = PassportSheetLayout.GAP;
+    private boolean sheetCutMarks = true;
     private int rowsCount = 1; // 0 = full sheet
 
     private ImageView ivSingle;
@@ -218,6 +221,7 @@ public class PassportStudioActivity extends AppCompatActivity {
             reRenderPassport();
         });
         findViewById(R.id.btn_bg_custom).setOnClickListener(v -> pickColor());
+        findViewById(R.id.btn_pp_sheet_spacing).setOnClickListener(v -> chooseSheetSpacing());
         findViewById(R.id.btn_pp_four_a4).setOnClickListener(v -> applyFourA4());
         findViewById(R.id.btn_pp_last_size).setOnClickListener(v -> restoreLastSize());
 
@@ -570,11 +574,61 @@ public class PassportStudioActivity extends AppCompatActivity {
         reRenderPassport();
     }
 
+    private void chooseSheetSpacing() {
+        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, 0, pad, 0);
+        EditText margin = addSpacingField(content, "মার্জিন (mm)", sheetMargin);
+        EditText gap = addSpacingField(content, "ছবির ফাঁক (mm)", sheetGap);
+        android.widget.CheckBox marks = new android.widget.CheckBox(this);
+        marks.setText("কাটার দাগ");
+        marks.setChecked(sheetCutMarks);
+        content.addView(marks);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("প্রিন্ট লেআউট")
+                .setView(content).setNegativeButton("বাতিল", null)
+                .setPositiveButton("প্রয়োগ", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            float m, g;
+            try {
+                m = Float.parseFloat(margin.getText().toString().trim().replace(',', '.'));
+                g = Float.parseFloat(gap.getText().toString().trim().replace(',', '.'));
+            } catch (NumberFormatException ex) {
+                gap.setError("দুই ঘরেই মিলিমিটারে সংখ্যা দিন");
+                return;
+            }
+            if (!PassportSheetLayout.validSpacing(m, g, marks.isChecked())) {
+                gap.setError(marks.isChecked() ? "মার্জিন ১.৫–৩০, ফাঁক ৩–৩০ mm" : "মার্জিন ও ফাঁক ০–৩০ mm");
+                return;
+            }
+            sheetMargin = m;
+            sheetGap = g;
+            sheetCutMarks = marks.isChecked();
+            dialog.dismiss();
+            reRenderSheetOnly();
+        }));
+        dialog.show();
+    }
+
+    private EditText addSpacingField(android.widget.LinearLayout content, String label, float value) {
+        TextView hint = new TextView(this);
+        hint.setText(label);
+        content.addView(hint);
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        field.setText(Float.toString(value));
+        content.addView(field);
+        return field;
+    }
+
     private void rememberSize() {
         lastSize.edit().putFloat("pw", photoMmW).putFloat("ph", photoMmH)
                 .putFloat("sw", sheetMmW).putFloat("sh", sheetMmH)
                 .putInt("cols", photosPerRow).putInt("rows", rowsCount)
-                .putBoolean("rotate", tileLandscapeOnSheet).apply();
+                .putBoolean("rotate", tileLandscapeOnSheet)
+                .putFloat("margin", sheetMargin).putFloat("gap", sheetGap)
+                .putBoolean("cutMarks", sheetCutMarks).apply();
     }
 
     private void restoreLastSize() {
@@ -593,12 +647,23 @@ public class PassportStudioActivity extends AppCompatActivity {
         photosPerRow = lastSize.getInt("cols", 4);
         rowsCount = lastSize.getInt("rows", 1);
         tileLandscapeOnSheet = lastSize.getBoolean("rotate", false);
+        float margin = lastSize.getFloat("margin", PassportSheetLayout.MARGIN);
+        float gap = lastSize.getFloat("gap", PassportSheetLayout.GAP);
+        boolean marks = lastSize.getBoolean("cutMarks", true);
+        if (!PassportSheetLayout.validSpacing(margin, gap, marks)) {
+            margin = PassportSheetLayout.MARGIN;
+            gap = PassportSheetLayout.GAP;
+            marks = true;
+        }
+        sheetMargin = margin;
+        sheetGap = gap;
+        sheetCutMarks = marks;
         syncSizing();
     }
 
     private PassportSheetLayout currentLayout() {
         return new PassportSheetLayout(sheetMmW, sheetMmH, photoMmW, photoMmH,
-                photosPerRow, rowsCount, tileLandscapeOnSheet);
+                photosPerRow, rowsCount, tileLandscapeOnSheet, sheetMargin, sheetGap, sheetCutMarks);
     }
 
     private void refreshActionAvailability() {

@@ -633,6 +633,13 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <Button
+                    android:id="@+id/btn_pp_sheet_spacing"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="মার্জিন, ফাঁক ও কাটার দাগ"
+                    android:textAllCaps="false" />
+
                 <TextView
                     android:id="@+id/tv_sheet_summary"
                     android:layout_width="match_parent"

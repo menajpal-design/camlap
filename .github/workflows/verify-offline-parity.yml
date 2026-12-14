@@ -63,6 +63,7 @@ jobs:
           node js/tests/document-whitening.cjs
           node js/tests/paper-copy.cjs
           node js/tests/full-resolution-image.cjs
+          node js/tests/passport-print.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
@@ -154,6 +155,9 @@ jobs:
         run: dotnet run --project desktop/tests/whitening/WhiteningSmoke.csproj --configuration Release
       - name: Verify ruled table geometry and native bilingual Excel export
         run: dotnet run --project desktop/tests/table-ocr/TableOcrSmoke.csproj --configuration Release -- --tessdata models/tessdata
+      - name: Verify exact-size A4 passport PDF
+        shell: pwsh
+        run: dotnet run --project desktop/tests/passport-print/PassportPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP passport-print-smoke.pdf)
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

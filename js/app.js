@@ -3405,16 +3405,15 @@ function onPassportImageLoaded(analysis) {
 
 function getPrintSheetLayoutSummaryText() {
     const ps = passportStudio.printState;
-    const { sheetWidthMm, sheetHeightMm, maxRowsFit } = passportStudio.getPaperMetrics();
-    const rowsUsed = ps.rowCount === 'full' ? maxRowsFit : (parseInt(ps.rowCount) || 2);
-    const cols = parseInt(ps.photosPerRow) || (ps.tileLandscapeOnSheet ? 4 : 5);
+    const { sheetWidthMm, sheetHeightMm, rows: rowsUsed, cols, effPhotoW, effPhotoH, error } = passportStudio.getPaperMetrics();
+    if (error) return error;
     const total = rowsUsed * cols;
     const orientBn = ps.sheetOrientation === 'landscape' ? 'ল্যান্ডস্কিপ' : 'সোজা';
     const tileBn = ps.tileLandscapeOnSheet ? ' • ছবি ল্যান্ডস্কিপ (৯০°)' : '';
     const paperLabel = ps.paperSize === 'custom'
         ? `কাস্টম (${Math.round(sheetWidthMm)}×${Math.round(sheetHeightMm)} মিমি, ${orientBn})`
         : `${ps.paperSize.toUpperCase()} (${Math.round(sheetWidthMm)}×${Math.round(sheetHeightMm)} মিমি, ${orientBn})`;
-    return `${paperLabel}${tileBn} • এক লাইনে ${cols}টি × ${rowsUsed} সারি = ${total}টি ছবি`;
+    return `${paperLabel}${tileBn} • ${effPhotoW} × ${effPhotoH} মিমি • ${cols}টি × ${rowsUsed} সারি = ${total}টি ছবি`;
 }
 
 function updateSheetOrientationAndCustomUI() {
@@ -3428,11 +3427,11 @@ function updateSheetOrientationAndCustomUI() {
     const { sheetWidthMm, sheetHeightMm } = passportStudio.getPaperMetrics();
     ['inline-sheet-w', 'modal-sheet-w'].forEach(id => {
         const el = document.getElementById(id);
-        if (el && document.activeElement !== el) el.value = Math.round(sheetWidthMm);
+        if (el && document.activeElement !== el && Number.isFinite(sheetWidthMm)) el.value = sheetWidthMm;
     });
     ['inline-sheet-h', 'modal-sheet-h'].forEach(id => {
         const el = document.getElementById(id);
-        if (el && document.activeElement !== el) el.value = Math.round(sheetHeightMm);
+        if (el && document.activeElement !== el && Number.isFinite(sheetHeightMm)) el.value = sheetHeightMm;
     });
 
     const isLand = ps.sheetOrientation === 'landscape';
@@ -3451,11 +3450,19 @@ function updateSheetOrientationAndCustomUI() {
         document.getElementById(id)?.classList.toggle('active', isTileLand);
     });
 
-    const rowStr = String(ps.photosPerRow);
-    ['inline-sheet-per-row', 'sheet-photos-per-row'].forEach(id => {
+    for (const [key, ...ids] of [
+        ['paperSize', 'inline-sheet-paper', 'sheet-paper-size'],
+        ['photosPerRow', 'inline-sheet-per-row', 'sheet-photos-per-row'],
+        ['rowCount', 'inline-sheet-rows', 'sheet-row-count'],
+        ['marginMm', 'passport-print-margin'],
+        ['gapMm', 'passport-print-gap']
+    ]) for (const id of ids) {
         const el = document.getElementById(id);
-        if (el && el.value !== rowStr) el.value = rowStr;
-    });
+        if (el && el !== document.activeElement) el.value = String(ps[key]);
+    }
+    document.getElementById('sheet-cut-lines').checked = ps.showCutLines;
+    document.getElementById('sheet-border').checked = ps.hasBorder;
+
 }
 
 function syncPrintSheetControls(source = 'inline') {
@@ -3490,18 +3497,29 @@ function exportOrPrintPassportSheet(action) {
         alert('প্রথমে একটি ছবি আপলোড বা ক্যামেরায় তুলুন!');
         return;
     }
-    const sheet = passportStudio.generatePrintSheet();
+    const layout = passportStudio.getPaperMetrics();
+    if (layout.error) {
+        showComfortToast(layout.error, '⚠️');
+        return;
+    }
+    if (action === 'pdf') {
+        try {
+            passportStudio.downloadExactPrintPDF(layout);
+            passportStudio.savePrintSettings();
+        } catch (error) {
+            showComfortToast(error.message, '⚠️');
+        }
+        return;
+    }
+    const sheet = passportStudio.generatePrintSheet(layout);
     if (!sheet) return;
-
     const paper = passportStudio.printState.paperSize;
-    const { sheetWidthMm, sheetHeightMm } = passportStudio.getPaperMetrics();
     if (action === 'jpg') {
         PDFExporter.downloadCanvasImage(sheet, `camlab_Passport_${paper}.jpg`, 'image/jpeg', 0.96);
-    } else if (action === 'pdf') {
-        PDFExporter.exportPagesToPDF([sheet], `camlab_Passport_Sheet_${paper}.pdf`, [sheetWidthMm, sheetHeightMm]);
     } else if (action === 'print') {
-        PDFExporter.printCanvasListAsPDF([sheet], `camlab Passport ${paper} Print`, `${sheetWidthMm}mm ${sheetHeightMm}mm`);
+        PDFExporter.printCanvasListAsPDF([sheet], `camlab Passport ${paper} Print`, `${layout.sheetWidthMm}mm ${layout.sheetHeightMm}mm`);
     }
+
 }
 
 function renderInlineA4SheetPreview() {
@@ -3511,7 +3529,10 @@ function renderInlineA4SheetPreview() {
     if (!inlineCanvas) return;
 
     const sheet = passportStudio.generatePrintSheet();
-    if (!sheet) return;
+    if (!sheet) {
+        inlineCanvas.width = inlineCanvas.height = 0;
+        return;
+    }
 
     inlineCanvas.width = sheet.width;
     inlineCanvas.height = sheet.height;
@@ -3754,16 +3775,8 @@ function setupPassportStudio() {
         document.getElementById(id)?.addEventListener('click', () => setSheetOrient('landscape'));
     });
 
-    // Place portrait passport photos sideways (90° landscape tile) on sheet (4/row on Portrait A4)
     const setTileOrient = (tileLandscape) => {
         passportStudio.printState.tileLandscapeOnSheet = tileLandscape;
-        if (passportStudio.printState.sheetOrientation === 'portrait') {
-            if (tileLandscape && parseInt(passportStudio.printState.photosPerRow) === 5) {
-                passportStudio.printState.photosPerRow = 4;
-            } else if (!tileLandscape && parseInt(passportStudio.printState.photosPerRow) === 4) {
-                passportStudio.printState.photosPerRow = 5;
-            }
-        }
         updateSheetOrientationAndCustomUI();
         renderInlineA4SheetPreview();
         if (document.getElementById('print-modal')?.classList.contains('active')) renderPrintSheetModal();
@@ -3777,8 +3790,8 @@ function setupPassportStudio() {
 
     const bindCustomSheetInputs = (wId, hId) => {
         const apply = () => {
-            const w = parseFloat(document.getElementById(wId)?.value) || 210;
-            const h = parseFloat(document.getElementById(hId)?.value) || 297;
+            const w = document.getElementById(wId).valueAsNumber;
+            const h = document.getElementById(hId).valueAsNumber;
             passportStudio.printState.paperSize = 'custom';
             passportStudio.printState.customSheetWidthMm = w;
             passportStudio.printState.customSheetHeightMm = h;
@@ -3792,6 +3805,46 @@ function setupPassportStudio() {
     };
     bindCustomSheetInputs('inline-sheet-w', 'inline-sheet-h');
     bindCustomSheetInputs('modal-sheet-w', 'modal-sheet-h');
+    const applySizeUI = () => {
+        const preset = passportStudio.currentPreset;
+        presetSelect.value = preset.id;
+        document.getElementById('custom-size-inputs').style.display = preset.id === 'custom' ? 'grid' : 'none';
+        document.getElementById('custom-width').value = preset.widthMm;
+        document.getElementById('custom-height').value = preset.heightMm;
+        document.getElementById('btn-photo-orient-portrait').classList.toggle('active', preset.widthMm <= preset.heightMm);
+        document.getElementById('btn-photo-orient-landscape').classList.toggle('active', preset.widthMm > preset.heightMm);
+        updateSheetOrientationAndCustomUI();
+        updatePassportCanvasView();
+    };
+    const printStatus = document.getElementById('passport-print-status');
+    document.getElementById('passport-a4-four-preset').addEventListener('click', () => {
+        passportStudio.setPreset('custom', 37.592, 50.292);
+        Object.assign(passportStudio.printState, { paperSize: 'A4', sheetOrientation: 'landscape',
+            tileLandscapeOnSheet: false, photosPerRow: 4, rowCount: 'full', marginMm: 6, gapMm: 3.5, showCutLines: true });
+        applySizeUI();
+        printStatus.textContent = passportStudio.savePrintSettings()
+            ? 'A4 সেটিংস Last Size-এ সেভ হয়েছে।' : 'A4 সেটিংস প্রয়োগ হয়েছে, তবে সেভ করা যায়নি।';
+    });
+    document.getElementById('passport-print-save').addEventListener('click', () => {
+        printStatus.textContent = passportStudio.getPaperMetrics().error ||
+            (passportStudio.savePrintSettings() ? 'Last Size সেভ হয়েছে।' : 'সেটিংস সেভ করা যায়নি।');
+    });
+    document.getElementById('passport-print-last').addEventListener('click', () => {
+        if (passportStudio.restorePrintSettings()) {
+            applySizeUI();
+            printStatus.textContent = 'Last Size প্রয়োগ করা হয়েছে।';
+        } else printStatus.textContent = 'কোনো সেভ করা সেটিংস নেই।';
+    });
+    for (const [id, key] of [['passport-print-margin', 'marginMm'], ['passport-print-gap', 'gapMm']]) {
+        document.getElementById(id).addEventListener('input', event => {
+            passportStudio.printState[key] = event.target.valueAsNumber;
+            printStatus.textContent = '';
+            renderInlineA4SheetPreview();
+        });
+    }
+    if (passportStudio.restorePrintSettings()) applySizeUI();
+    else renderInlineA4SheetPreview();
+
     updateSheetOrientationAndCustomUI();
 
     document.getElementById('sheet-cut-lines')?.addEventListener('change', (e) => {
@@ -3816,7 +3869,11 @@ function setupPassportStudio() {
 
 function updatePassportCanvasView() {
     const previewCanvas = document.getElementById('passport-canvas');
-    if (!previewCanvas || !passportStudio.rawImage) return;
+    if (!previewCanvas) return;
+    if (!passportStudio.rawImage) {
+        renderInlineA4SheetPreview();
+        return;
+    }
 
     const cropped = passportStudio.renderCroppedPhoto();
     if (!cropped) return;
@@ -3897,9 +3954,9 @@ function renderPrintSheetModal() {
     const container = document.getElementById('print-sheet-preview-wrap');
     const summaryEl = document.getElementById('sheet-modal-summary');
     if (summaryEl) summaryEl.textContent = getPrintSheetLayoutSummaryText();
-    if (!sheetCanvas || !container) return;
-
-    container.innerHTML = '';
+    if (!container) return;
+    container.replaceChildren();
+    if (!sheetCanvas) return;
     sheetCanvas.style.maxWidth = '100%';
     sheetCanvas.style.maxHeight = '450px';
     sheetCanvas.style.boxShadow = '0 8px 24px rgba(0,0,0,0.3)';
