@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.util.Base64;
 import android.util.Base64OutputStream;
+import android.util.JsonReader;
+import android.util.JsonToken;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -16,12 +18,15 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -667,54 +672,142 @@ public final class DocumentStore {
      * Restores documents & folders from a .camlab.json backup Uri. Returns count of restored docs.
      */
     public static int importBackupJson(Context ctx, Uri uri) throws Exception {
-        byte[] raw;
-        try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
-            if (is == null) return 0;
-            raw = readAllBytes(is);
+        final JSONObject root;
+        try (InputStream input = ctx.getContentResolver().openInputStream(uri)) {
+            String archive = LegacyBackupRestore.readArchive(input);
+            try (JsonReader reader = new JsonReader(new StringReader(archive))) {
+                reader.setLenient(false);
+                reader.skipValue();
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("ব্যাকআপ JSON যাচাই করা যায়নি।");
+            }
+            root = new JSONObject(archive);
         }
-        JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-        int restored = 0;
+        if (!"camlab".equals(root.opt("app")) || !Integer.valueOf(1).equals(root.opt("version"))) {
+            throw new IOException("এটি সমর্থিত Cam Lab v1 ব্যাকআপ নয়।");
+        }
+        JSONArray archiveFolders = root.getJSONArray("folders");
+        JSONArray archivedDocs = root.getJSONArray("docs");
+        if (archiveFolders.length() > LegacyBackupRestore.MAX_DOCUMENTS
+                || archivedDocs.length() > LegacyBackupRestore.MAX_DOCUMENTS) {
+            throw new IOException("ব্যাকআপে সমর্থিত সংখ্যার চেয়ে বেশি ডকুমেন্ট বা ফোল্ডার আছে।");
+        }
+
+        List<String> folderNames = new ArrayList<>();
+        for (int i = 0; i < archiveFolders.length(); i++) {
+            folderNames.add(requiredText(archiveFolders.get(i), 250));
+        }
         synchronized (LOCK) {
             ensureLoaded(ctx);
-            JSONArray fArr = root.optJSONArray("folders");
-            if (fArr != null) {
-                for (int i = 0; i < fArr.length(); i++) {
-                    String fn = fArr.optString(i, "").trim();
-                    if (!fn.isEmpty() && !folders.contains(fn)) folders.add(fn);
-                }
-            }
-            JSONArray dArr = root.optJSONArray("docs");
-            if (dArr != null) {
-                for (int i = 0; i < dArr.length(); i++) {
-                    JSONObject o = dArr.optJSONObject(i);
-                    if (o == null) continue;
-                    DocItem item = DocItem.fromJson(o);
-                    if (getById(ctx, item.id) != null) {
-                        item.id = "doc_" + System.currentTimeMillis() + "_" + i;
+            if (indexReadFailed) throw new IOException("বর্তমান লাইব্রেরি পড়া যায়নি। রিস্টোর করা হয়নি।");
+            File filesDir = ctx.getFilesDir();
+            try (LegacyBackupRestore staged = new LegacyBackupRestore(filesDir, new File(filesDir, DOCS_DIR))) {
+                Set<String> seenArchiveIds = new HashSet<>();
+                Set<String> occupied = new HashSet<>();
+                for (DocItem item : docs) occupied.add(item.id);
+                List<String> newIds = new ArrayList<>();
+                List<DocItem> imported = new ArrayList<>();
+                int totalPages = 0;
+                for (int i = 0; i < archivedDocs.length(); i++) {
+                    JSONObject metadata = archivedDocs.getJSONObject(i);
+                    String originalId = requiredText(metadata.get("id"), 128);
+                    if (!LegacyBackupRestore.safeId(originalId) || !seenArchiveIds.add(originalId)) {
+                        throw new IOException("ব্যাকআপের ডকুমেন্ট আইডি অবৈধ বা পুনরাবৃত্ত।");
                     }
-                    JSONArray pageData = o.optJSONArray("pageDataB64");
-                    if (pageData != null && pageData.length() > 0) {
-                        List<String> newNames = new ArrayList<>();
-                        File dir = getDocDir(ctx, item.id);
-                        for (int j = 0; j < pageData.length(); j++) {
-                            String b64 = pageData.optString(j, "");
-                            if (b64.isEmpty()) continue;
-                            byte[] imgBytes = Base64.decode(b64, Base64.DEFAULT);
-                            String pname = "p_" + j + "_" + System.currentTimeMillis() + ".jpg";
-                            try (FileOutputStream fos = new FileOutputStream(new File(dir, pname))) {
-                                fos.write(imgBytes);
-                                newNames.add(pname);
-                            } catch (Exception ignored) {}
-                        }
-                        item.pages = newNames;
+                    requiredText(metadata.get("title"), 1024);
+                    Object locked = metadata.get("locked"), trashed = metadata.get("trashed");
+                    if (!(locked instanceof Boolean) || !(trashed instanceof Boolean)) {
+                        throw new IOException("ব্যাকআপের লক বা ট্র্যাশের তথ্য যাচাই করা যায়নি।");
                     }
-                    docs.add(0, item);
-                    restored++;
+                    if (Boolean.TRUE.equals(locked) && getMasterPin(ctx).isEmpty()) {
+                        throw new IOException("লক করা ডকুমেন্ট রিস্টোরের আগে নতুন মাস্টার পিন সেট করুন।");
+                    }
+                    JSONArray names = metadata.getJSONArray("pages");
+                    JSONArray images = metadata.getJSONArray("pageDataB64");
+                    totalPages += names.length();
+                    if (names.length() == 0 || names.length() != images.length()
+                            || totalPages > LegacyBackupRestore.MAX_PAGES) {
+                        throw new IOException("ব্যাকআপের পেজ অসম্পূর্ণ বা সীমার বাইরে। কিছু রিস্টোর হয়নি।");
+                    }
+                    DocItem item = DocItem.fromJson(metadata);
+                    String id = originalId;
+                    while (occupied.contains(id) || staged.targetExists(id)) id = "doc_" + UUID.randomUUID();
+                    item.id = id;
+                    staged.stageDocument(id);
+                    List<String> pageFiles = new ArrayList<>();
+                    for (int page = 0; page < names.length(); page++) {
+                        String name = requiredText(names.get(page), 184);
+                        Object encoded = images.get(page);
+                        if (!(encoded instanceof String)) throw new IOException("ব্যাকআপের একটি পেজ পড়া যায়নি।");
+                        byte[] decoded = decodeBackupPage((String) encoded);
+                        staged.stagePage(id, name, decoded);
+                        pageFiles.add(name);
+                    }
+                    item.pages = pageFiles;
+                    occupied.add(id);
+                    newIds.add(id);
+                    imported.add(item);
                 }
+                List<String> oldFolders = new ArrayList<>(folders);
+                staged.commit(newIds, () -> {
+                    for (String name : folderNames) if (!folders.contains(name)) folders.add(name);
+                    docs.addAll(0, imported);
+                    if (saveInternal(ctx)) return true;
+                    docs.removeAll(imported);
+                    folders.clear();
+                    folders.addAll(oldFolders);
+                    return false;
+                });
+                return imported.size();
             }
-            saveInternal(ctx);
         }
-        return restored;
+    }
+
+    private static String requiredText(Object value, int limit) throws IOException {
+        if (!(value instanceof String)) throw new IOException("ব্যাকআপের তথ্য যাচাই করা যায়নি।");
+        String text = (String) value;
+        if (text.trim().isEmpty() || text.length() > limit) throw new IOException("ব্যাকআপের তথ্য সীমার বাইরে।");
+        return text;
+    }
+
+    private static byte[] decodeBackupPage(String value) throws IOException {
+        if (value.length() < 8 || (value.length() & 3) != 0
+                || (long) value.length() > 4L * ((LegacyBackupRestore.MAX_PAGE + 2) / 3)) {
+            throw new IOException("ব্যাকআপের পেজের আকার সমর্থিত নয়।");
+        }
+        int end = value.length();
+        if (value.charAt(end - 1) == '=') end--;
+        if (value.charAt(end - 1) == '=') end--;
+        for (int i = 0; i < end; i++) {
+            char c = value.charAt(i);
+            if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z')
+                    && !(c >= '0' && c <= '9') && c != '+' && c != '/') {
+                throw new IOException("ব্যাকআপের একটি পেজ ক্ষতিগ্রস্ত।");
+            }
+        }
+        byte[] data;
+        try { data = Base64.decode(value, Base64.DEFAULT); }
+        catch (IllegalArgumentException error) { throw new IOException("ব্যাকআপের একটি পেজ ক্ষতিগ্রস্ত।", error); }
+        if (data.length < 8 || data.length > LegacyBackupRestore.MAX_PAGE
+                || (data[0] & 255) != 255 || (data[1] & 255) != 216
+                || (data[data.length - 2] & 255) != 255 || (data[data.length - 1] & 255) != 217) {
+            throw new IOException("ব্যাকআপের একটি সম্পূর্ণ JPEG পেজ পাওয়া যায়নি।");
+        }
+        BitmapFactory.Options dimensions = new BitmapFactory.Options();
+        dimensions.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, dimensions);
+        if (dimensions.outWidth <= 0 || dimensions.outHeight <= 0
+                || (long) dimensions.outWidth * dimensions.outHeight > 40_000_000L) {
+            throw new IOException("ব্যাকআপের JPEG পেজ খোলা যায়নি।");
+        }
+        BitmapFactory.Options sample = new BitmapFactory.Options();
+        sample.inSampleSize = 1;
+        while (Math.max(dimensions.outWidth, dimensions.outHeight) / sample.inSampleSize > 512) {
+            sample.inSampleSize *= 2;
+        }
+        Bitmap decoded = BitmapFactory.decodeByteArray(data, 0, data.length, sample);
+        if (decoded == null) throw new IOException("ব্যাকআপের JPEG পেজ খোলা যায়নি।");
+        decoded.recycle();
+        return data;
     }
 
     private static void deleteRecursive(File f) {

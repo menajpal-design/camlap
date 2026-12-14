@@ -1460,7 +1460,10 @@ public class MainActivity extends AppCompatActivity {
                     try {
                         File f = DocumentStore.exportBackupJson(this);
                         runOnUiThread(() -> {
-                            Toast.makeText(this, "✅ ব্যাকআপ তৈরি হয়েছে: " + f.getName(), Toast.LENGTH_LONG).show();
+                            String message = f.length() > LegacyBackupRestore.MAX_ARCHIVE
+                                    ? "ব্যাকআপ তৈরি হয়েছে। ফাইলটি এই সংস্করণের ১২ MiB রিস্টোর সীমার চেয়ে বড়।"
+                                    : "✅ ব্যাকআপ তৈরি হয়েছে: " + f.getName();
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                             NativePdfUtils.shareFile(this, f, "application/json");
                         });
                     } catch (Exception e) {
@@ -1469,8 +1472,12 @@ public class MainActivity extends AppCompatActivity {
                 }))
                 .show());
 
-        findViewById(R.id.btn_me_backup_restore).setOnClickListener(v ->
-                backupRestoreLauncher.launch("*/*"));
+        findViewById(R.id.btn_me_backup_restore).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("পুরোনো Cam Lab ব্যাকআপ রিস্টোর")
+                .setMessage("সর্বোচ্চ ১২ MiB-এর .camlab.json ফাইল বেছে নিন। আগের ডকুমেন্টের জায়গায় কিছু লেখা হবে না। লক করা ডকুমেন্ট থাকলে আগে মাস্টার পিন সেট করুন।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("ফাইল বেছে নিন", (dialog, which) -> backupRestoreLauncher.launch("*/*"))
+                .show());
     }
 
     private void promptMasterPinSettings() {

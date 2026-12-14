@@ -105,6 +105,8 @@ jobs:
         run: sh android/tests/host/test-document-index-commit.sh
       - name: Verify Android legacy backup export without partial archive
         run: sh android/tests/host/test-legacy-backup-write.sh
+      - name: Verify Android bounded legacy backup staging and rollback
+        run: sh android/tests/host/test-legacy-backup-restore.sh
       - name: Verify Android editor control inventory and accessibility labels
         run: python3 android/tests/host/test-editor-layout.py
       - name: Verify Android transparent signature crop and stroke history
