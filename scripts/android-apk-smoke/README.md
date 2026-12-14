@@ -111,3 +111,7 @@ migration fixture must populate the old released APK on a disposable emulator,
 install the candidate with a matching signer without clearing data, and check
 synthetic entries before/after. Do not treat `adb uninstall`/fresh install as
 a migration.
+
+## Narrow editor whitening on the actual app
+
+The [first 360×480 dp API 35 diagnostic](https://github.com/menajpal-design/camlap/actions/runs/49398395334) detected a too-small image when the filter panel opened. The [corrected disposable x86_64 run](https://github.com/menajpal-design/camlap/actions/runs/49399476830) uses the verified editor code (QA source `764975d21e0b9a509bda9533f7dbe20452e30434`). The single-page tray hides only while tools are open on a short screen; closing restores Add and Arrange. Save stays visible. The actual image view with filters open measured 688×287 physical pixels at 2× density. Shadowed paper measured 160 → 255, with visible dark ink and red stamp; No filter returned the same initial samples. An independent saved-JPEG check found 255 paper, ink (34,34,34), and red stamp (192,42,53). It opened the saved copy offline after a process restart; the synthetic source PDF bytes were unchanged. This is not a diverse real-document, physical phone, camera, or printer check.
