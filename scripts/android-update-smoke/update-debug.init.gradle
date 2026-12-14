@@ -1,0 +1,26 @@
+def mode = System.getenv('CAMLAB_UPDATE_SMOKE_REVISION')
+def key = System.getenv('CAMLAB_UPDATE_SMOKE_KEYSTORE')
+def codes = [baseline:70001, candidate:70002]
+if (System.getenv('CAMLAB_DISPOSABLE_EMULATOR_QA') != '1' || !codes.containsKey(mode) ||
+    !key || !new File(key).isFile() ||
+    !(gradle.startParameter.taskNames in [[':app:assembleDebug'], ['assembleDebug']])) {
+    throw new GradleException('Explicit disposable diagnostic debug build and signer required')
+}
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        if (project.path != ':app' || project.rootProject.name != 'camlab')
+            throw new GradleException('Wrong project for diagnostic init')
+        project.extensions.getByName('androidComponents').finalizeDsl { d ->
+            if (d.defaultConfig.applicationId != 'com.camlab.studio' || d.defaultConfig.versionCode != 7)
+                throw new GradleException('Unexpected source APK identity')
+            d.defaultConfig.ndk.abiFilters.clear()
+            d.defaultConfig.ndk.abiFilters.add('x86_64')
+            d.defaultConfig.versionCode = codes[mode]
+            def signer = d.signingConfigs.getByName('debug')
+            signer.storeFile = new File(key)
+            signer.storePassword = 'android'
+            signer.keyAlias = 'camlab-update-smoke'
+            signer.keyPassword = 'android'
+        }
+    }
+}

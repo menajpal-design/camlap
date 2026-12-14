@@ -1,0 +1,76 @@
+name: QA only - Android in-place update smoke
+on:
+  push:
+    branches: [camlab/qa-android-in-place-update]
+permissions:
+  contents: read
+jobs:
+  update-smoke:
+    name: Upgrade exact Cam Lab source builds with the same temporary signer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Check KVM and install the official AOSP emulator image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdkmanager"; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          fi
+          test -x "$sdkmanager"
+          echo "CAMLAB_QA_ANDROID_TOOLS=$(dirname "$sdkmanager")" >> "$GITHUB_ENV"
+          "$sdkmanager" --install 'emulator' 'platform-tools' 'platforms;android-34' 'build-tools;36.0.0' 'system-images;android-35;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$sdkmanager" --list_installed
+      - name: Build both source snapshots with a disposable shared signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/android-update-smoke
+          old="$RUNNER_TEMP/camlab-old"
+          new="$RUNNER_TEMP/camlab-new"
+          helper="$RUNNER_TEMP/camlab-approved-ui.py"
+          git fetch --no-tags origin e0432c2755f7df89b9bc8959776ee0392005021d 32d45f068ca8a0c115fea630e1cc526347e57ec7 3c2ab6addd23cd01105f2330b00ebc3bddc57e6a
+          git worktree add --detach "$old" e0432c2755f7df89b9bc8959776ee0392005021d
+          git worktree add --detach "$new" 32d45f068ca8a0c115fea630e1cc526347e57ec7
+          git show 3c2ab6addd23cd01105f2330b00ebc3bddc57e6a:scripts/android-apk-smoke/smoke.py > "$helper"
+          echo "90c00ca53c492bed166e28d587bd1e0b131b19d3be145b1e3f37f20bece300df  $helper" | sha256sum -c
+          python3 "$qa/migration.py" --self-test
+          CAMLAB_DISPOSABLE_EMULATOR_QA=1 bash "$qa/build.sh" "$old" "$new" "$RUNNER_TEMP/camlab-update-apks"
+      - name: Boot a fresh emulator and verify an offline in-place app update
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/android-update-smoke
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/camlab-update-smoke-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$CAMLAB_QA_ANDROID_TOOLS/avdmanager" create avd --name camlab_update_smoke --package 'system-images;android-35;default;x86_64' --force
+          "$emulator" -avd camlab_update_smoke -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/camlab-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          timeout 260 "$adb" -s emulator-5554 wait-for-device
+          for i in {1..60}; do
+            if test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1; then break; fi
+            sleep 3
+          done
+          test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1
+          "$adb" -s emulator-5554 shell wm dismiss-keyguard
+          out="$RUNNER_TEMP/camlab-update-apks"
+          timeout 480 python3 "$qa/migration.py" --disposable-emulator --serial emulator-5554 --baseline "$out/baseline.apk" --candidate "$out/candidate.apk" --approved-helper "$RUNNER_TEMP/camlab-approved-ui.py" --evidence "$RUNNER_TEMP/camlab-update-evidence"
+      # No diagnostic APK, signer, fixtures, or data are uploaded.
