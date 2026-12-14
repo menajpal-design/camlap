@@ -1,0 +1,43 @@
+name: Windows camera metadata QA only
+
+on:
+  push:
+    branches: ['camlab/qa-windows-camera-metadata']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-metadata-only:
+    if: github.ref == 'refs/heads/camlab/qa-windows-camera-metadata'
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.416'
+      - name: Build standalone Windows metadata QA diagnostic
+        run: dotnet build docs/v2/benchmarks/windows-camera/CameraMetadataDiagnostic.csproj -c Release
+      - name: Verify real Windows metadata enumeration without opening cameras
+        shell: pwsh
+        timeout-minutes: 2
+        env:
+          CAMLAB_HOSTED_METADATA_QA: '1'
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Camera metadata QA requires a hosted Windows runner' }
+          $program = 'docs/v2/benchmarks/windows-camera/bin/Release/net8.0-windows10.0.19041.0/CameraMetadataDiagnostic.dll'
+          $evidence = dotnet $program --hosted-metadata-proof
+          $exit = $LASTEXITCODE
+          $evidence | Write-Output
+          if ($exit -ne 0) { throw "Windows metadata-only proof did not complete: exit $exit" }
+          $rows = @($evidence | Where-Object { $_ -like '{*' } | ForEach-Object { $_ | ConvertFrom-Json })
+          $native = @($rows | Where-Object { $_.evidence -eq 'native-winrt-metadata-only' })
+          $fixture = @($rows | Where-Object { $_.evidence -eq 'native-winrt-prerecorded-bgra-no-camera' })
+          $timeout = @($rows | Where-Object { $_.evidence -eq 'synthetic-never-completing-worker' })
+          $cancel = @($rows | Where-Object { $_.evidence -eq 'synthetic-cancelled-worker' })
+          if ($native.Count -ne 1 -or $native[0].state -ne 'WorkerExited' -or $native[0].availability -notin @('NoDevices', 'DevicesAdvertised') -or
+              $fixture.Count -ne 1 -or $fixture[0].availability -ne 'PrerecordedFixtureDecoded' -or
+              $timeout.Count -ne 1 -or $timeout[0].state -ne 'TimedOutStopped' -or
+              $cancel.Count -ne 1 -or $cancel[0].state -ne 'CancelledStopped') { throw 'Missing independent native and synthetic evidence labels' }

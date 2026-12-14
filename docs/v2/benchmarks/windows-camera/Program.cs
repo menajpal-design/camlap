@@ -6,12 +6,13 @@ using System.Text.Json;
 internal static class Program
 {
     private const string Worker = "--metadata-worker";
+    private const string HostedFlag = "CAMLAB_HOSTED_METADATA_QA";
     private const string RunnerFlag = "CAMLAB_DEDICATED_METADATA_RUNNER";
 
     private enum Signal
     {
         NoDevices = 20, DevicesAdvertised = 21, AccessDenied = 22, ApiUnavailable = 23,
-        NativeFailure = 24, SafetyGate = 25
+        NativeFailure = 24, SafetyGate = 25, PrerecordedFixtureDecoded = 26
     }
 
     private enum Kind { WorkerExited, TimedOutStopped, CancelledStopped, CleanupUnconfirmed, StartFailed }
@@ -21,6 +22,24 @@ internal static class Program
     {
         if (args.Length == 2 && args[0] == Worker) return (int)await RunWorker(args[1]);
         if (args.Length == 1 && args[0] == "--self-test") return await SelfTest();
+        if (args.Length == 1 && args[0] == "--hosted-metadata-proof")
+        {
+            if (!HostedRunnerEnabled() || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+            {
+                Write("hosted-metadata-not-started", new Outcome(Kind.WorkerExited, Signal.SafetyGate, 0));
+                return 2;
+            }
+            // These are real Windows child-process timeout/kill tests, on synthetic workers only.
+            if (await SelfTest() != 0) return 1;
+            var native = await Supervise("enumerate-hosted", TimeSpan.FromSeconds(5));
+            Write("native-winrt-metadata-only", native);
+            if (native.Result != Kind.WorkerExited ||
+                native.Signal is not (Signal.NoDevices or Signal.DevicesAdvertised))
+                return 3;
+            var fixture = await Supervise("prerecorded-fixture-hosted", TimeSpan.FromSeconds(5));
+            Write("native-winrt-prerecorded-bgra-no-camera", fixture);
+            return fixture.Result == Kind.WorkerExited && fixture.Signal == Signal.PrerecordedFixtureDecoded ? 0 : 4;
+        }
         if (args.Length == 1 && args[0] == "--enumerate-metadata-only")
         {
             if (!DedicatedRunnerEnabled())
@@ -45,9 +64,16 @@ internal static class Program
             }
             finally { Console.CancelKeyPress -= onCancel; }
         }
-        Console.Error.WriteLine("Use --self-test. Native --enumerate-metadata-only is for an explicitly authorized dedicated diagnostic runner, never automatic.");
+        Console.Error.WriteLine("Use --self-test. Native metadata commands are for an explicitly authorized dedicated diagnostic runner, never automatic.");
         return 2;
     }
+
+    private static bool HostedRunnerEnabled() =>
+        Environment.GetEnvironmentVariable(HostedFlag) == "1" &&
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
+        Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows" &&
+        Environment.GetEnvironmentVariable("GITHUB_REF") == "refs/heads/camlab/qa-windows-camera-metadata";
 
     private static bool DedicatedRunnerEnabled() => Environment.GetEnvironmentVariable(RunnerFlag) == "1";
 
@@ -69,9 +95,20 @@ internal static class Program
             case "mock-stuck":
                 await Task.Delay(Timeout.InfiniteTimeSpan);
                 return Signal.NativeFailure;
+            case "prerecorded-fixture-hosted":
+                if (!HostedRunnerEnabled()) return Signal.SafetyGate;
+#if CAMERA_METADATA_WINRT
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+                {
+                    try { return await WinRtVideoMetadata.CheckPrerecordedBgraAsync() ? Signal.PrerecordedFixtureDecoded : Signal.NativeFailure; }
+                    catch (Exception ex) { return FromHResult(ex.HResult); }
+                }
+#endif
+                return Signal.ApiUnavailable;
             case "enumerate":
+            case "enumerate-hosted":
                 // Check in child too. No camera may ever be opened by this project.
-                if (!DedicatedRunnerEnabled()) return Signal.SafetyGate;
+                if (mode == "enumerate-hosted" ? !HostedRunnerEnabled() : !DedicatedRunnerEnabled()) return Signal.SafetyGate;
 #if CAMERA_METADATA_WINRT
                 if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
                 {
@@ -122,6 +159,7 @@ internal static class Program
         start.ArgumentList.Add(mode);
         // Mocks cannot accidentally inherit native-enumeration authorization.
         if (mode != "enumerate") start.Environment.Remove(RunnerFlag);
+        if (mode is not ("enumerate-hosted" or "prerecorded-fixture-hosted")) start.Environment.Remove(HostedFlag);
 
         Process? child;
         try { child = Process.Start(start); }
