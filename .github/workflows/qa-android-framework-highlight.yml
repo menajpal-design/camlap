@@ -59,7 +59,9 @@ jobs:
           df -h "$RUNNER_TEMP" "$ANDROID_HOME"
           "$adb" start-server
           log="$RUNNER_TEMP/camlab-qapdf-emulator.log"
-          "$emulator" -avd camlab_qapdf -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu software -feature -Vulkan -verbose >"$log" 2>&1 &
+          # The generic avdmanager hardware profile allocated only 96 MiB in
+          # the previous boot log. Give the 36.1 system image realistic RAM.
+          "$emulator" -avd camlab_qapdf -port 5554 -memory 4096 -cores 4 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu software -feature -Vulkan -verbose >"$log" 2>&1 &
           pid=$!
           finish() {
             rc=$?
