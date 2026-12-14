@@ -30,11 +30,14 @@ jobs:
       - run: node scripts/check-parity.mjs
       - name: Install browser test tools
         run: |
-          npm install --prefix "$RUNNER_TEMP/camlab-test" --no-audit --no-fund playwright@1.52.0 jspdf@2.5.1
-          "$RUNNER_TEMP/camlab-test/node_modules/.bin/playwright" install --with-deps chromium
+          # Offline-pack tests intercept requests made by service workers (Playwright 1.57+).
+          npm install --prefix "$RUNNER_TEMP/camlab-test" --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/camlab-test/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           sudo apt-get update && sudo apt-get install -y poppler-utils fonts-noto-core python3-venv
           python3 -m venv "$RUNNER_TEMP/camlab-python"
           "$RUNNER_TEMP/camlab-python/bin/pip" install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
+      - name: Download and verify the pinned offline test assets
+        run: bash scripts/fetch-web-test-runtime.sh "$RUNNER_TEMP/camlab-runtime"
       - name: Verify offline OCR, searchable PDF and Office in Chromium
         run: |
           python3 -m http.server 48121 --bind 127.0.0.1 &
@@ -45,7 +48,8 @@ jobs:
             sleep 1
           done
           export NODE_PATH="$RUNNER_TEMP/camlab-test/node_modules"
-          export CAMLAB_JSPDF_PATH="$NODE_PATH/jspdf/dist/jspdf.umd.min.js"
+          export CAMLAB_RUNTIME_DIR="$RUNNER_TEMP/camlab-runtime"
+          export CAMLAB_JSPDF_PATH="$CAMLAB_RUNTIME_DIR/jspdf.umd.min.js"
           export CAMLAB_TEST_PYTHON="$RUNNER_TEMP/camlab-python/bin/python"
           export CAMLAB_TEST_URL="http://127.0.0.1:48121/"
           node js/tests/searchable-pdf.cjs

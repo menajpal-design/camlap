@@ -1,9 +1,9 @@
 /**
  * Test Cam Lab from a local static server (default :48121).
  * Needs Playwright Chromium, Poppler and a Bengali system font (e.g. fonts-noto-core).
- * Optional CAMLAB_TEST_URL, CAMLAB_TEST_CHROMIUM and CAMLAB_RUNTIME_DIR.
- * The optional runtime directory contains the six exact pinned assets in sw.js.
- * When provided it replaces only the online asset origin for reproducible tests.
+ * Playwright 1.57+ is required to route Chromium service worker requests.
+ * Set CAMLAB_RUNTIME_DIR to the output of scripts/fetch-web-test-runtime.sh.
+ * Optional: CAMLAB_TEST_URL, CAMLAB_TEST_CHROMIUM and CAMLAB_TEST_PYTHON.
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -15,6 +15,14 @@ const { execFileSync } = require('node:child_process');
 const appUrl = process.env.CAMLAB_TEST_URL || 'http://127.0.0.1:48121/';
 const appOrigin = new URL(appUrl).origin;
 const assetDir = process.env.CAMLAB_RUNTIME_DIR;
+const [major, minor] = require('playwright/package.json').version.split('.').map(Number);
+assert.ok(major > 1 || (major === 1 && minor >= 57), 'Service worker routing requires Playwright 1.57 or later.');
+assert.ok(assetDir, 'Set CAMLAB_RUNTIME_DIR using scripts/fetch-web-test-runtime.sh.');
+const runtimeFiles = new Set([
+    'jspdf.umd.min.js', 'tesseract.min.js', 'worker.min.js',
+    'tesseract-core-lstm.wasm.js', 'ben.traineddata.gz', 'eng.traineddata.gz'
+]);
+for (const asset of runtimeFiles) fs.accessSync(path.join(assetDir, asset), fs.constants.R_OK);
 
 async function main() {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'camlab-offline-pack-'));
@@ -25,13 +33,10 @@ async function main() {
     });
     try {
         const context = await browser.newContext({ acceptDownloads: true });
-        const runtimeFiles = new Set([
-            'jspdf.umd.min.js', 'tesseract.min.js', 'worker.min.js',
-            'tesseract-core-lstm.wasm.js', 'ben.traineddata.gz', 'eng.traineddata.gz'
-        ]);
         let offline = false;
         let outgoingWhileOffline = 0;
         let blockLanguage = true;
+        let injectedFailures = 0;
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
             if (url.origin === appOrigin) return route.continue();
@@ -42,24 +47,33 @@ async function main() {
                 return route.abort();
             }
             if (blockLanguage && name === 'eng.traineddata.gz') {
-                return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } });
-            }
-            if (assetDir) {
+                assert.ok(route.request().serviceWorker(), 'Expected the English asset to be fetched by the service worker.');
+                injectedFailures++;
                 return route.fulfill({
-                    path: path.join(assetDir, name),
-                    contentType: name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
-                    headers: { 'access-control-allow-origin': '*' }
+                    status: 503,
+                    headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }
                 });
             }
-            return route.continue();
+            return route.fulfill({
+                path: path.join(assetDir, name),
+                contentType: name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
+                headers: { 'access-control-allow-origin': '*' }
+            });
         });
         const page = await context.newPage();
         await page.goto(appUrl);
 
         const chooseSettings = () => page.locator('.cs-tab-item[data-screen="screen-me"]').click();
-        const state = (value) => page.waitForFunction(expected =>
-            document.getElementById('camlab-offline-status')?.dataset.state === expected,
-        value, { timeout: 90000 });
+        const state = async (expected) => {
+            const status = page.locator('#camlab-offline-status');
+            try {
+                await page.locator(`#camlab-offline-status[data-state="${expected}"]`)
+                    .waitFor({ state: 'attached', timeout: 30000 });
+            } catch (cause) {
+                const current = await status.getAttribute('data-state', { timeout: 1000 }).catch(() => '<missing>');
+                throw new Error(`Offline pack expected "${expected}", got "${current}" (injected failures: ${injectedFailures})`, { cause });
+            }
+        };
         const downloadAssets = () => page.locator('#camlab-offline-prepare').click();
         await chooseSettings();
         await state('shell-ready');
@@ -67,6 +81,7 @@ async function main() {
         // A failed asset never counts as prepared; the partial pack is retryable.
         await downloadAssets();
         await state('error');
+        assert.equal(injectedFailures, 1);
         blockLanguage = false;
         await downloadAssets();
         await state('ready');
