@@ -31,3 +31,11 @@ Open the exported file in a separate reader. Verify that both languages can be
 found and copied, in page order, and that the page image is unchanged.
 Also verify a blank-only scan reports no recognized text and still supports
 the ordinary image-only PDF export. A mixed export should keep any blank pages.
+
+### Paper whitening
+
+Run `sh android/tests/host/test-document-whitening.sh` with a JDK. It exercises
+the production filter with generated paper under gradient and hard shadows,
+checking that the paper is white while faint pencil strokes and colored stamps
+remain visible. To save a before/after pair, pass two output PNG filenames.
+The fixture is synthetic and does not replace a scan on a physical phone.

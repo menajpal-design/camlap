@@ -140,7 +140,7 @@ public class IdCardActivity extends AppCompatActivity {
         executor.execute(() -> {
             Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 2000);
             if (bmp == null) { runOnUiThread(() -> Toast.makeText(this, "ছবি খোলা যায়নি", Toast.LENGTH_SHORT).show()); return; }
-            Bitmap proc = NativeImageUtils.applyDocFilter(bmp, 1); // Magic Color filter
+            Bitmap proc = NativeImageUtils.enhanceIdCardColor(bmp);
             runOnUiThread(() -> {
                 if (isFront) { frontBitmap = proc; ivFront.setImageBitmap(proc); }
                 else { backBitmap = proc; ivBack.setImageBitmap(proc); }

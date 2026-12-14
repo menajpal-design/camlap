@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PointF;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -20,6 +21,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ImageButton;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
@@ -27,6 +30,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
@@ -40,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -85,9 +90,16 @@ public class DocScannerActivity extends AppCompatActivity {
     private View adjustPanel;
     private SeekBar seekBrightness;
     private SeekBar seekContrast;
-    private Button btnPrev;
-    private Button btnNext;
-    private Button btnGridToggle;
+    private ImageButton btnPrev, btnNext, btnGridToggle;
+    private HorizontalScrollView pageStripScroll;
+    private LinearLayout pageStrip;
+    private View filterPanel, moreTools, previewProgress;
+    private TextView editorStatus;
+    private boolean firstPageShown;
+    private volatile int filterPreviewGeneration;
+    private int editRequestGeneration;
+    private Bitmap lastFilterPreviewSource;
+    private final Map<Bitmap, Bitmap> pageThumbs = new WeakHashMap<>();
 
     private final Map<Integer, Button> filterButtons = new LinkedHashMap<>();
 
@@ -122,6 +134,12 @@ public class DocScannerActivity extends AppCompatActivity {
         btnPrev = findViewById(R.id.btn_doc_prev);
         btnNext = findViewById(R.id.btn_doc_next);
         btnGridToggle = findViewById(R.id.btn_doc_grid_toggle);
+        pageStripScroll = findViewById(R.id.doc_page_strip_scroll);
+        pageStrip = findViewById(R.id.doc_page_strip);
+        filterPanel = findViewById(R.id.doc_filter_panel);
+        moreTools = findViewById(R.id.doc_more_tools);
+        previewProgress = findViewById(R.id.doc_editor_progress);
+        editorStatus = findViewById(R.id.doc_editor_status);
 
         filterButtons.put(0, findViewById(R.id.btn_filter_orig));
         filterButtons.put(6, findViewById(R.id.btn_filter_auto));
@@ -170,7 +188,10 @@ public class DocScannerActivity extends AppCompatActivity {
             else Toast.makeText(this, "ক্যামেরা পারমিশন প্রয়োজন!", Toast.LENGTH_SHORT).show();
         });
 
-        findViewById(R.id.btn_doc_back).setOnClickListener(v -> saveAndFinish());
+        findViewById(R.id.btn_doc_back).setOnClickListener(v -> leaveEditor());
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { leaveEditor(); }
+        });
         tvTitle.setOnClickListener(v -> promptRenameDocument());
         tvCount.setOnClickListener(v -> toggleGridView());
         btnGridToggle.setOnClickListener(v -> toggleGridView());
@@ -180,11 +201,18 @@ public class DocScannerActivity extends AppCompatActivity {
         btnPrev.setOnClickListener(v -> navigatePage(-1));
         btnNext.setOnClickListener(v -> navigatePage(1));
 
-        findViewById(R.id.btn_doc_autocrop).setOnClickListener(v -> openInteractiveCropDialog());
-        findViewById(R.id.btn_doc_rotate).setOnClickListener(v -> rotateCurrentPage());
-        findViewById(R.id.btn_doc_adjust).setOnClickListener(v -> {
-            adjustPanel.setVisibility(adjustPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        findViewById(R.id.btn_doc_autocrop).setOnClickListener(v -> {
+            showSinglePage();
+            showEditorPanel(null);
+            openInteractiveCropDialog();
         });
+        findViewById(R.id.btn_doc_rotate).setOnClickListener(v -> {
+            showSinglePage();
+            rotateCurrentPage();
+        });
+        findViewById(R.id.btn_doc_filters).setOnClickListener(v -> toggleEditorPanel(filterPanel));
+        findViewById(R.id.btn_doc_adjust).setOnClickListener(v -> toggleEditorPanel(adjustPanel));
+        findViewById(R.id.btn_doc_more_tools).setOnClickListener(v -> toggleEditorPanel(moreTools));
         findViewById(R.id.btn_doc_erase_hw).setOnClickListener(v -> eraseHandwritingOnCurrentPage());
         findViewById(R.id.btn_doc_moire).setOnClickListener(v -> removeMoireOnCurrentPage());
         findViewById(R.id.btn_doc_hd_restore).setOnClickListener(v -> hdRestoreCurrentPage());
@@ -224,6 +252,7 @@ public class DocScannerActivity extends AppCompatActivity {
         };
         seekBrightness.setOnSeekBarChangeListener(adjustListener);
         seekContrast.setOnSeekBarChangeListener(adjustListener);
+        refreshPreview();
 
         // Handle launch intents
         Intent launch = getIntent();
@@ -240,7 +269,7 @@ public class DocScannerActivity extends AppCompatActivity {
             loadExistingDocument(docIdExtra);
         } else {
             currentDocTitle = DocumentStore.defaultTitle(this);
-            tvTitle.setText(currentDocTitle + " ✏️");
+            tvTitle.setText(currentDocTitle);
             if (initialUris != null && !initialUris.isEmpty()) {
                 loadBatchUriPages(initialUris, initialQuads, "book".equals(preferredScanMode));
             } else if (launch.getBooleanExtra(EXTRA_AUTO_CAMERA, false)) {
@@ -264,7 +293,7 @@ public class DocScannerActivity extends AppCompatActivity {
         currentDocTitle = doc.title;
         currentDocFolder = doc.folder;
         currentDocTags = new ArrayList<>(doc.tags);
-        tvTitle.setText(currentDocTitle + " ✏️");
+        tvTitle.setText(currentDocTitle);
 
         executor.execute(() -> {
             List<Bitmap> loaded = DocumentStore.loadAllPageBitmaps(this, doc, 1600);
@@ -278,9 +307,7 @@ public class DocScannerActivity extends AppCompatActivity {
                     filteredPages.add(b);
                 }
                 currentPageIdx = 0;
-                if (filteredPages.size() > 1) {
-                    gridMode = true;
-                }
+                gridMode = false;
                 refreshPreview();
             });
         });
@@ -307,6 +334,14 @@ public class DocScannerActivity extends AppCompatActivity {
                 runOnUiThread(() -> Toast.makeText(this, "✅ ডকুমেন্ট সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show());
             }
         });
+    }
+
+    private void leaveEditor() {
+        if (previewProgress.getVisibility() == View.VISIBLE) {
+            Toast.makeText(this, "এডিট শেষ হওয়া পর্যন্ত অপেক্ষা করুন", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        saveAndFinish();
     }
 
     private void saveAndFinish() {
@@ -337,7 +372,7 @@ public class DocScannerActivity extends AppCompatActivity {
                     String name = input.getText().toString().trim();
                     if (!name.isEmpty()) {
                         currentDocTitle = name;
-                        tvTitle.setText(currentDocTitle + " ✏️");
+                        tvTitle.setText(currentDocTitle);
                         dirty = true;
                         if (currentDocId != null) {
                             DocumentStore.renameDoc(this, currentDocId, name);
@@ -615,6 +650,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private void toggleGridView() {
         if (filteredPages.isEmpty()) return;
         gridMode = !gridMode;
+        if (gridMode) showEditorPanel(null);
         refreshPreview();
     }
 
@@ -1164,12 +1200,34 @@ public class DocScannerActivity extends AppCompatActivity {
     private void reapplyFilterAndAdjustToCurrent() {
         if (rawPages.isEmpty()) return;
         final int idx = currentPageIdx;
+        final Bitmap raw = rawPages.get(idx);
+        final int filter = currentFilterMode;
+        final float brightness = currentBrightness, contrast = currentContrast;
+        final int request = ++editRequestGeneration;
+        setEditorBusy(true);
         executor.execute(() -> {
-            Bitmap proc = processBitmap(rawPages.get(idx));
+            Bitmap result;
+            try {
+                result = NativeImageUtils.adjustBrightnessContrast(
+                        NativeImageUtils.applyDocFilter(raw, filter), brightness, contrast);
+            } catch (RuntimeException failure) {
+                runOnUiThread(() -> {
+                    if (request == editRequestGeneration && !isDestroyed()) {
+                        setEditorBusy(false);
+                        Toast.makeText(this, "এডিট প্রয়োগ হয়নি", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
             runOnUiThread(() -> {
-                if (idx < filteredPages.size()) {
-                    filteredPages.set(idx, proc);
+                if (isDestroyed()) return;
+                // A moved or deleted page must not receive another page's processing result.
+                if (idx < rawPages.size() && idx < filteredPages.size() && rawPages.get(idx) == raw) {
+                    filteredPages.set(idx, result);
                     dirty = true;
+                }
+                if (request == editRequestGeneration) {
+                    setEditorBusy(false);
                     refreshPreview();
                 }
             });
@@ -1179,10 +1237,148 @@ public class DocScannerActivity extends AppCompatActivity {
     private void updateFilterButtonsUi() {
         for (Map.Entry<Integer, Button> e : filterButtons.entrySet()) {
             boolean active = e.getKey() == currentFilterMode;
-            Button b = e.getValue();
-            b.setBackgroundResource(active ? R.drawable.bg_chip : R.drawable.bg_btn_outline);
-            b.setTextColor(Color.parseColor(active ? "#00896C" : "#0F172A"));
-            b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+            Button button = e.getValue();
+            button.setSelected(active);
+            button.setBackgroundResource(active ? R.drawable.bg_editor_filter_selected : R.drawable.bg_editor_filter_normal);
+            button.setTextColor(ContextCompat.getColor(this, active ? R.color.cl_accent : R.color.cl_ink));
+            button.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void setEditorBusy(boolean busy) {
+        previewProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        editorStatus.setText(busy ? "এডিট প্রয়োগ হচ্ছে…" : "অফলাইন এডিট");
+        findViewById(R.id.btn_doc_save_store).setEnabled(!busy && !filteredPages.isEmpty());
+        findViewById(R.id.btn_doc_export).setEnabled(!busy && !filteredPages.isEmpty());
+        findViewById(R.id.btn_doc_share).setEnabled(!busy && !filteredPages.isEmpty());
+    }
+
+    private void showSinglePage() {
+        if (gridMode) {
+            gridMode = false;
+            refreshPreview();
+        }
+    }
+
+    private void toggleEditorPanel(View chosen) {
+        if (filteredPages.isEmpty()) return;
+        showSinglePage();
+        showEditorPanel(chosen.getVisibility() == View.VISIBLE ? null : chosen);
+    }
+
+    private void showEditorPanel(View chosen) {
+        filterPanel.setVisibility(chosen == filterPanel ? View.VISIBLE : View.GONE);
+        adjustPanel.setVisibility(chosen == adjustPanel ? View.VISIBLE : View.GONE);
+        moreTools.setVisibility(chosen == moreTools ? View.VISIBLE : View.GONE);
+        highlightEditorTool(R.id.btn_doc_filters, chosen == filterPanel);
+        highlightEditorTool(R.id.btn_doc_adjust, chosen == adjustPanel);
+        highlightEditorTool(R.id.btn_doc_more_tools, chosen == moreTools);
+        if (chosen == filterPanel) refreshFilterPreviews();
+    }
+
+    private void highlightEditorTool(int id, boolean active) {
+        Button btn = findViewById(id);
+        btn.setSelected(active);
+        btn.setTextColor(ContextCompat.getColor(this, active ? R.color.cl_accent : R.color.cl_ink));
+    }
+
+    private void refreshFilterPreviews() {
+        if (filterPanel.getVisibility() != View.VISIBLE || currentPageIdx >= rawPages.size()) return;
+        Bitmap src = rawPages.get(currentPageIdx);
+        if (src == lastFilterPreviewSource) return;
+        lastFilterPreviewSource = src;
+        final int generation = ++filterPreviewGeneration;
+        for (Button button : filterButtons.values()) button.setCompoundDrawables(null, null, null, null);
+        final List<Integer> modes = new ArrayList<>(filterButtons.keySet());
+        executor.execute(() -> {
+            if (generation != filterPreviewGeneration) return;
+            try {
+                float scale = Math.min(1f, 160f / Math.max(src.getWidth(), src.getHeight()));
+                Bitmap small = Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth() * scale)),
+                        Math.max(1, Math.round(src.getHeight() * scale)), true);
+                Map<Integer, Bitmap> previews = new LinkedHashMap<>();
+                for (int mode : modes) {
+                    if (generation != filterPreviewGeneration) return;
+                    previews.put(mode, NativeImageUtils.applyDocFilter(small, mode));
+                }
+                runOnUiThread(() -> {
+                    if (generation != filterPreviewGeneration || isFinishing() || isDestroyed()) return;
+                    for (Map.Entry<Integer, Bitmap> preview : previews.entrySet()) {
+                        Bitmap bmp = preview.getValue();
+                        if (bmp == null) continue;
+                        BitmapDrawable thumb = new BitmapDrawable(getResources(), bmp);
+                        float ratio = Math.min((float) editorDp(44) / bmp.getWidth(), (float) editorDp(35) / bmp.getHeight());
+                        thumb.setBounds(0, 0, Math.max(1, Math.round(bmp.getWidth() * ratio)),
+                                Math.max(1, Math.round(bmp.getHeight() * ratio)));
+                        filterButtons.get(preview.getKey()).setCompoundDrawables(null, thumb, null, null);
+                    }
+                });
+            } catch (RuntimeException ignored) {
+                // Filters remain available via their labels even if a sample cannot be generated.
+            }
+        });
+    }
+
+    private int editorDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void renderPageStrip() {
+        pageStrip.removeAllViews();
+        View selected = null;
+        for (int i = 0; i < filteredPages.size(); i++) {
+            final int index = i;
+            final boolean active = index == currentPageIdx;
+            Bitmap page = filteredPages.get(i);
+            Bitmap thumb = pageThumbs.get(page);
+            if (thumb == null) {
+                float scale = Math.min(1f, (float) editorDp(54) / Math.max(page.getWidth(), page.getHeight()));
+                thumb = Bitmap.createScaledBitmap(page, Math.max(1, Math.round(page.getWidth() * scale)),
+                        Math.max(1, Math.round(page.getHeight() * scale)), true);
+                if (thumb != page) pageThumbs.put(page, thumb);
+            }
+            FrameLayout tile = new FrameLayout(this);
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(editorDp(48), editorDp(56));
+            tileParams.setMarginEnd(editorDp(6));
+            tile.setLayoutParams(tileParams);
+            tile.setBackgroundResource(active ? R.drawable.bg_editor_page_thumbnail_selected
+                    : R.drawable.bg_editor_page_thumbnail);
+            tile.setPadding(editorDp(5), editorDp(4), editorDp(5), editorDp(4));
+            tile.setContentDescription("পৃষ্ঠা " + (i + 1));
+            tile.setSelected(active);
+            tile.setFocusable(true);
+
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(thumb);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(image, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+            TextView badge = new TextView(this);
+            badge.setText(String.valueOf(i + 1));
+            badge.setTextColor(active ? Color.WHITE : ContextCompat.getColor(this, R.color.cl_muted));
+            badge.setTextSize(9);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackgroundResource(active ? R.drawable.bg_pill_teal : R.drawable.bg_chip);
+            badge.setPadding(editorDp(4), 0, editorDp(4), 0);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(badge, new FrameLayout.LayoutParams(-2, editorDp(14), Gravity.BOTTOM | Gravity.END));
+            tile.setOnClickListener(v -> {
+                currentPageIdx = index;
+                gridMode = false;
+                refreshPreview();
+            });
+            pageStrip.addView(tile);
+            if (active) selected = tile;
+        }
+        if (selected != null) {
+            final View activeTile = selected;
+            pageStripScroll.post(() -> {
+                if (activeTile.getParent() != pageStrip) return;
+                int start = pageStripScroll.getScrollX(), end = start + pageStripScroll.getWidth();
+                if (activeTile.getLeft() < start || activeTile.getRight() > end)
+                    pageStripScroll.smoothScrollTo(Math.max(0, activeTile.getLeft() - editorDp(12)), 0);
+            });
         }
     }
 
@@ -1198,37 +1394,59 @@ public class DocScannerActivity extends AppCompatActivity {
     }
 
     private void refreshPreview() {
-        if (filteredPages.isEmpty()) {
-            tvCount.setText("0 পেজ");
+        boolean hasPages = !filteredPages.isEmpty();
+        boolean busy = previewProgress.getVisibility() == View.VISIBLE;
+        findViewById(R.id.btn_doc_save_store).setEnabled(hasPages && !busy);
+        findViewById(R.id.btn_doc_share).setEnabled(hasPages && !busy);
+        findViewById(R.id.btn_doc_export).setEnabled(hasPages && !busy);
+        for (int id : new int[]{R.id.btn_doc_autocrop, R.id.btn_doc_rotate, R.id.btn_doc_filters,
+                R.id.btn_doc_adjust, R.id.btn_doc_more_tools}) {
+            View button = findViewById(id);
+            button.setEnabled(hasPages);
+            button.setAlpha(hasPages ? 1f : .4f);
+        }
+        if (!hasPages) {
+            tvCount.setText("০/০");
             tvEmpty.setVisibility(View.VISIBLE);
             ivPreview.setImageDrawable(null);
             btnPrev.setVisibility(View.GONE);
             btnNext.setVisibility(View.GONE);
             gridMode = false;
+            firstPageShown = false;
+            filterPreviewGeneration++;
+            lastFilterPreviewSource = null;
             viewerPanel.setVisibility(View.VISIBLE);
             gridScroll.setVisibility(View.GONE);
-            btnGridToggle.setText("⊞");
+            btnGridToggle.setImageResource(R.drawable.ic_editor_grid);
+            btnGridToggle.setEnabled(false);
+            pageStrip.removeAllViews();
+            showEditorPanel(null);
             return;
         }
 
+        btnGridToggle.setEnabled(true);
         currentPageIdx = Math.max(0, Math.min(filteredPages.size() - 1, currentPageIdx));
-        tvCount.setText((currentPageIdx + 1) + " / " + filteredPages.size() + " পেজ");
+        tvCount.setText((currentPageIdx + 1) + "/" + filteredPages.size());
         tvEmpty.setVisibility(View.GONE);
 
+        viewerPanel.setVisibility(gridMode ? View.GONE : View.VISIBLE);
+        gridScroll.setVisibility(gridMode ? View.VISIBLE : View.GONE);
+        btnGridToggle.setImageResource(gridMode ? R.drawable.ic_editor_page : R.drawable.ic_editor_grid);
+        btnGridToggle.setContentDescription(gridMode ? "একটি পৃষ্ঠা দেখুন" : "পৃষ্ঠা সাজান");
         if (gridMode) {
-            viewerPanel.setVisibility(View.GONE);
-            gridScroll.setVisibility(View.VISIBLE);
-            btnGridToggle.setText("📄");
             renderPageGrid();
         } else {
-            viewerPanel.setVisibility(View.VISIBLE);
-            gridScroll.setVisibility(View.GONE);
-            btnGridToggle.setText("⊞");
             ivPreview.setImageBitmap(filteredPages.get(currentPageIdx));
-            boolean multi = filteredPages.size() > 1;
-            btnPrev.setVisibility(multi && currentPageIdx > 0 ? View.VISIBLE : View.GONE);
-            btnNext.setVisibility(multi && currentPageIdx < filteredPages.size() - 1 ? View.VISIBLE : View.GONE);
+            ivPreview.setContentDescription("পৃষ্ঠা " + (currentPageIdx + 1) + " এর স্ক্যান প্রিভিউ");
+            btnPrev.setVisibility(currentPageIdx > 0 ? View.VISIBLE : View.GONE);
+            btnNext.setVisibility(currentPageIdx < filteredPages.size() - 1 ? View.VISIBLE : View.GONE);
         }
+        renderPageStrip();
+        if (!firstPageShown) {
+            firstPageShown = true;
+            if (!gridMode) showEditorPanel(filterPanel);
+        }
+        refreshFilterPreviews();
     }
 
     private void renderPageGrid() {

@@ -74,6 +74,8 @@ jobs:
           java -cp /tmp/camlab-office-classes com.camlab.studio.OfficeSmoke /tmp/camlab-office-test
       - name: Verify camera stability and batch duplicate gate
         run: sh android/tests/host/test-auto-capture.sh
+      - name: Verify paper whitening preserves pencil and colored stamps
+        run: sh android/tests/host/test-document-whitening.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils

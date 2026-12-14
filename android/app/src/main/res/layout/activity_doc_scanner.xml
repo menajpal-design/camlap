@@ -1,563 +1,261 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:fitsSystemWindows="true"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:fitsSystemWindows="true"
     android:background="@color/cl_canvas">
 
-    <!-- Top Bar: Back, Editable Title, Page Count/Grid, Share, More -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp"
-        android:gravity="center_vertical"
-        android:elevation="2dp">
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_doc_back"
-            android:contentDescription="পেছনে"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:text="←"
-            android:textAllCaps="false"
-            android:background="@drawable/bg_btn_outline"
-            android:textColor="@color/cl_ink"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tv_doc_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:layout_marginEnd="6dp"
-            android:text="নতুন ডকুমেন্ট"
-            android:textColor="@color/cl_ink"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <TextView
-            android:id="@+id/tv_doc_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_chip"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:text="0 পেজ"
-            android:textColor="@color/cl_accent"
-            android:textStyle="bold"
-            android:textSize="11sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_doc_grid_toggle"
-            android:contentDescription="পৃষ্ঠা সাজানো"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_btn_outline"
-            android:text="⊞"
-            android:textAllCaps="false"
-            android:textColor="@color/cl_ink"
-            android:textSize="15sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_doc_share"
-            android:contentDescription="ডকুমেন্ট শেয়ার করুন"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_btn_outline"
-            android:text="↗"
-            android:textAllCaps="false"
-            android:textColor="@color/cl_ink"
-            android:textSize="14sp" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_doc_more"
-            android:contentDescription="আরও অপশন"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_btn_outline"
-            android:text="⋮"
-            android:textAllCaps="false"
-            android:textColor="@color/cl_ink"
-            android:textSize="16sp"
+    <!-- Direct editor title and local save action. -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="64dp"
+        android:gravity="center_vertical" android:background="#FFFFFF"
+        android:paddingStart="4dp" android:paddingEnd="8dp" android:elevation="2dp">
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_back" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_back" android:contentDescription="পেছনে"  />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginEnd="4dp" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="ডকুমেন্ট এডিটর" android:textSize="10sp"
+                android:textColor="@color/cl_muted" />
+            <TextView android:id="@+id/tv_doc_title" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:text="নতুন ডকুমেন্ট" android:textColor="@color/cl_ink"
+                android:textSize="16sp" android:textStyle="bold" />
+        </LinearLayout>
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_more" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_more" android:contentDescription="আরও অপশন"  />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_save_store" android:layout_width="wrap_content"
+            android:layout_height="48dp" android:paddingStart="15dp" android:paddingEnd="15dp"
+            android:background="@drawable/bg_btn_primary" android:text="সংরক্ষণ"
+            android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Main Content Area: Single Page Viewer OR 2-Column Page Grid -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <!-- Single Page Viewer -->
-        <FrameLayout
-            android:id="@+id/doc_viewer_panel"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_margin="10dp"
-            android:background="@drawable/bg_card"
-            android:padding="8dp">
-
-            <ImageView
-                android:id="@+id/iv_doc_preview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitCenter"
-                android:contentDescription="Document Preview" />
-
-            <TextView
-                android:id="@+id/tv_doc_empty"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:paddingStart="20dp"
-                android:paddingEnd="20dp"
-                android:text="📷 নিচের ➕ পেজ বাটনে চাপ দিয়ে\nক্যামেরা, গ্যালারি বা PDF যোগ করুন"
-                android:textColor="@color/cl_muted"
-                android:textSize="14sp" />
-
-            <!-- Floating Prev / Next Page Pills -->
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_prev"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_gravity="start|center_vertical"
-                android:background="@drawable/bg_pill_dark"
-                android:text="◀"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_next"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_gravity="end|center_vertical"
-                android:background="@drawable/bg_pill_dark"
-                android:text="▶"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:visibility="gone" />
+    <!-- The scan owns remaining screen space; page arrows do not cover its paper. -->
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="#EAF0ED">
+        <FrameLayout android:id="@+id/doc_viewer_panel" android:layout_width="match_parent"
+            android:layout_height="match_parent">
+            <ImageView android:id="@+id/iv_doc_preview" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:layout_marginStart="40dp"
+                android:layout_marginEnd="40dp" android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp" android:scaleType="fitCenter"
+                android:contentDescription="স্ক্যান প্রিভিউ" />
+            <TextView android:id="@+id/tv_doc_empty" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_gravity="center"
+                android:text="এখনো কোনো পৃষ্ঠা নেই&#10;নিচের + চাপ দিয়ে স্ক্যান যোগ করুন"
+                android:gravity="center" android:textSize="15sp" android:textColor="@color/cl_muted" />
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_prev" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_left" android:contentDescription="আগের পৃষ্ঠা" android:layout_gravity="start|center_vertical" android:visibility="gone" />
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_next" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_right" android:contentDescription="পরের পৃষ্ঠা" android:layout_gravity="end|center_vertical" android:visibility="gone" />
+            <ProgressBar android:id="@+id/doc_editor_progress" android:layout_width="42dp"
+                android:layout_height="42dp" android:layout_gravity="center"
+                android:visibility="gone" android:contentDescription="স্ক্যান প্রসেস হচ্ছে" />
         </FrameLayout>
-
-        <!-- 2-Column Page Grid -->
-        <ScrollView
-            android:id="@+id/doc_grid_scroll"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone"
-            android:padding="10dp">
-
-            <LinearLayout
-                android:id="@+id/doc_grid_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
+        <ScrollView android:id="@+id/doc_grid_scroll" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:visibility="gone" android:padding="10dp">
+            <LinearLayout android:id="@+id/doc_grid_container" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" />
         </ScrollView>
     </FrameLayout>
 
-    <!-- Collapsible Brightness & Contrast Sliders -->
-    <LinearLayout
-        android:id="@+id/adjust_panel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp"
-        android:elevation="3dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="68dp"
-                android:layout_height="wrap_content"
-                android:text="☀️ উজ্জ্বলতা"
-                android:textColor="@color/cl_ink"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <SeekBar
-                android:id="@+id/seek_brightness"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="200"
-                android:progress="100" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_adjust_reset"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:background="@drawable/bg_btn_outline"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="রিসেট"
-                android:textAllCaps="false"
-                android:textColor="@color/cl_muted"
-                android:textSize="10sp" />
+    <!-- Page picker remains separate from image editing. -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="70dp"
+        android:background="#F5F8F6" android:paddingStart="7dp" android:paddingEnd="7dp"
+        android:gravity="center_vertical">
+        <LinearLayout android:layout_width="48dp" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_grid_toggle" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_grid" android:contentDescription="পৃষ্ঠা সাজানো" />
+            <TextView android:id="@+id/tv_doc_count" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:gravity="center" android:maxLines="1"
+                android:textColor="@color/cl_muted" android:textSize="10sp" android:text="0/0" />
         </LinearLayout>
+        <HorizontalScrollView android:id="@+id/doc_page_strip_scroll"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:scrollbars="none" android:fillViewport="true">
+            <LinearLayout android:id="@+id/doc_page_strip" android:layout_width="wrap_content"
+                android:layout_height="match_parent" android:gravity="center_vertical"
+                android:clipToPadding="false" android:paddingStart="6dp" android:paddingEnd="6dp" />
+        </HorizontalScrollView>
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_add_page" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_plus" android:contentDescription="পৃষ্ঠা যোগ করুন"  />
+    </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+    <HorizontalScrollView android:id="@+id/doc_filter_panel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:visibility="gone" android:scrollbars="none"
+        android:background="#FFFFFF" android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:paddingTop="5dp" android:paddingBottom="5dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_orig" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="আসল"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_auto" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="অটো"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_magic" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="সাদা কাগজ"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_gray" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="গ্রে"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_bw" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="সাদা-কালো"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_bw2" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="B&amp;W 2"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_filter_light" android:layout_width="68dp"
+                android:layout_height="wrap_content" android:minHeight="60dp" android:minWidth="0dp"
+                android:layout_marginEnd="6dp" android:padding="5dp" android:drawablePadding="3dp"
+                android:background="@drawable/bg_editor_filter_normal" android:text="হালকা"
+                android:textAllCaps="false" android:textSize="10sp" android:gravity="center"
+                android:textColor="@color/cl_ink" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
-            <TextView
-                android:layout_width="68dp"
-                android:layout_height="wrap_content"
-                android:text="🌗 কনট্রাস্ট"
-                android:textColor="@color/cl_ink"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <SeekBar
-                android:id="@+id/seek_contrast"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="150"
-                android:progress="50" />
+    <LinearLayout android:id="@+id/adjust_panel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:background="#FFFFFF"
+        android:orientation="vertical" android:paddingStart="10dp" android:paddingEnd="10dp"
+        android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+            android:gravity="center_vertical">
+            <TextView android:layout_width="65dp" android:layout_height="wrap_content"
+                android:text="উজ্জ্বলতা" android:textColor="@color/cl_ink" android:textSize="12sp" />
+            <SeekBar android:id="@+id/seek_brightness" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:max="200" android:progress="100" android:contentDescription="উজ্জ্বলতা" />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_adjust_reset"
+                android:layout_width="wrap_content" android:layout_height="44dp" android:minWidth="48dp"
+                android:text="রিসেট" android:textAllCaps="false" android:textSize="11sp"
+                android:background="?attr/selectableItemBackground" android:textColor="@color/cl_accent" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="42dp"
+            android:gravity="center_vertical">
+            <TextView android:layout_width="65dp" android:layout_height="wrap_content"
+                android:text="কনট্রাস্ট" android:textColor="@color/cl_ink" android:textSize="12sp" />
+            <SeekBar android:id="@+id/seek_contrast" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:max="150" android:progress="50" android:contentDescription="কনট্রাস্ট" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom Controls Panel -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:background="#FFFFFF"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="10dp"
-        android:elevation="6dp">
-
-        <!-- 7 Signature Filters Horizontal Strip -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none"
-            android:layout_marginBottom="8dp">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_orig"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="আসল"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_auto"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="অটো"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_magic"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_chip"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="ম্যাজিক"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_accent"
-                    android:textStyle="bold"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_gray"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="গ্রে"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_bw"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="B&amp;W"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_bw2"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="B&amp;W 2"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_filter_light"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="উজ্জ্বল"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <!-- Page Edit Row: Crop, Rotate, Adjust, Erase HW, De-Moire, HD Sharpen, Book Split, Eraser, Delete -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none"
-            android:layout_marginBottom="8dp">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_autocrop"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="✂️ ক্রপ"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_rotate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="⟲ ঘোরান"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_adjust"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="☀️ আলো"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_erase_hw"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_chip"
-                    android:text="📝 লেখা মোছা"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_accent"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_moire"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="📺 মোয়ারে"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_hd_restore"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="✨ HD শার্প"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_book_split"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="📖 স্প্লিট"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_eraser"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="5dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="🧹 ইরেজার"
-                    android:textAllCaps="false"
-                    android:textColor="@color/cl_ink"
-                    android:textSize="11sp" />
-
-                <androidx.appcompat.widget.AppCompatButton
-                    android:id="@+id/btn_doc_del_page"
-                    android:layout_width="38dp"
-                    android:layout_height="34dp"
-                    android:background="@drawable/bg_btn_outline"
-                    android:text="🗑️"
-                    android:textAllCaps="false"
-                    android:textColor="#EF4444"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <!-- Document Detail Bottom Action Bar -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_save_store"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1.15"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/bg_btn_primary"
-                android:text="✓ সংরক্ষণ"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:textSize="12sp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_add_page"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="➕ পেজ"
-                android:textAllCaps="false"
-                android:textColor="@color/cl_ink"
-                android:textStyle="bold"
-                android:textSize="11sp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_sign"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="✍️ সাইন"
-                android:textAllCaps="false"
-                android:textColor="@color/cl_ink"
-                android:textSize="11sp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_ocr"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="5dp"
-                android:background="@drawable/bg_btn_outline"
-                android:text="🔤 OCR"
-                android:textAllCaps="false"
-                android:textColor="@color/cl_ink"
-                android:textSize="11sp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_doc_export"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_chip"
-                android:text="📤 PDF"
-                android:textAllCaps="false"
-                android:textColor="@color/cl_accent"
-                android:textStyle="bold"
-                android:textSize="11sp" />
+    <HorizontalScrollView android:id="@+id/doc_more_tools" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:scrollbars="none" android:visibility="gone"
+        android:background="#FFFFFF" android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:paddingTop="5dp" android:paddingBottom="5dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:gravity="center_vertical">
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_erase_hw" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="লেখা মোছা" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_moire" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="মোয়ারে" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_hd_restore" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="HD শার্প" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_book_split" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="বই ভাগ" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_eraser" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="ইরেজার" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_sign" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="সাইন" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_ocr" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="OCR" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
+            <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_del_page" android:layout_width="wrap_content" android:layout_height="44dp"
+                android:layout_marginEnd="6dp" android:background="@drawable/bg_btn_outline"
+                android:text="পেজ মুছুন" android:textColor="@color/cl_ink" android:textSize="12sp"
+                android:minWidth="48dp" android:paddingStart="9dp" android:paddingEnd="9dp"
+                android:textAllCaps="false"  />
         </LinearLayout>
+    </HorizontalScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+        android:background="#FFFFFF" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_autocrop" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_weight="1" android:background="?attr/selectableItemBackground"
+            android:text="ক্রপ" android:textAllCaps="false" android:textSize="11sp"
+            android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_crop"
+            android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_rotate" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_weight="1" android:background="?attr/selectableItemBackground"
+            android:text="ঘোরান" android:textAllCaps="false" android:textSize="11sp"
+            android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_rotate"
+            android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_filters" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_weight="1" android:background="?attr/selectableItemBackground"
+            android:text="ফিল্টার" android:textAllCaps="false" android:textSize="11sp"
+            android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_filter"
+            android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_adjust" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_weight="1" android:background="?attr/selectableItemBackground"
+            android:text="আলো" android:textAllCaps="false" android:textSize="11sp"
+            android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_light"
+            android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_more_tools" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_weight="1" android:background="?attr/selectableItemBackground"
+            android:text="টুলস" android:textAllCaps="false" android:textSize="11sp"
+            android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_more"
+            android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="54dp"
+        android:background="#FFFFFF" android:gravity="center_vertical" android:paddingStart="12dp"
+        android:paddingEnd="12dp" android:elevation="2dp">
+        <TextView android:id="@+id/doc_editor_status" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:paddingEnd="6dp"
+            android:maxLines="2" android:ellipsize="end" android:text="অফলাইন এডিট"
+            android:textColor="@color/cl_muted" android:textSize="11sp"
+            android:accessibilityLiveRegion="polite" />
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/btn_doc_share" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+            android:src="@drawable/ic_editor_share" android:contentDescription="শেয়ার করুন"  />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_export" android:layout_width="wrap_content"
+            android:layout_height="48dp" android:background="@drawable/bg_btn_primary"
+            android:textColor="#FFFFFF" android:text="এক্সপোর্ট" android:textStyle="bold"
+            android:textAllCaps="false" android:textSize="13sp" android:paddingStart="16dp"
+            android:paddingEnd="16dp" />
     </LinearLayout>
 </LinearLayout>

@@ -1435,12 +1435,39 @@ public final class NativeImageUtils {
         return out;
     }
 
-    /**
-     * Real OpenCV Document Filters (camlab Pro shadow removal & sharpening):
-     * 0=Original, 1=Magic Color, 2=Adaptive B&W, 3=B&W 2 (High Contrast), 4=Grayscale, 5=Lighten, 6=Auto Enhance
-     */
+    private static Bitmap whitenDocument(Bitmap src, boolean soft) {
+        int w = src.getWidth(), h = src.getHeight();
+        double factor = Math.min(1.0, 680.0 / Math.max(w, h));
+        int sw = Math.max(1, (int) Math.round(w * factor));
+        int sh = Math.max(1, (int) Math.round(h * factor));
+        Bitmap sample = Bitmap.createScaledBitmap(src, sw, sh, true);
+        int[] samples = new int[sw * sh];
+        try {
+            sample.getPixels(samples, 0, sw, 0, 0, sw, sh);
+        } finally {
+            if (sample != src) sample.recycle();
+        }
+        DocumentWhitening estimated = DocumentWhitening.estimate(samples, sw, sh);
+        Bitmap output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        int[] scanLine = new int[w];
+        for (int y = 0; y < h; y++) {
+            src.getPixels(scanLine, 0, w, 0, y, w, 1);
+            estimated.applyRow(scanLine, y, h, soft);
+            output.setPixels(scanLine, 0, w, 0, y, w, 1);
+        }
+        return output;
+    }
+
+    static Bitmap enhanceIdCardColor(Bitmap src) {
+        // Preserve the existing photo-oriented filter for ID cards.
+        return applyDocFilter(src, 7);
+    }
+
+    /** 0=Original, 1=White Paper, 2/3=Adaptive B&W, 4=Gray, 5=Soft Lighten, 6=Auto. */
     public static Bitmap applyDocFilter(Bitmap src, int mode) {
         if (src == null || mode == 0) return src;
+        // Paper cleanup must still run if a device cannot initialize the native OpenCV library.
+        if (mode == 1 || mode == 5) return whitenDocument(src, mode == 5);
         if (!ensureOpenCV()) return src;
 
         try {
@@ -1477,14 +1504,6 @@ public final class NativeImageUtils {
                 Imgproc.createCLAHE(1.7, new Size(8, 8)).apply(gray, gray);
                 Imgproc.cvtColor(gray, dst, Imgproc.COLOR_GRAY2RGBA);
                 rgb.release(); flat.release(); gray.release();
-            } else if (mode == 5) {
-                // Lighten: soft illumination lift removing shadows while preserving color
-                Mat rgb = new Mat();
-                Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
-                Mat flat = removeDocumentShadowsRgb(rgb, 0.65);
-                flat.convertTo(flat, CvType.CV_8UC3, 1.12, 16);
-                Imgproc.cvtColor(flat, dst, Imgproc.COLOR_RGB2RGBA);
-                rgb.release(); flat.release();
             } else if (mode == 6) {
                 // Auto Enhance: shadow normalization + balanced LAB clarity + crisp text sharpening
                 Mat rgb = new Mat();
@@ -1503,26 +1522,27 @@ public final class NativeImageUtils {
                 Imgproc.cvtColor(flat, dst, Imgproc.COLOR_RGB2RGBA);
                 for (Mat c : channels) c.release();
                 rgb.release(); flat.release(); lab.release(); blurred.release();
-            } else {
-                // Magic Color (Signature camlab Look): full shadow removal -> pure white paper, crisp dark ink & vivid color stamps
+            } else if (mode == 7) {
                 Mat rgb = new Mat();
                 Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB);
                 Mat flat = removeDocumentShadowsRgb(rgb, 0.92);
-                // S-curve contrast + gentle saturation boost + unsharp mask
                 flat.convertTo(flat, CvType.CV_8UC3, 1.24, -18);
                 Mat hsv = new Mat();
                 Imgproc.cvtColor(flat, hsv, Imgproc.COLOR_RGB2HSV);
-                List<Mat> hCh = new ArrayList<>();
-                Core.split(hsv, hCh);
-                hCh.get(1).convertTo(hCh.get(1), CvType.CV_8UC1, 1.22, 0);
-                Core.merge(hCh, hsv);
+                List<Mat> channels = new ArrayList<>();
+                Core.split(hsv, channels);
+                channels.get(1).convertTo(channels.get(1), CvType.CV_8UC1, 1.22, 0);
+                Core.merge(channels, hsv);
                 Imgproc.cvtColor(hsv, flat, Imgproc.COLOR_HSV2RGB);
                 Mat blurred = new Mat();
                 Imgproc.GaussianBlur(flat, blurred, new Size(0, 0), 1.3);
                 Core.addWeighted(flat, 1.42, blurred, -0.42, 6, flat);
                 Imgproc.cvtColor(flat, dst, Imgproc.COLOR_RGB2RGBA);
-                for (Mat c : hCh) c.release();
+                for (Mat c : channels) c.release();
                 rgb.release(); flat.release(); hsv.release(); blurred.release();
+            } else {
+                rgba.release(); dst.release();
+                return src;
             }
 
             Bitmap out = Bitmap.createBitmap(dst.cols(), dst.rows(), Bitmap.Config.ARGB_8888);
