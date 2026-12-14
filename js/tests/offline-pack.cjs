@@ -36,13 +36,17 @@ async function main() {
         const context = await browser.newContext({ acceptDownloads: true });
         let offline = false;
         let outgoingWhileOffline = 0;
+        const disallowedOutbound = [];
         let blockLanguage = true;
         let injectedFailures = 0;
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
             if (url.origin === appOrigin) return route.continue();
             const name = path.basename(url.pathname);
-            if (!runtimeFiles.has(name)) return route.abort();
+            if (!runtimeFiles.has(name)) {
+                disallowedOutbound.push(url.href);
+                return route.abort();
+            }
             if (offline) {
                 outgoingWhileOffline++;
                 return route.abort();
@@ -820,6 +824,7 @@ assert ws['B3'].value == 'Phone'
         assert.match(await counter.locator('#count-total-badge').innerText(), /1$/);
         await counter.locator('#btn-close-count-modal').click();
         console.log('Cold offline Count without model: manual pin remains, contrast estimate stays separate, missing and wrong-size models refused.');
+        assert.deepEqual(disallowedOutbound, [], 'No remote fonts or third-party model requests');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

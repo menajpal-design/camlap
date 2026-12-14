@@ -45,16 +45,9 @@ const allowed = new Set(['jspdf.umd.min.js','tesseract.min.js','worker.min.js','
         await page.locator('#camlab-offline-status[data-state="ready"]').waitFor({state:'attached',timeout:60000});
         offline=true;
         await context.setOffline(true);
-        // Existing app startup still attempts a stylesheet and its separate SA24
-        // page-boundary fallback. Block both, await that fallback to finish, and
-        // only then begin verification of the interactive Count workflow.
-        await Promise.all([
-            page.waitForEvent('console', { predicate: msg => msg.text().includes('FastViT-SA24 load skipped') }),
-            page.reload()
-        ]);
-        assert.ok(startupAttempts.every(url => url.startsWith('https://fonts.googleapis.com/css2?') ||
-            url === 'https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx'),
-            'Unexpected existing app startup fetch: ' + startupAttempts.join(', '));
+        await page.reload();
+        await page.waitForFunction(() => window.AiDocDetector?.isReady());
+        assert.deepEqual(startupAttempts, [], 'Cold offline startup did not need transport');
         countPhase=true;
         await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
         await page.locator('[data-action="tool-count"]').click();

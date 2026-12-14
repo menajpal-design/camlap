@@ -1,63 +1,27 @@
-/**
- * camlab Web — Quad-Brain Offline Neural AI Document Detector (277 MB Total Local AI Brain)
- *   Brain #1 (83.1 MB): Apache-2.0 DocAligner FastViT-SA24 BiFPN (Flagship 24-layer Self-Attention Transformer)
- *   Brain #2 (176.0 MB): Apache-2.0 U2-Net Deep Salient Document Segmentation (cached via browser Cache API)
- *   Brain #3 (13.2 MB): Apache-2.0 DocAligner FastViT-T8 BiFPN (Fast Live Camera Transformer)
- *   Brain #4 (4.9 MB):  Apache-2.0 DocAligner LCNet-050 Point Regressor (Instant Direct 4-Corner)
- */
+/** Cam Lab page boundary detection uses the two bundled DocAligner ONNX graphs. */
 class AiDocDetector {
-    static MODEL_SA24_URL = 'https://huggingface.co/7rplus/pagescan-weights/resolve/main/fastvit_sa24_h_e_bifpn_256_fp32.onnx';
-    static MODEL_U2NET_URL = 'https://huggingface.co/tomjackson2023/rembg/resolve/main/u2net.onnx';
     static MODEL_T8_URL = 'models/doc_aligner_fastvit_t8.onnx';
     static MODEL_POINT_URL = 'models/doc_aligner_point_lcnet050.onnx';
 
     static DOC_INPUT_SIZE = 256;
-    static U2_INPUT_SIZE = 320;
     static MIN_CORNER_PEAK = 0.18;
     static MIN_AVG_PEAK = 0.28;
     static MIN_POINT_OBJ_CONF = 0.45;
 
-    static sa24Session = null;
-    static u2netSession = null;
     static t8Session = null;
     static pointSession = null;
     static initPromise = null;
-    static u2InitPromise = null;
     static failed = false;
 
     static workCanvas256 = null;
     static workCtx256 = null;
-    static workCanvas320 = null;
-    static workCtx320 = null;
 
     static isReady() {
-        return Boolean(this.sa24Session || this.t8Session || this.pointSession || this.u2netSession);
-    }
-
-    static async _fetchWithOfflineCache(url) {
-        if (typeof caches !== 'undefined') {
-            try {
-                const cache = await caches.open('camlab-ai-models-v2');
-                let resp = await cache.match(url);
-                if (!resp && navigator.onLine) {
-                    resp = await fetch(url, { mode: 'cors' });
-                    if (resp && resp.ok) {
-                        cache.put(url, resp.clone()).catch(() => {});
-                    }
-                }
-                if (resp && resp.ok) {
-                    return new Uint8Array(await resp.arrayBuffer());
-                }
-            } catch (_) {}
-        }
-        if (!navigator.onLine) throw new Error('Optional model unavailable offline');
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        return new Uint8Array(await resp.arrayBuffer());
+        return Boolean(this.t8Session || this.pointSession);
     }
 
     static init() {
-        if (this.sa24Session && this.t8Session && this.pointSession) return Promise.resolve(true);
+        if (this.t8Session && this.pointSession) return Promise.resolve(true);
         if (this.initPromise) return this.initPromise;
         if (this.failed || typeof ort === 'undefined') {
             return Promise.resolve(false);
@@ -85,22 +49,7 @@ class AiDocDetector {
                     });
                 } catch (_) {}
 
-                // Stage 2: Flagship 83.1 MB FastViT-SA24 Self-Attention Vision Transformer (background)
-                (async () => {
-                    try {
-                        const bytes = await this._fetchWithOfflineCache(this.MODEL_SA24_URL);
-                        this.sa24Session = await ort.InferenceSession.create(bytes, {
-                            executionProviders: ['wasm'],
-                            graphOptimizationLevel: 'all'
-                        });
-                    } catch (e) {
-                        console.warn('camlab FastViT-SA24 load skipped:', e);
-                    }
-                })();
-
-                if (!this.t8Session && !this.pointSession && !this.sa24Session) {
-                    return false;
-                }
+                if (!this.t8Session && !this.pointSession) return false;
                 return true;
             } catch (err) {
                 console.warn('camlab AI DocDetector init fallback:', err);
@@ -111,31 +60,7 @@ class AiDocDetector {
         return this.initPromise;
     }
 
-    static ensureU2NetLoaded() {
-        if (this.u2netSession) return Promise.resolve(true);
-        if (this.u2InitPromise) return this.u2InitPromise;
-        if (typeof ort === 'undefined') return Promise.resolve(false);
-        this.u2InitPromise = (async () => {
-            try {
-                const bytes = await this._fetchWithOfflineCache(this.MODEL_U2NET_URL);
-                this.u2netSession = await ort.InferenceSession.create(bytes, {
-                    executionProviders: ['wasm'],
-                    graphOptimizationLevel: 'all'
-                });
-                return true;
-            } catch (err) {
-                console.warn('camlab U2-Net 176MB load skipped:', err);
-                return false;
-            }
-        })();
-        return this.u2InitPromise;
-    }
-
-    /**
-     * Runs Quad-Brain neural corner detection.
-     * highAccuracy = true (still photos / imports): FastViT-SA24 (83MB) -> U2-Net (176MB) -> FastViT-T8 -> PointAI
-     * highAccuracy = false (live camera): FastViT-T8 (13MB) -> PointAI (5MB) -> FastViT-SA24 (83MB)
-     */
+    /** Runs bundled T8 and, when confidence is insufficient, LCNet point regression. */
     static async detectCorners(sourceEl, highAccuracy = false) {
         if (!sourceEl) return null;
         if (!this.isReady()) {
@@ -212,34 +137,9 @@ class AiDocDetector {
                 return null;
             };
 
-            if (highAccuracy) {
-                if (this.sa24Session) {
-                    const r = await runHeatmap(this.sa24Session, 'FastViT-SA24');
-                    if (r && r.confidence >= 0.36) winner = r;
-                    else pick(r);
-                }
-                if (!winner || winner.confidence < 0.36) {
-                    pick(await runHeatmap(this.t8Session, 'FastViT-T8'));
-                }
-                if (!winner || winner.confidence < 0.36) {
-                    pick(await runPoint());
-                }
-                if (!winner || winner.confidence < 0.36) {
-                    if (!this.u2netSession) await this.ensureU2NetLoaded();
-                    if (this.u2netSession) pick(await this._runU2Net(sourceEl));
-                }
-            } else {
-                const rT8 = await runHeatmap(this.t8Session, 'FastViT-T8');
-                if (rT8 && rT8.confidence >= 0.38) winner = rT8;
-                else pick(rT8);
-
-                if (!winner || winner.confidence < 0.38) {
-                    pick(await runPoint());
-                }
-                if (!winner && this.sa24Session) {
-                    pick(await runHeatmap(this.sa24Session, 'FastViT-SA24'));
-                }
-            }
+            const threshold = highAccuracy ? 0.36 : 0.38;
+            pick(await runHeatmap(this.t8Session, 'FastViT-T8'));
+            if (!winner || winner.confidence < threshold) pick(await runPoint());
 
             if (!winner) return null;
 
@@ -292,86 +192,6 @@ class AiDocDetector {
                 ]
             };
         } catch (err) {
-            return null;
-        }
-    }
-
-    static async _runU2Net(sourceEl) {
-        if (!this.u2netSession) return null;
-        try {
-            const sz = this.U2_INPUT_SIZE;
-            if (!this.workCanvas320) {
-                this.workCanvas320 = document.createElement('canvas');
-                this.workCanvas320.width = sz;
-                this.workCanvas320.height = sz;
-                this.workCtx320 = this.workCanvas320.getContext('2d', { willReadFrequently: true });
-            }
-            this.workCtx320.drawImage(sourceEl, 0, 0, sz, sz);
-            const rgba = this.workCtx320.getImageData(0, 0, sz, sz).data;
-            const plane = sz * sz;
-            const inv255 = 1.0 / 255.0;
-            const buf = new Float32Array(3 * plane);
-            for (let i = 0, p = 0; i < plane; i++, p += 4) {
-                const r = rgba[p] * inv255, g = rgba[p + 1] * inv255, b = rgba[p + 2] * inv255;
-                buf[i] = (r - 0.485) / 0.229;
-                buf[plane + i] = (g - 0.456) / 0.224;
-                buf[plane * 2 + i] = (b - 0.406) / 0.225;
-            }
-            const inName = this.u2netSession.inputNames[0];
-            const res = await this.u2netSession.run({ [inName]: new ort.Tensor('float32', buf, [1, 3, sz, sz]) });
-            const out = res[this.u2netSession.outputNames[0]];
-            if (!out || !out.dims || out.dims.length < 3) return null;
-            const mh = out.dims[out.dims.length - 2];
-            const mw = out.dims[out.dims.length - 1];
-            const mPlane = mh * mw;
-            const mask = out.data;
-
-            let mn = Infinity, mx = -Infinity;
-            for (let i = 0; i < mPlane; i++) {
-                const v = mask[i];
-                if (v < mn) mn = v;
-                if (v > mx) mx = v;
-            }
-            const span = mx - mn;
-            if (span < 1e-4) return null;
-
-            const visited = new Uint8Array(mPlane);
-            const queue = new Int32Array(mPlane);
-            let bestCount = 0, bestPts = null;
-            for (let idx = 0; idx < mPlane; idx++) {
-                if (visited[idx] || ((mask[idx] - mn) / span) < 0.48) continue;
-                let qH = 0, qT = 0;
-                queue[qT++] = idx; visited[idx] = 1;
-                let cnt = 0, bTl = 1e9, bBr = -1e9, bTr = -1e9, bBl = 1e9;
-                let tl = { x: 0, y: 0 }, tr = { x: 0, y: 0 }, br = { x: 0, y: 0 }, bl = { x: 0, y: 0 };
-                while (qH < qT) {
-                    const cur = queue[qH++];
-                    const x = cur % mw, y = (cur - x) / mw;
-                    cnt++;
-                    const s = x + y, df = x - y;
-                    if (s < bTl) { bTl = s; tl = { x, y }; }
-                    if (s > bBr) { bBr = s; br = { x, y }; }
-                    if (df > bTr) { bTr = df; tr = { x, y }; }
-                    if (df < bBl) { bBl = df; bl = { x, y }; }
-                    if (x > 0 && !visited[cur - 1] && ((mask[cur - 1] - mn) / span) >= 0.48) { visited[cur - 1] = 1; queue[qT++] = cur - 1; }
-                    if (x < mw - 1 && !visited[cur + 1] && ((mask[cur + 1] - mn) / span) >= 0.48) { visited[cur + 1] = 1; queue[qT++] = cur + 1; }
-                    if (y > 0 && !visited[cur - mw] && ((mask[cur - mw] - mn) / span) >= 0.48) { visited[cur - mw] = 1; queue[qT++] = cur - mw; }
-                    if (y < mh - 1 && !visited[cur + mw] && ((mask[cur + mw] - mn) / span) >= 0.48) { visited[cur + mw] = 1; queue[qT++] = cur + mw; }
-                }
-                if (cnt > bestCount) {
-                    bestCount = cnt;
-                    bestPts = [
-                        { x: Math.max(0.005, Math.min(0.995, tl.x / mw)), y: Math.max(0.005, Math.min(0.995, tl.y / mh)) },
-                        { x: Math.max(0.005, Math.min(0.995, tr.x / mw)), y: Math.max(0.005, Math.min(0.995, tr.y / mh)) },
-                        { x: Math.max(0.005, Math.min(0.995, br.x / mw)), y: Math.max(0.005, Math.min(0.995, br.y / mh)) },
-                        { x: Math.max(0.005, Math.min(0.995, bl.x / mw)), y: Math.max(0.005, Math.min(0.995, bl.y / mh)) }
-                    ];
-                }
-            }
-            if (!bestPts || bestCount < mPlane * 0.08) return null;
-            const ordered = this._orderAndValidate(bestPts);
-            return ordered ? { quad: ordered, confidence: 0.58, engine: 'U2-Net' } : null;
-        } catch (_) {
             return null;
         }
     }
