@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Deliberately no Internet, storage, activities, providers or exported service. -->
+    <application android:label="Cam Lab qpdf diagnostic" android:allowBackup="false">
+        <service android:name=".RotationService" android:exported="false"
+            android:isolatedProcess="true" android:process=":qpdf_fixture" />
+    </application>
+    <instrumentation android:name=".RotationInstrumentation"
+        android:targetPackage="com.camlab.diagnostic.qpdf" android:functionalTest="true" />
+</manifest>

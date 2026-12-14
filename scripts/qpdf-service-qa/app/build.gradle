@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' version '8.2.2' }
+android {
+    namespace 'com.camlab.diagnostic.qpdf'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.camlab.diagnostic.qpdf'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName 'diagnostic-only'
+    }
+    sourceSets.main.assets.srcDirs = ['../generated/assets']
+    sourceSets.main.jniLibs.srcDirs = ['../generated/jni']
+    packaging.jniLibs.useLegacyPackaging = true
+}

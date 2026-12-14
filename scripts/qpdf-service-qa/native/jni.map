@@ -1,0 +1,4 @@
+{
+    global: Java_com_camlab_diagnostic_qpdf_RotationService_rotateFixture;
+    local: *;
+};

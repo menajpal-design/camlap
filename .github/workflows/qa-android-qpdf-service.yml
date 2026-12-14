@@ -1,0 +1,68 @@
+name: QA only - isolated Android PDF service
+on:
+  push:
+    branches: [camlab/qa-android-qpdf-service]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    name: Test isolated qpdf rotation on API 35 emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Check hardware acceleration and get official emulator system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          test -f "$ANDROID_HOME/ndk/29.0.14206865/source.properties"
+          sdkmanager --install 'emulator' 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'system-images;android-35;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          sdkmanager --list_installed
+      - name: Build signed standalone diagnostic APK from pinned sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/qpdf-service-qa
+          python -m venv "$RUNNER_TEMP/qpdf-test-python"
+          "$RUNNER_TEMP/qpdf-test-python/bin/python" -m pip install --only-binary=:all: --require-hashes -r docs/v2/android-pdf-qpdf/requirements-linux-x64-py312.txt
+          "$RUNNER_TEMP/qpdf-test-python/bin/python" "$qa/fixtures.py" --generate "$qa/generated/assets/fixtures"
+          bash "$qa/build-android-native.sh" x86_64
+          gradle -p "$qa" --no-daemon assembleDebug
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$qa/app/build/outputs/apk/debug/app-debug.apk"
+      - name: Boot disposable emulator and independently check PDF results
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/qpdf-service-qa
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/camlab-qpdf-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --name camlab_qpdf_qa --package 'system-images;android-35;default;x86_64' --force
+          "$emulator" -avd camlab_qpdf_qa -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/qpdf-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -50 "$RUNNER_TEMP/qpdf-emulator.log"' EXIT
+          timeout 260 "$adb" -s emulator-5554 wait-for-device
+          for i in {1..60}; do
+            if test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1; then break; fi
+            sleep 3
+          done
+          test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1
+          QPDF_QA_PYTHON="$RUNNER_TEMP/qpdf-test-python/bin/python" bash "$qa/run-attached-emulator.sh" emulator-5554 "$qa/app/build/outputs/apk/debug/app-debug.apk"
+      # No APK, binaries or fixtures are uploaded by this job.
