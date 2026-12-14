@@ -68,6 +68,30 @@ if sys.argv[1] == "make":
         page = doc[0]
         page.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(40, 100, 80, 112), "uri": "https://example.com"})
         doc.save(folder / "preview-external.pdf")
+    reorder = folder / "reorder-source.pdf"
+    with fitz.open() as doc:
+        for i, label in enumerate(("ALPHA", "BRAVO", "CHARLIE")):
+            page = doc.new_page(width=400 + i * 15, height=500 + i * 20)
+            page.insert_text((50, 80), f"{label} searchable span", fontsize=12+i, color=(0.1*i, 0.2, 0.6))
+            if i == 0:
+                page.set_cropbox(fitz.Rect(8, 20, 370, 455))
+                note = page.add_text_annot((120, 110), "Old note travels with ALPHA")
+                doc.xref_set_key(note.xref, "P", f"{page.xref} 0 R")
+                page.set_rotation(90)
+            if i == 1:
+                mark = page.add_highlight_annot(fitz.Rect(49, 65, 163, 81))
+                mark.set_info(content="Old highlight travels with BRAVO")
+                mark.update()
+        doc.set_metadata({"title": "Three original pages", "author": "Synthetic QA"})
+        doc.save(reorder)
+    for suffix in ("outline", "link", "named", "labels", "other-annotation"):
+        with fitz.open(reorder) as doc:
+            if suffix == "outline": doc.set_toc([[1, "Original ALPHA", 1]])
+            if suffix == "link": doc[1].insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(40, 90, 130, 115), "page": 0})
+            if suffix == "named": doc.xref_set_key(doc.pdf_catalog(), "Dests", f"<< /Alpha [{doc[0].xref} 0 R /Fit] >>")
+            if suffix == "labels": doc.set_page_labels([{"startpage": 0, "prefix": "Original-", "style": "D", "firstpagenum": 1}])
+            if suffix == "other-annotation": doc[1].add_file_annot((59, 82), b"synthetic", "mock.txt")
+            doc.save(folder / f"reorder-{suffix}.pdf")
 elif sys.argv[1] == "check":
     with fitz.open(source) as old, fitz.open(out) as new:
         assert len(old) == len(new) == 2
@@ -139,5 +163,37 @@ elif sys.argv[1] == "check-highlight":
         assert abs(updated.opacity - .55) < .001
         assert page.read_contents() == original[1].read_contents()
     print("Independent native Highlight: exact crop-relative quad, visible appearance, editable annotation and unchanged searchable page content.")
+elif sys.argv[1] == "check-reorder":
+    import shutil
+    import subprocess
+    old_path = folder / "reorder-source.pdf"
+    for name, order in (("reordered.pdf", (1, 2, 0)), ("reordered-back.pdf", (2, 0, 1))):
+        path = folder / name
+        with fitz.open(old_path) as original, fitz.open(path) as copy:
+            assert len(original) == len(copy) == 3
+            for field in ("title", "author"):
+                assert original.metadata[field] == copy.metadata[field]
+            for index, old_index in enumerate(order):
+                before, after = original[old_index], copy[index]
+                assert before.read_contents() == after.read_contents()
+                assert before.get_text("dict") == after.get_text("dict")
+                assert not after.get_images()
+                assert before.cropbox == after.cropbox and before.mediabox == after.mediabox
+                assert before.rotation == after.rotation
+                if old_index == 0:
+                    note = list(after.annots())[0]
+                    assert note.type[1] == "Text" and note.info["content"] == "Old note travels with ALPHA"
+                    assert int(copy.xref_get_key(note.xref, "P")[1].split()[0]) == after.xref
+                elif old_index == 1:
+                    mark = list(after.annots())[0]
+                    assert mark.type[1] == "Highlight" and mark.info["content"] == "Old highlight travels with BRAVO"
+                    assert mark.vertices == list(before.annots())[0].vertices
+                else:
+                    assert not list(after.annots() or [])
+        if shutil.which("pdftotext"):
+            text = subprocess.check_output(["pdftotext", str(path), "-"], text=True)
+            labels = [("ALPHA", "BRAVO", "CHARLIE")[i] for i in order]
+            assert [p.split()[0] for p in text.split("\f") if p.strip()] == labels
+    print("Independent reorder: both directions, decoded streams, searchable spans, page boxes/rotation and note ownership preserved.")
 else:
     raise SystemExit("expected make, check, check-rotation, or check-highlight")

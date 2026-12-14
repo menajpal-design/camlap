@@ -29,3 +29,9 @@ The Windows PDF tools can place one editable native highlight on an unrotated, s
 ## Web editable region highlight
 
 The Web PDF Reader saves a native, editable rectangle highlight to a separate searchable PDF from the offline browser. Its percentage grid is a schematic, not the live PDF content or text selection. Exact crop-relative placement and visible highlight pixels, unchanged decoded page streams and existing note, and encrypted, signed, interactive and invalid-geometry refusal are independently tested. See the [Web workflow and reproducible tests](WEB_PDF_REGION_HIGHLIGHT.md).
+
+## Windows: move a PDF page without flattening it
+
+Choose **PDF Tools → PDF পৃষ্ঠার ক্রম • নতুন কপি**, enter the original page number and the desired final position, review the numbered order, and confirm before saving. This moves one indirect page reference in the existing PDF into a separate copy; other pages keep their relative order. The source, existing destination files, searchable content and supported annotations are preserved in the tested fixtures. Compare the output in a PDF reader. There are no visual page thumbnails, batch reorder, or edits in place.
+
+The tool refuses encrypted, signed/certified, form and active-content PDFs. It also refuses structural or navigation features it cannot safely update, including named destinations, links, outlines, page labels, structured tagging and unsupported annotation types. Re-serialization changes the output bytes. The [Windows PDF smoke test](../../desktop/tests/pdf-note/README.md) verifies both move directions and original bytes, decoded content streams, geometry, searchable spans, and annotation ownership independently with PyMuPDF. The interactive Windows workflow and unusual PDFs still need validation.

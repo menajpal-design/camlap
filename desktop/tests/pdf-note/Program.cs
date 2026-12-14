@@ -60,6 +60,53 @@ if (args[0] == "--preview-policy")
     Console.WriteLine("Immutable same-bytes snapshot, PNG bounds, crop fit, and external-reference fallback passed.");
     return;
 }
+if (args[0] == "--reorder")
+{
+    string folder = args[1], sourcePath = Path.Combine(folder, "reorder-source.pdf");
+    string hash = Hash(sourcePath);
+    foreach (var (from, to, name, plan) in new[]
+    {
+        (1, 3, "reordered.pdf", new[] { 2, 3, 1 }),
+        (3, 1, "reordered-back.pdf", new[] { 3, 1, 2 })
+    })
+    {
+        if (!PdfStickyNote.PlannedOrder(3, from, to).SequenceEqual(plan)) throw new Exception("Wrong proposed order.");
+        using var s1 = File.OpenRead(sourcePath);
+        using var d1 = PdfStickyNote.OpenForCopy(s1);
+        if (from == 1)
+        {
+            try { PdfStickyNote.SaveReorderedCopy(d1, 1, 1, Path.Combine(folder, "bad.pdf")); throw new Exception("No-op accepted."); }
+            catch (ArgumentException) { }
+            try { PdfStickyNote.SaveReorderedCopy(d1, from, to, sourcePath); throw new Exception("Source overwrite accepted."); }
+            catch (IOException) { }
+        }
+        string destination = Path.Combine(folder, name);
+        PdfStickyNote.SaveReorderedCopy(d1, from, to, destination);
+        string written = Hash(destination);
+        using var s2 = File.OpenRead(sourcePath);
+        using var d2 = PdfStickyNote.OpenForCopy(s2);
+        try { PdfStickyNote.SaveReorderedCopy(d2, from, to, destination); throw new Exception("Destination overwrite accepted."); }
+        catch (IOException) { }
+        if (Hash(destination) != written || Hash(sourcePath) != hash) throw new Exception("Existing PDF bytes changed.");
+    }
+    foreach (string file in new[] { "locked", "owner-only", "form", "signature-field", "cert-marker", "action-marker",
+        "nested-action", "reorder-outline", "reorder-link", "reorder-named", "reorder-labels", "reorder-other-annotation" })
+    {
+        string input = Path.Combine(folder, file + ".pdf"), denied = Path.Combine(folder, file + "-reorder-denied.pdf");
+        string inputHash = Hash(input);
+        try
+        {
+            using var stream = File.OpenRead(input);
+            using var doc = PdfStickyNote.OpenForCopy(stream);
+            PdfStickyNote.SaveReorderedCopy(doc, 1, 2, denied);
+            throw new Exception("Unsupported input passed: " + file);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or PdfReaderException) { }
+        if (File.Exists(denied) || Hash(input) != inputHash) throw new Exception("Refused route changed a file.");
+    }
+    Console.WriteLine("Native PDF reorder and refusals passed; sources and preexisting targets unchanged.");
+    return;
+}
 if (args[0] == "--highlight")
 {
     string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf"),

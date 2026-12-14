@@ -205,6 +205,8 @@ jobs:
           python desktop/tests/pdf-note/fixtures.py check-rotation $samples
           dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- --highlight $samples
           python desktop/tests/pdf-note/fixtures.py check-highlight $samples
+          dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- --reorder $samples
+          python desktop/tests/pdf-note/fixtures.py check-reorder $samples
           dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- --preview-policy $samples
       - name: Verify Windows object model input refusal without optional weights
         run: dotnet run --project desktop/tests/coco-object/CocoObjectSmoke.csproj --configuration Release -- --policy-only

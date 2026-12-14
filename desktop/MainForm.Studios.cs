@@ -1455,6 +1455,10 @@ public sealed partial class MainForm
         highlight.Click += async (_, _) => { highlight.Enabled = false; try { await OpenPdfRegionHighlight(); } finally { if (!highlight.IsDisposed) highlight.Enabled = true; } };
         flow.Controls.Add(highlight);
 
+        var reorder = CreateOutlineButton("PDF পৃষ্ঠার ক্রম • নতুন কপি", 340);
+        reorder.Click += async (_, _) => { reorder.Enabled = false; try { await OpenPdfReorder(); } finally { if (!reorder.IsDisposed) reorder.Enabled = true; } };
+        flow.Controls.Add(reorder);
+
         var btnAddImgs = CreateAccentButton("📂 একাধিক ছবি নির্বাচন করুন (Add Pages)", 340);
         btnAddImgs.Click += (s, e) =>
         {

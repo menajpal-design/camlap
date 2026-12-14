@@ -34,3 +34,14 @@ This deliberately accepts only unrotated pages with ordinary PDF units and a val
     python desktop/tests/pdf-note/fixtures.py check-highlight /tmp/camlab-highlight-fixtures
 
 PyMuPDF checks precise crop-relative vertices, an actual painted pixel, all decoded page streams, searchable text and the prior note. It independently edits the highlight's comment/opacity, saves, then reads the updated native object back. This test does not rely on a Windows GUI.
+
+## Move one existing page to a new position
+Use **PDF Tools → PDF পৃষ্ঠার ক্রম • নতুন কপি**, select an original page and its **final** position, inspect the full proposed list of original page numbers, then confirm and save a new file. Moving page 1 to position 3 changes [1,2,3] to [2,3,1]. No in-app page content preview or drag-to-reorder is included.
+
+This only accepts structurally vetted, ordinary PDFs with 2–500 pages. Existing PDF encryption/signature/form/action restrictions apply. It also refuses hyperlinks, named destinations, outlines, named resource trees, structural tags, page labels, and annotations other than simple sticky notes, pop-ups, and highlights. The native page references move within the original page tree; text and annotations are not rasterized. Existing source and destination files are never overwritten.
+
+    python desktop/tests/pdf-note/fixtures.py make /tmp/camlab-reorder-fixtures
+    dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj -- --reorder /tmp/camlab-reorder-fixtures
+    python desktop/tests/pdf-note/fixtures.py check-reorder /tmp/camlab-reorder-fixtures
+
+The independent test verifies both directions, decoded content streams, text spans, bookmarks/links refusals, metadata, crop and rotation, and the retained note's page reference. It also checks Poppler text order if pdftotext is available. Windows UI has not been tested by this portable command.
