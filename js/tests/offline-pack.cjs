@@ -794,6 +794,32 @@ assert ws['B3'].value == 'Phone'
         }
         assert.deepEqual(maskRequests, []);
         console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, original reset, uniform/camouflage refusal, and no remote segmenter.');
+        await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
+        await page.locator('[data-action="tool-count"]').click();
+        const counter = page.locator('#cs-count-modal');
+        const blankCountPhoto = await page.evaluate(() => {
+            const c=document.createElement('canvas');c.width=240;c.height=170;
+            const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,240,170);
+            return c.toDataURL().split(',')[1];
+        });
+        await counter.locator('#count-upload-input').setInputFiles({
+            name:'local-count.png', mimeType:'image/png', buffer:Buffer.from(blankCountPhoto,'base64')
+        });
+        await page.waitForFunction(() => document.getElementById('count-source-status').textContent==='');
+        await counter.locator('#count-canvas').click({position:{x:150,y:100}});
+        assert.match(await counter.locator('#count-total-badge').innerText(), /1$/);
+        await counter.locator('summary').click();
+        await counter.locator('#btn-count-model-run').click();
+        assert.match(await counter.locator('#count-model-status').innerText(), /লোকাল ONNX মডেল দিন/);
+        await counter.locator('#count-model-file').setInputFiles({
+            name:'bad.onnx',mimeType:'application/octet-stream',buffer:Buffer.from('not an ONNX model')
+        });
+        assert.match(await counter.locator('#count-model-status').innerText(), /মডেল মেলেনি/);
+        await counter.locator('#btn-count-auto').click();
+        assert.match(await counter.locator('#count-estimate-badge').innerText(), /0$/);
+        assert.match(await counter.locator('#count-total-badge').innerText(), /1$/);
+        await counter.locator('#btn-close-count-modal').click();
+        console.log('Cold offline Count without model: manual pin remains, contrast estimate stays separate, missing and wrong-size models refused.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

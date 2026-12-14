@@ -1700,15 +1700,33 @@
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
                 <label class="cs-icon-btn" style="cursor:pointer; background:var(--cs-teal); color:#fff; border-color:var(--cs-teal);">
                     📁 ছবি লোড করুন
-                    <input type="file" id="count-upload-input" accept="image/*" style="display:none;">
+                    <input type="file" id="count-upload-input" accept="image/png,image/jpeg,.png,.jpg,.jpeg" style="display:none;">
                 </label>
-                <button type="button" id="btn-count-auto" class="cs-icon-btn">✨ অটো কাউন্ট</button>
+                <button type="button" id="btn-count-auto" class="cs-icon-btn">কনট্রাস্ট দাগের আনুমানিক গণনা</button>
                 <button type="button" id="btn-count-undo" class="cs-icon-btn">↩️ আনডু</button>
-                <button type="button" id="btn-count-clear" class="cs-icon-btn">🗑️ ক্লিয়ার</button>
+                <button type="button" id="btn-count-clear" class="cs-icon-btn">পিন মুছুন</button>
                 <button type="button" id="btn-count-save-img" class="cs-icon-btn cs-btn-teal-solid">💾 কাউন্ট ইমেজ সেভ</button>
-                <span id="count-total-badge" class="cs-vip-badge" style="margin-left:auto;">মোট: 0 টি</span>
+                <span id="count-total-badge" class="cs-vip-badge" style="margin-left:auto;">হাতে দেওয়া পিন: 0</span>
             </div>
-            <p style="font-size:0.78rem; color:var(--cs-text-dim); margin-bottom:8px;">ছবির যেকোনো বস্তুতে ক্লিক/ট্যাপ করলে নম্বরসহ চিহ্নিত হবে অথবা "✨ অটো কাউন্ট" চাপুন।</p>
+            <details style="margin-block:8px;">
+                <summary>ঐচ্ছিক লোকাল ONNX মডেলে বস্তু গুনুন</summary>
+                <p style="font-size:0.78rem;">আগে Settings-এ অফলাইন প্যাক প্রস্তুত করুন। তারপর নিজে নেওয়া SSD-MobileNet V1 opset 12 মডেল দিন। Cam Lab এই মডেল নামায় না বা ছবি পাঠায় না। ফল যাচাই করুন; ছোট বা ঢাকা বস্তু বাদ পড়তে পারে।</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <label>লোকাল ONNX <input id="count-model-file" type="file" accept=".onnx,application/octet-stream"></label>
+                    <label>কোন বস্তু <select id="count-model-category" class="cs-select-clean">
+                        <option value="17">বিড়াল</option><option value="18">কুকুর</option><option value="1">মানুষ</option>
+                        <option value="2">সাইকেল</option><option value="3">গাড়ি</option><option value="44">বোতল</option>
+                        <option value="47">কাপ</option><option value="62">চেয়ার</option><option value="75">রিমোট কন্ট্রোল</option>
+                    </select></label>
+                    <label>স্কোর সীমা (%) <input id="count-model-score" type="number" min="30" max="90" step="1" value="50" style="width:62px;"></label>
+                    <button type="button" id="btn-count-model-run" class="cs-icon-btn">লোকাল মডেল চালান</button>
+                    <button type="button" id="btn-count-model-cancel" class="cs-icon-btn" disabled>মডেল থামান</button>
+                </div>
+                <p id="count-model-status" role="status"></p>
+            </details>
+            <p style="font-size:0.78rem;margin-bottom:8px;">ছবিতে ট্যাপ করে সবুজ পিন যোগ বা সরান। নীল বাক্স মডেলের ফল; হলুদ দাগ শুধু কনট্রাস্টের অনুমান। এগুলো পিনের গণনার সঙ্গে যোগ হয় না।</p>
+            <p id="count-source-status" role="status"></p>
+            <p id="count-estimate-badge" hidden></p>
             <div style="background:#0f172a; border-radius:8px; overflow:hidden; text-align:center; max-height:380px;">
                 <canvas id="count-canvas" width="560" height="360" style="max-width:100%; max-height:360px; cursor:crosshair;"></canvas>
             </div>
@@ -2091,6 +2109,7 @@
     <script src="js/office_exporter.js"></script>
     <script src="js/table_ocr.js"></script>
     <script src="js/pdf_exporter.js"></script>
+    <script src="js/object_counter.js"></script>
     <script src="js/app.js"></script>
     <script src="js/hd_image_export.js"></script>
     <script src="js/offline.js"></script>

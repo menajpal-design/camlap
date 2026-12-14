@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-passport-plain-bg-1';
+const SHELL_VERSION = 'v2-local-semantic-count-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -38,6 +38,8 @@ const shellUrls = new Set([
     "js/vendor/pdf-lib-1.17.1.min.js",
     "js/pdf_exporter.js",
     "js/app.js",
+    "js/object_counter.js",
+    "js/object_count_worker.js",
     "js/offline.js",
     "assets/camlab_icon.png",
     "assets/camlab_icon_192.png"
@@ -57,6 +59,10 @@ const runtime = {
     'doc_aligner_fastvit_t8.onnx': appUrl('models/doc_aligner_fastvit_t8.onnx')
 };
 const virtualUrl = name => appUrl('__camlab_ocr/' + name);
+// The opt-in counter must never fetch a model or even fall back to a
+// network runtime when its already-prepared ONNX assets are missing.
+const cachedCounterRuntime = new Map(['ort.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']
+    .map(name => [appUrl('__camlab_ort_local/' + name), name]));
 const runtimeRoutes = new Map(Object.entries(runtime).flatMap(([name, remote]) => [
     [virtualUrl(name), name], [remote, name]
 ]));
@@ -104,8 +110,15 @@ async function getRuntime(name) {
 
 self.addEventListener('fetch', event => {
     const {request} = event;
-    if (request.method !== 'GET' || request.headers.has('range')) return;
+    if (request.method !== 'GET') return;
     const url = request.url;
+    const counterAsset = cachedCounterRuntime.get(url);
+    if (counterAsset) {
+        event.respondWith(caches.open(runtimeCacheName).then(async cache =>
+            await cache.match(virtualUrl(counterAsset)) || new Response('Local ONNX runtime unavailable', { status: 503 })));
+        return;
+    }
+    if (request.headers.has('range')) return;
     const runtimeName = runtimeRoutes.get(url);
     if (runtimeName) {
         event.respondWith(getRuntime(runtimeName).catch(() => {

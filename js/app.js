@@ -4996,7 +4996,8 @@ function setupKeyboardShortcuts() {
             closePageViewer();
             closeAllSheets();
             document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
-            ['cs-count-modal', 'cs-receipt-modal', 'cs-htmlpdf-modal'].forEach(id => {
+            CamLabObjectCounter.close();
+            ['cs-receipt-modal', 'cs-htmlpdf-modal'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
@@ -5237,156 +5238,8 @@ async function createDocumentCollagePdf(doc) {
 /**
  * Interactive & Auto Object Counter Modal (camlab Count Tool)
  */
-let _countImg = null;
-let _countPts = [];
 function openObjectCounterModal(activeDoc) {
-    const modal = document.getElementById('cs-count-modal');
-    const canvas = document.getElementById('count-canvas');
-    const badge = document.getElementById('count-total-badge');
-    if (!modal || !canvas) return;
-    modal.style.display = 'flex';
-    _countPts = [];
-
-    const renderCountCanvas = () => {
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#0F172A';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (_countImg) {
-            const sc = Math.min(canvas.width / _countImg.width, canvas.height / _countImg.height);
-            const dw = _countImg.width * sc, dh = _countImg.height * sc;
-            const ox = (canvas.width - dw) / 2, oy = (canvas.height - dh) / 2;
-            ctx.drawImage(_countImg, ox, oy, dw, dh);
-        }
-        _countPts.forEach((pt, idx) => {
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
-            ctx.fillStyle = '#00A884';
-            ctx.fill();
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.stroke();
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(String(idx + 1), pt.x, pt.y);
-        });
-        if (badge) badge.textContent = `মোট: ${_countPts.length} টি`;
-    };
-
-    if (activeDoc && activeDoc.pages?.length) {
-        const im = new Image();
-        im.onload = () => { _countImg = im; renderCountCanvas(); };
-        im.src = activeDoc.pages[0];
-    } else {
-        renderCountCanvas();
-    }
-
-    if (!canvas.dataset.bound) {
-        canvas.dataset.bound = '1';
-        canvas.addEventListener('click', (e) => {
-            const rect = canvas.getBoundingClientRect();
-            const sx = canvas.width / rect.width;
-            const sy = canvas.height / rect.height;
-            const clickX = (e.clientX - rect.left) * sx;
-            const clickY = (e.clientY - rect.top) * sy;
-            // Tap an existing numbered pin to remove it; otherwise add a new numbered pin
-            const hitIdx = _countPts.findIndex(p => Math.hypot(p.x - clickX, p.y - clickY) <= 15);
-            if (hitIdx >= 0) {
-                _countPts.splice(hitIdx, 1);
-            } else {
-                _countPts.push({ x: clickX, y: clickY });
-            }
-            renderCountCanvas();
-        });
-        document.getElementById('count-upload-input')?.addEventListener('change', (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            const im = new Image();
-            im.onload = () => { _countImg = im; _countPts = []; renderCountCanvas(); };
-            im.src = URL.createObjectURL(file);
-            e.target.value = '';
-        });
-        document.getElementById('btn-count-undo')?.addEventListener('click', () => { _countPts.pop(); renderCountCanvas(); });
-        document.getElementById('btn-count-clear')?.addEventListener('click', () => { _countPts = []; renderCountCanvas(); });
-        document.getElementById('btn-close-count-modal')?.addEventListener('click', () => { modal.style.display = 'none'; });
-        modal.addEventListener('click', (e) => { if (e.target === modal) modal.style.display = 'none'; });
-
-        // Module 6: Save Numbered Count Image (.PNG)
-        document.getElementById('btn-count-save-img')?.addEventListener('click', () => {
-            if (!_countImg && _countPts.length === 0) {
-                alert('সেভ করার আগে একটি ছবি লোড করুন!');
-                return;
-            }
-            const out = document.createElement('canvas');
-            out.width = canvas.width;
-            out.height = canvas.height;
-            const octx = out.getContext('2d');
-            octx.drawImage(canvas, 0, 0);
-            // Draw crisp count summary pill at top-left
-            const label = `মোট: ${_countPts.length} টি • camlab`;
-            octx.font = 'bold 14px sans-serif';
-            const tw = octx.measureText(label).width;
-            octx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-            octx.fillRect(10, 10, tw + 22, 30);
-            octx.strokeStyle = '#00A884';
-            octx.lineWidth = 2;
-            octx.strokeRect(10, 10, tw + 22, 30);
-            octx.fillStyle = '#FFFFFF';
-            octx.textAlign = 'left';
-            octx.textBaseline = 'middle';
-            octx.fillText(label, 21, 25);
-
-            PDFExporter.downloadCanvasImage(out, `${csEngine.getDocNamePrefix()}Count_${_countPts.length}.png`, 'image/png');
-            showComfortToast(`কাউন্ট ইমেজ (${_countPts.length} টি) সেভ হয়েছে!`, '💾');
-        });
-
-        document.getElementById('btn-count-auto')?.addEventListener('click', () => {
-            if (!_countImg) { alert('আগে একটি ছবি লোড করুন!'); return; }
-            // Connected-component foreground blob counter
-            const w = 140, h = 90;
-            const off = document.createElement('canvas');
-            off.width = w; off.height = h;
-            const octx = off.getContext('2d');
-            octx.drawImage(_countImg, 0, 0, w, h);
-            const data = octx.getImageData(0, 0, w, h).data;
-            const bgR = data[0], bgG = data[1], bgB = data[2];
-            const fg = new Uint8Array(w * h);
-            for (let i = 0; i < w * h; i++) {
-                const idx = i * 4;
-                const d = Math.abs(data[idx] - bgR) + Math.abs(data[idx + 1] - bgG) + Math.abs(data[idx + 2] - bgB);
-                if (d > 65) fg[i] = 1;
-            }
-            const visited = new Uint8Array(w * h);
-            _countPts = [];
-            for (let y = 1; y < h - 1; y++) {
-                for (let x = 1; x < w - 1; x++) {
-                    const p = y * w + x;
-                    if (!fg[p] || visited[p]) continue;
-                    const q = [p];
-                    visited[p] = 1;
-                    let sx = 0, sy = 0, cnt = 0;
-                    while (q.length) {
-                        const cur = q.pop();
-                        const cx = cur % w, cy = Math.floor(cur / w);
-                        sx += cx; sy += cy; cnt++;
-                        const nbs = [cur - 1, cur + 1, cur - w, cur + w];
-                        for (const n of nbs) {
-                            if (n >= 0 && n < w * h && fg[n] && !visited[n]) {
-                                visited[n] = 1;
-                                q.push(n);
-                            }
-                        }
-                    }
-                    if (cnt >= 14 && cnt <= 3500) {
-                        _countPts.push({ x: (sx / cnt) * (canvas.width / w), y: (sy / cnt) * (canvas.height / h) });
-                    }
-                }
-            }
-            renderCountCanvas();
-            showComfortToast(`অটো কাউন্ট: ${_countPts.length} টি অবজেক্ট শনাক্ত!`, '🔢');
-        });
-    }
+    CamLabObjectCounter.open(activeDoc);
 }
 
 /**
