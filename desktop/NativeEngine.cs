@@ -452,44 +452,37 @@ public static class NativeEngine
         bool doReplaceBg,
         Bitmap? precomputedCutout = null)
     {
-        Bitmap? tempCut = null;
-        Bitmap working = doReplaceBg
-            ? (precomputedCutout ?? (tempCut = ExtractForegroundCutout(src, info)))
-            : src;
-        try
+        // Studio must never fall back to an unreviewed heuristic mask.
+        doReplaceBg = doReplaceBg && precomputedCutout != null;
+        Bitmap working = doReplaceBg ? precomputedCutout! : src;
+        var outBmp = new Bitmap(targetW, targetH, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(outBmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.Clear(doReplaceBg ? bgColor : working.GetPixel(Math.Min(working.Width - 1, 4), Math.Min(working.Height - 1, 4)));
+
+        float headH = Math.Max(40f, info.ChinY - info.CrownY);
+        float headRatio = targetW > targetH ? 0.58f : 0.54f;
+        float fitScale = (targetH * headRatio) / headH;
+        float minCoverW = (float)targetW / working.Width;
+        float baseScale = Math.Max(fitScale, minCoverW);
+        float finalScale = baseScale * userZoom;
+
+        float offX = (targetW * 0.5f) - (info.CenterX * finalScale) + panX;
+        float offY = (targetH * (targetW > targetH ? 0.08f : 0.11f)) - (info.CrownY * finalScale) + panY;
+
+        g.DrawImage(working, offX, offY, working.Width * finalScale, working.Height * finalScale);
+
+        if (suitMode > 0 && !doReplaceBg)
         {
-            var outBmp = new Bitmap(targetW, targetH, PixelFormat.Format32bppArgb);
-            using var g = Graphics.FromImage(outBmp);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.Clear(doReplaceBg ? bgColor : working.GetPixel(Math.Min(working.Width - 1, 4), Math.Min(working.Height - 1, 4)));
-
-            float headH = Math.Max(40f, info.ChinY - info.CrownY);
-            float headRatio = targetW > targetH ? 0.58f : 0.54f;
-            float fitScale = (targetH * headRatio) / headH;
-            float minCoverW = (float)targetW / working.Width;
-            float baseScale = doReplaceBg ? Math.Max(fitScale, minCoverW * 0.72f) : Math.Max(fitScale, minCoverW);
-            float finalScale = baseScale * userZoom;
-
-            float offX = (targetW * 0.5f) - (info.CenterX * finalScale) + panX;
-            float offY = (targetH * (targetW > targetH ? 0.08f : 0.11f)) - (info.CrownY * finalScale) + panY;
-
-            g.DrawImage(working, offX, offY, working.Width * finalScale, working.Height * finalScale);
-
-            if (suitMode > 0)
-            {
-                float renderedChinY = (info.ChinY * finalScale) + offY;
-                float neckY = Math.Clamp(renderedChinY + targetH * 0.045f, targetH * 0.58f, targetH * 0.78f);
-                DrawFormalSuit(g, targetW, targetH, neckY, suitMode);
-            }
-
-            return outBmp;
+            float renderedChinY = (info.ChinY * finalScale) + offY;
+            float neckY = Math.Clamp(renderedChinY + targetH * 0.045f, targetH * 0.58f, targetH * 0.78f);
+            DrawFormalSuit(g, targetW, targetH, neckY, suitMode);
         }
-        finally
-        {
-            tempCut?.Dispose();
-        }
+
+        return outBmp;
     }
+
 
     private static void DrawFormalSuit(Graphics g, int w, int h, float neckY, int suitMode)
     {

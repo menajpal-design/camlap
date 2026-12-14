@@ -93,6 +93,8 @@ jobs:
         run: sh android/tests/host/test-hd-white-paper.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
+      - name: Verify Android passport mask confidence and protected subject pixels
+        run: sh android/tests/host/test-passport-portrait-mask.sh
       - name: Verify physical passport and ID-card sheet geometry
         run: sh android/tests/host/test-passport-sheet.sh
       - name: Verify ordered book split and conservative dewarp refusal
@@ -174,6 +176,8 @@ jobs:
         run: dotnet run --project desktop/tests/manual-shadow/ManualShadowSmoke.csproj --configuration Release -p:ShadowNativeTests=true -- (Join-Path $env:RUNNER_TEMP shadow-result.png)
       - name: Verify ruled table geometry and native bilingual Excel export
         run: dotnet run --project desktop/tests/table-ocr/TableOcrSmoke.csproj --configuration Release -- --tessdata models/tessdata
+      - name: Verify native Windows protected passport background preview
+        run: dotnet run --project desktop/tests/passport-backdrop/PassportBackdropSmoke.csproj --configuration Release -p:PortraitNativeTests=true
       - name: Verify exact-size A4 passport PDF
         shell: pwsh
         run: dotnet run --project desktop/tests/passport-print/PassportPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP passport-print-smoke.pdf)

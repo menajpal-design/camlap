@@ -217,6 +217,7 @@ public class PassportStudioActivity extends AppCompatActivity {
         btnBgToggle.setOnClickListener(v -> {
             replaceBgEnabled = false;
             suitMode = 0;
+            updateAiTexts();
             updateControlHighlights();
             reRenderPassport();
         });
@@ -263,6 +264,11 @@ public class PassportStudioActivity extends AppCompatActivity {
         setChipActive(btnSuitBlack, suitMode == 1);
         setChipActive(btnSuitNavy, suitMode == 2);
         setChipActive(btnSuitFemale, suitMode == 3);
+        // Background-only mode and synthetic clothing cannot be applied together.
+        for (View suit : new View[]{btnSuitBlack, btnSuitNavy, btnSuitFemale}) {
+            suit.setEnabled(!replaceBgEnabled);
+            suit.setAlpha(replaceBgEnabled ? .45f : 1f);
+        }
 
         setChipActive(btnBgWhite, replaceBgEnabled && bgColor == Color.WHITE);
         setChipActive(btnBgSky, replaceBgEnabled && bgColor == Color.parseColor("#38BDF8"));
@@ -477,7 +483,7 @@ public class PassportStudioActivity extends AppCompatActivity {
                 loaded = decoder.get();
                 if (loaded != null) {
                     info = NativeImageUtils.analyzePortrait(loaded);
-                    cut = NativeImageUtils.extractForegroundCutoutAI(loaded, info, true);
+                    cut = NativeImageUtils.extractPassportCutout(loaded, info);
                 }
             } catch (RuntimeException ignored) {}
             Bitmap original = loaded, mask = cut;
@@ -496,6 +502,7 @@ public class PassportStudioActivity extends AppCompatActivity {
                 if (newPhoto) {
                     userZoom = 1f;
                     suitMode = 0;
+                    replaceBgEnabled = false;
                 }
                 panX = panY = 0f;
                 if (mask == null) replaceBgEnabled = false;
@@ -511,20 +518,24 @@ public class PassportStudioActivity extends AppCompatActivity {
         String faceTxt = portraitInfo.faceDetected
                 ? "✓ হিউমান ও মুখ শনাক্ত"
                 : (portraitInfo.humanDetected ? "✓ মানুষ শনাক্ত (অটো-ফ্রেম)" : "⚠️ মানুষ পাওয়া যায়নি (ম্যানুয়াল)");
+        if (portraitInfo.faceCount > 1) faceTxt = "⚠️ একাধিক মুখ পাওয়া গেছে";
         tvAiStatus.setText(faceTxt + (cutoutBitmap == null
                 ? " • ব্যাকগ্রাউন্ড নির্ভরযোগ্যভাবে আলাদা হয়নি; আসল ছবি রাখা হয়েছে।"
-                : " • ব্যাকগ্রাউন্ড বদলানো যাবে।"));
+                : (replaceBgEnabled ? " • মুখ, চুল ও পোশাকের কিনারা প্রিভিউতে মিলিয়ে নিন। ভুল হলে আসল ব্যাকগ্রাউন্ড রাখুন।"
+                : " • রং বেছে ব্যাকগ্রাউন্ডের প্রিভিউ দেখুন।")));
         tvAttire.setText(portraitInfo.attireLabelBn + " (ড্র্যাগ করে পজিশন ঠিক করুন)");
     }
 
     private void chooseBackground(int color) {
-        if (rawBitmap != null && cutoutBitmap == null && !loading) {
-            Toast.makeText(this, "ব্যাকগ্রাউন্ড আলাদা করা যায়নি। বেশি আলোতে পরিষ্কার ছবি নিন।", Toast.LENGTH_LONG).show();
+        if (loading || rawBitmap == null) return;
+        if (cutoutBitmap == null) {
+            Toast.makeText(this, "ব্যাকগ্রাউন্ড নির্ভরযোগ্যভাবে আলাদা হয়নি। একা, পরিষ্কার ব্যাকগ্রাউন্ডে তোলা ছবি নিন অথবা আসলটি রাখুন।", Toast.LENGTH_LONG).show();
             return;
         }
         suitMode = 0;
         bgColor = color;
         replaceBgEnabled = true;
+        updateAiTexts();
         updateControlHighlights();
         reRenderPassport();
     }

@@ -73,6 +73,7 @@ public final class NativeImageUtils {
         public boolean humanDetected;
         public float centerX;
         public float crownY;
+        public int faceCount;
         public float chinY;
         public float faceWidth;
         public float tiltDeg;
@@ -167,8 +168,13 @@ public final class NativeImageUtils {
                     .build();
             FaceDetector detector = FaceDetection.getClient(opts);
             InputImage image = InputImage.fromBitmap(src, 0);
-            List<Face> faces = Tasks.await(detector.process(image));
-            detector.close();
+            List<Face> faces;
+            try {
+                faces = Tasks.await(detector.process(image));
+            } finally {
+                detector.close();
+            }
+            info.faceCount = faces == null ? 0 : faces.size();
 
             if (faces != null && !faces.isEmpty()) {
                 Face best = faces.get(0);
@@ -310,6 +316,50 @@ public final class NativeImageUtils {
      */
     public static Bitmap extractForegroundCutoutAI(Bitmap src, PortraitInfo info) {
         return extractForegroundCutoutAI(src, info, false);
+    }
+
+    static Bitmap extractPassportCutout(Bitmap src, PortraitInfo info) {
+        if (src == null || info == null || info.faceCount != 1) return null;
+        int w = src.getWidth(), h = src.getHeight();
+        if ((long) w * h > 4_000_000L) return null;
+        Bitmap cutout = null;
+        try {
+            SelfieSegmenterOptions opts = new SelfieSegmenterOptions.Builder()
+                    .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).enableRawSizeMask().build();
+            Segmenter segmenter = Segmentation.getClient(opts);
+            SegmentationMask response;
+            try {
+                response = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)));
+            } finally {
+                segmenter.close();
+            }
+            int mw = response.getWidth(), mh = response.getHeight();
+            if (!PassportPortraitMask.maskSize(mw, mh)) return null;
+            ByteBuffer buffer = response.getBuffer().duplicate().order(ByteOrder.nativeOrder());
+            buffer.rewind();
+            if (buffer.remaining() != (long) mw * mh * 4L) return null;
+            float[] confidence = new float[mw * mh];
+            buffer.asFloatBuffer().get(confidence);
+            if (!PassportPortraitMask.usable(confidence, mw, mh, info.faceCount, info.centerX / w,
+                    info.crownY / h, info.chinY / h, info.faceWidth / w)) return null;
+            cutout = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            int[] row = new int[w];
+            for (int y = 0; y < h; y++) {
+                src.getPixels(row, 0, w, 0, y, w, 1);
+                for (int x = 0; x < w; x++) {
+                    float alpha = PassportPortraitMask.sample(confidence, mw, mh, (x + .5f) / w, (y + .5f) / h);
+                    row[x] = PassportPortraitMask.withMask(row[x], alpha);
+                }
+                cutout.setPixels(row, 0, w, 0, y, w, 1);
+            }
+            Bitmap result = cutout;
+            cutout = null;
+            return result;
+        } catch (Exception | OutOfMemoryError failure) {
+            return null;
+        } finally {
+            if (cutout != null) cutout.recycle();
+        }
     }
 
     static Bitmap extractForegroundCutoutAI(Bitmap src, PortraitInfo info, boolean preserveRgb) {
@@ -620,9 +670,11 @@ public final class NativeImageUtils {
     ) {
         if (src == null) return null;
 
-        Bitmap working = doReplaceBg
-                ? (precomputedCutout != null ? precomputedCutout : extractForegroundCutoutAI(src, info))
-                : src;
+        if (doReplaceBg && precomputedCutout == null) {
+            precomputedCutout = extractPassportCutout(src, info);
+            if (precomputedCutout == null) doReplaceBg = false;
+        }
+        Bitmap working = doReplaceBg ? precomputedCutout : src;
 
         Bitmap out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
@@ -649,7 +701,7 @@ public final class NativeImageUtils {
         canvas.drawBitmap(working, 0f, 0f, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
         canvas.restore();
 
-        if (suitMode > 0) {
+        if (suitMode > 0 && !doReplaceBg) {
             float renderedChinY = (info.chinY * finalScale) + offsetY;
             float neckY = Math.max(targetH * 0.58f, Math.min(targetH * 0.78f, renderedChinY + targetH * 0.045f));
             drawFormalSuit(canvas, targetW, targetH, neckY, suitMode);

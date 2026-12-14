@@ -25,7 +25,7 @@ public sealed partial class MainForm
     private float _panY = 0f;
     private bool _dragging = false;
     private Point _lastDragPt;
-    private bool _replaceBg = true;
+    private bool _replaceBg;
     private Color _bgColor = Color.White;
 
     private float _photoMmW = 35f;
@@ -145,7 +145,7 @@ public sealed partial class MainForm
         {
             Dock = DockStyle.Top,
             Height = 32,
-            Text = "ছবি ইমপোর্ট করুন — মুখ, গলা ও ব্যাকগ্রাউন্ড অটো প্রসেস হবে",
+            Text = "ছবি ইমপোর্ট করুন — মূল ব্যাকগ্রাউন্ড রাখা হবে",
             ForeColor = _teal,
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleCenter
@@ -282,32 +282,57 @@ public sealed partial class MainForm
         _tbZoom.Scroll += (s, e) => { _userZoom = _tbZoom.Value / 100f; RenderPassportAll(); };
         flow.Controls.Add(_tbZoom);
 
-        flow.Controls.Add(CreateFieldLabel("🎨 AI ব্যাকগ্রাউন্ড রিমুভার ও কালার:"));
+        flow.Controls.Add(CreateFieldLabel("🎨 একরঙা ব্যাকগ্রাউন্ড • মুখ ও পোশাক সুরক্ষা"));
+        _passportBackdropStatus = new Label { AutoSize = true, MaximumSize = new Size(300, 0) };
         _chkReplaceBg = new CheckBox
         {
-            Text = "✨ অটো ব্যাকগ্রাউন্ড রিমুভ সক্রিয়",
-            Checked = true,
+            Text = "চিহ্নিত সুরক্ষিত ব্যাকগ্রাউন্ড ব্যবহার করুন",
+            Checked = _replaceBg && _cutoutPassportBmp != null,
             AutoSize = true,
             ForeColor = _teal,
             Margin = new Padding(0, 2, 0, 4)
         };
-        _chkReplaceBg.CheckedChanged += (s, e) => { _replaceBg = _chkReplaceBg.Checked; RenderPassportAll(); };
+        bool syncingBackdrop = false;
+        _chkReplaceBg.CheckedChanged += (_, _) =>
+        {
+            if (syncingBackdrop) return;
+            syncingBackdrop = true;
+            try
+            {
+                bool enable = _chkReplaceBg.Checked && (_cutoutPassportBmp != null || TryMarkPassportBackdrop());
+                SetPassportBackdropEnabled(enable);
+                RenderPassportAll();
+            }
+            finally { syncingBackdrop = false; }
+        };
         flow.Controls.Add(_chkReplaceBg);
-
+        var outline = CreateOutlineButton("মুখ, চুল ও পোশাক চিহ্নিত করুন", 304);
+        outline.Click += (_, _) => { if (TryMarkPassportBackdrop()) RenderPassportAll(); };
+        flow.Controls.Add(outline);
+        flow.Controls.Add(_passportBackdropStatus);
         var bgFlow = new FlowLayoutPanel { Width = 304, AutoSize = true };
         void AddBgBtn(string txt, Color col)
         {
             var b = CreateOutlineButton(txt, 70);
-            b.Click += (s, e) => { _bgColor = col; _replaceBg = true; _chkReplaceBg.Checked = true; RenderPassportAll(); };
+            b.Click += (_, _) => ChangePassportBackdropColor(col);
             bgFlow.Controls.Add(b);
         }
         AddBgBtn("⬜ সাদা", Color.White);
         AddBgBtn("🟦 আকাশি", Color.FromArgb(56, 189, 248));
         AddBgBtn("🔵 নেভি", Color.FromArgb(29, 78, 216));
         var btnOrigBg = CreateOutlineButton("আসল", 68);
-        btnOrigBg.Click += (s, e) => { _replaceBg = false; _chkReplaceBg.Checked = false; RenderPassportAll(); };
+        btnOrigBg.Click += (_, _) => { SetPassportBackdropEnabled(false); RenderPassportAll(); };
         bgFlow.Controls.Add(btnOrigBg);
+        var custom = CreateOutlineButton("নিজের রং", 112);
+        custom.Click += (_, _) =>
+        {
+            using var colors = new ColorDialog { Color = _bgColor, FullOpen = true };
+            if (colors.ShowDialog(this) == DialogResult.OK) ChangePassportBackdropColor(colors.Color);
+        };
+        bgFlow.Controls.Add(custom);
         flow.Controls.Add(bgFlow);
+        _cbSuit.Enabled = !_replaceBg;
+        _passportBackdropStatus.Text = _replaceBg ? "সুরক্ষিত আউটলাইন সক্রিয়।" : "মূল ব্যাকগ্রাউন্ড সক্রিয়।";
 
         flow.Controls.Add(CreateFieldLabel("📄 মূল পেপার সাইজ ও দিক (Custom Sheet):"));
         _cbPaper = new ComboBox { Width = 304, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -477,28 +502,43 @@ public sealed partial class MainForm
         if (_rawPassportBmp == null) return;
         _rawPassportBmp.RotateFlip(RotateFlipType.Rotate90FlipNone);
         _analysis = NativeEngine.AnalyzePortrait(_rawPassportBmp);
-        _cutoutPassportBmp?.Dispose();
-        _cutoutPassportBmp = NativeEngine.ExtractForegroundCutout(_rawPassportBmp, _analysis);
+        ClearPassportBackdrop();
         _panX = 0; _panY = 0;
         RenderPassportAll();
     }
 
     private void ImportPassportImage()
     {
-        using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
+        using var ofd = new OpenFileDialog { Filter = "JPG / PNG|*.jpg;*.jpeg;*.png" };
         if (ofd.ShowDialog() != DialogResult.OK) return;
 
-        _rawPassportBmp?.Dispose();
-        _rawPassportBmp = NativeEngine.LoadBitmapOriented(ofd.FileName, 1600);
-        _analysis = NativeEngine.AnalyzePortrait(_rawPassportBmp);
-        _cutoutPassportBmp?.Dispose();
-        _cutoutPassportBmp = NativeEngine.ExtractForegroundCutout(_rawPassportBmp, _analysis);
+        Bitmap? loaded = null;
+        try
+        {
+            using (var input = File.OpenRead(ofd.FileName))
+            {
+                if (input.Length > OriginalImageHeader.MaxFileBytes)
+                    throw new IOException("সর্বোচ্চ ৩২ MiB ছবি বেছে নিন।");
+                OriginalImageHeader.Read(input);
+            }
+            loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, ProtectedPassportBackdrop.MaxEdge);
+            var analysis = NativeEngine.AnalyzePortrait(loaded);
+            var previous = _rawPassportBmp;
+            _rawPassportBmp = loaded;
+            loaded = null;
+            _analysis = analysis;
+            ClearPassportBackdrop();
+            previous?.Dispose();
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+        { MessageBox.Show(this, ex.Message, "camlab"); return; }
+        finally { loaded?.Dispose(); }
         _panX = 0; _panY = 0; _userZoom = 1.0f; _tbZoom.Value = 100;
 
         _rbFemale.Checked = _analysis.IsFemale;
         _rbMale.Checked = !_analysis.IsFemale;
-        _lblAiStatus.Text = $"{(_analysis.FaceDetected ? "✓ হিউমান ও মুখ শনাক্ত" : "✓ ম্যানুয়াল ফ্রেম")} • {_analysis.GenderLabel}";
-        _lblAttire.Text = _analysis.AttireLabel;
+        _lblAiStatus.Text = _analysis.FaceDetected ? "আনুমানিক ফ্রেম • পুরো মুখ প্রিভিউতে মিলিয়ে নিন" : "ম্যানুয়াল ফ্রেম • পুরো মুখ প্রিভিউতে মিলিয়ে নিন";
+        _lblAttire.Text = "মূল পোশাক রেখে প্রিভিউ করতে কোনো স্যুট নির্বাচন করবেন না।";
 
         RenderPassportAll();
     }

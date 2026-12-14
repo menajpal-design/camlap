@@ -564,14 +564,16 @@
 
                         <div class="cs-sub-control-box">
                             <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px; color:var(--cs-text-dim);">
-                                <span>AI ব্যাকগ্রাউন্ড রিমুভার</span>
-                                <span>টলারেন্স: <span id="bg-tolerance-val">45</span></span>
+                                <span>একরঙা পটভূমি বদলান (অফলাইন)</span>
+                                <span>টলারেন্স: <span id="bg-tolerance-val">12</span></span>
                             </div>
-                            <input type="range" id="bg-tolerance" min="15" max="90" value="45" class="cs-range-slider" oninput="document.getElementById('bg-tolerance-val').textContent = this.value;">
+                            <input type="range" id="bg-tolerance" min="5" max="20" value="12" class="cs-range-slider" oninput="document.getElementById('bg-tolerance-val').textContent = this.value;">
                             <div style="display:flex; gap:6px; margin-top:8px;">
-                                <button type="button" id="btn-magic-bg" class="cs-icon-btn" style="flex:1; justify-content:center; font-size:0.78rem; background:var(--cs-teal); color:#fff; border-color:var(--cs-teal);">🪄 AI ব্যাকগ্রাউন্ড কাটুন</button>
+                                <button type="button" id="btn-magic-bg" class="cs-icon-btn" style="flex:1; justify-content:center; font-size:0.78rem; background:var(--cs-teal); color:#fff; border-color:var(--cs-teal);">একরঙা পটভূমি বদলান</button>
                                 <button type="button" id="btn-reset-bg" class="cs-icon-btn" style="justify-content:center; font-size:0.78rem;" title="আসল ব্যাকগ্রাউন্ডে ফিরুন">🔄 আসল</button>
                             </div>
+                            <p style="font-size:0.73rem;margin:8px 0;">সমান আলোয় একরঙা দেয়ালের সামনে মুখ ও পোশাক মাঝখানে রেখে ছবি তুলুন।</p>
+                            <div id="passport-bg-status" role="status"></div>
                         </div>
                     </div>
 

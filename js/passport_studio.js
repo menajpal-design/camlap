@@ -110,7 +110,7 @@ class PassportStudio {
             brightness: 0,
             contrast: 0,
             saturation: 0,
-            skinSmoothing: 15,
+            skinSmoothing: 0,
             selectedSuit: 'none',
             suitState: {
                 x: 0,
@@ -137,8 +137,8 @@ class PassportStudio {
         // Background cutout cache for instant studio color switching
         this.cutoutCanvas = null;
         this.bgCutoutEnabled = false;
-        this.bgCutoutTolerance = 45;
-        this.bgCutoutMethod = '';
+        this.bgCutoutTolerance = 12;
+        this.bgCutoutSource = null;
 
         // Print Sheet State (Custom Sheet Size + Portrait/Landscape + Tile Rotation + Photos-Per-Row)
         this.printState = {
@@ -167,7 +167,7 @@ class PassportStudio {
             this.rawImage = img;
             this.cutoutCanvas = null;
             this.bgCutoutEnabled = false;
-            this.bgCutoutMethod = '';
+            this.bgCutoutSource = null;
             await this.analyzePortraitFeatures();
             this.autoFrameHeadNeckChest();
             this.renderCroppedPhoto();
@@ -177,24 +177,91 @@ class PassportStudio {
     }
 
     /**
-     * Extract AI + Offline Graph foreground cutout once and apply chosen solid background color.
+     * Only remove solid, border-connected backdrop pixels on a centered crop.
+     * No inferred silhouette, color spill correction, remote model or edited RGB.
      */
-    async applyAiBackgroundCutout(targetColorHex = null, tolerance = 45, forceRecompute = false) {
-        if (!this.rawImage) return null;
-        if (targetColorHex) this.state.bgColor = targetColorHex;
-        const tolChanged = Math.abs((this.bgCutoutTolerance || 45) - tolerance) >= 1;
-        if (!this.cutoutCanvas || forceRecompute || tolChanged) {
-            this.bgCutoutTolerance = tolerance;
-            this.cutoutCanvas = await ImageProcessor.extractForegroundCutoutAI(
-                this.rawImage,
-                this.analysis?.faceBox || null,
-                tolerance
-            );
-            this.bgCutoutMethod = this.cutoutCanvas?.cutoutMethod || 'offline-mrf';
+    static plainBackgroundMask(source, tolerance) {
+        const w = source.naturalWidth, h = source.naturalHeight;
+        if (w < 80 || h < 80 || Math.max(w, h) > 4096 || w * h > 4_000_000) return { error: 'size' };
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(source, 0, 0);
+        const image = ctx.getImageData(0, 0, w, h);
+        const d = image.data, n = w * h;
+        const colors = [[], [], []], samples = [];
+        for (const ry of [.015, .035]) for (let x = 0; x < 13; x++) {
+            samples.push(Math.floor(h * ry) * w + Math.floor(x * (w - 1) / 12));
         }
+        for (const ry of [.12, .24, .36, .47]) {
+            const y = Math.floor(h * ry);
+            samples.push(y * w + Math.floor(w * .02), y * w + Math.floor(w * .98));
+        }
+        for (const index of samples) {
+            if (d[index * 4 + 3] !== 255) return { error: 'ambiguous' };
+            for (let channel = 0; channel < 3; channel++) colors[channel].push(d[index * 4 + channel]);
+        }
+        const [r, g, b] = colors.map(values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]);
+        const distance = index => Math.max(Math.abs(d[index * 4] - r),
+            Math.abs(d[index * 4 + 1] - g), Math.abs(d[index * 4 + 2] - b));
+        if (samples.some(index => distance(index) > Math.min(14, tolerance))) return { error: 'ambiguous' };
+
+        // A plausible distinct face and clothing core must both be visible.
+        // Reject camouflaged regions rather than guessing where a person is.
+        for (const [x1, y1, x2, y2] of [[.42,.28,.58,.48], [.38,.66,.62,.86]]) {
+            for (let yy = Math.floor(y1 * h); yy < y2 * h; yy += 2) {
+                for (let xx = Math.floor(x1 * w); xx < x2 * w; xx += 2) {
+                    const i = yy * w + xx;
+                    if (d[i * 4 + 3] !== 255 || distance(i) < tolerance + 10) return { error: 'ambiguous' };
+                }
+            }
+        }
+
+        // Cardinal flood fill from the known top backdrop only, not the bottom
+        // edge where clothes usually touch. An enclosed same-color mark remains.
+        const mask = new Uint8Array(n);
+        const queue = new Int32Array(n);
+        let end = 0;
+        const enqueue = i => {
+            if (!mask[i] && d[i * 4 + 3] === 255 && distance(i) <= tolerance) {
+                mask[i] = 1;
+                queue[end++] = i;
+            }
+        };
+        for (let x = 0; x < w; x++) enqueue(x);
+        for (let begin = 0; begin < end; begin++) {
+            const i = queue[begin], x = i % w;
+            if (x > 0) enqueue(i - 1);
+            if (x + 1 < w) enqueue(i + 1);
+            if (i >= w) enqueue(i - w);
+            if (i < n - w) enqueue(i + w);
+        }
+        if (end < n * .12 || end > n * .78) return { error: 'ambiguous' };
+        for (let i = 0; i < n; i++) {
+            if (d[i * 4 + 3] !== 255) return { error: 'ambiguous' };
+            if (mask[i]) d[i * 4 + 3] = 0; // Remaining foreground channels are never rewritten.
+        }
+        ctx.putImageData(image, 0, 0);
+        return { canvas };
+    }
+
+    applyPlainBackground(colorHex, tolerance = 12, force = false) {
+        if (!this.rawImage || !/^#[0-9a-f]{6}$/i.test(colorHex)) return { error: 'source' };
+        tolerance = Number.isFinite(tolerance) ? Math.min(20, Math.max(5, tolerance)) : 12;
+        if (!this.cutoutCanvas || this.bgCutoutSource !== this.rawImage || this.bgCutoutTolerance !== tolerance || force) {
+            let mask;
+            try { mask = PassportStudio.plainBackgroundMask(this.rawImage, tolerance); }
+            catch { return { error: 'source' }; }
+            if (!mask.canvas) return mask; // Previous successful edit, if any, stays as it was.
+            this.cutoutCanvas = mask.canvas;
+            this.bgCutoutSource = this.rawImage;
+            this.bgCutoutTolerance = tolerance;
+        }
+        this.state.bgColor = colorHex;
         this.bgCutoutEnabled = true;
-        this.renderCroppedPhoto();
-        return this.bgCutoutMethod;
+        return { ok: true };
     }
 
     resetOriginalBackground() {
@@ -681,7 +748,7 @@ class PassportStudio {
         this.cropCanvas.height = h;
         const ctx = this.cropCanvas.getContext('2d');
 
-        ctx.fillStyle = this.state.bgColor;
+        ctx.fillStyle = this.bgCutoutEnabled ? this.state.bgColor : '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
 
         const sourceDrawable = (this.bgCutoutEnabled && this.cutoutCanvas) ? this.cutoutCanvas : this.rawImage;

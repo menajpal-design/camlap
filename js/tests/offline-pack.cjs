@@ -701,6 +701,99 @@ assert ws['B3'].value == 'Phone'
 `, tablePath], { stdio: 'inherit' });
         assert.equal(await page.evaluate(() => JSON.stringify(csEngine.documents)), previousDocuments);
         console.log('Cold offline ruled-grid OCR: Bengali + English cell values, interior blank, review edit, literal Excel formula text, and unsupported grids verified.');
+        // A synthetic, deliberately drawn portrait tests mask/output pixels without
+        // copying a real person's face. The coat has an enclosed backdrop-colored mark.
+        await page.locator('#camlab-table-close').click();
+        await page.locator('.cs-tool-item[data-action="tool-idphoto"]').click();
+        const portraits = await page.evaluate(() => {
+            function make(kind) {
+                const c = document.createElement('canvas'); c.width = 300; c.height = 400;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#d9e5d2'; ctx.fillRect(0, 0, 300, 400);
+                if (kind === 'uniform') return c.toDataURL();
+                ctx.fillStyle = kind === 'camouflage' ? '#d9e5d2' : '#283b65';
+                ctx.beginPath(); ctx.moveTo(45,400); ctx.lineTo(49,270); ctx.lineTo(99,224);
+                ctx.lineTo(201,224); ctx.lineTo(251,270); ctx.lineTo(255,400); ctx.fill();
+                ctx.fillStyle = '#d9e5d2'; ctx.fillRect(217, 290, 10, 12);
+                ctx.fillStyle = '#a55e44'; ctx.fillRect(132, 182, 36, 58);
+                ctx.fillStyle = '#3b2534'; ctx.beginPath(); ctx.ellipse(150, 125, 68, 82, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#bd7655'; ctx.beginPath(); ctx.ellipse(150, 135, 58, 78, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#332135'; ctx.fillRect(116, 132, 13, 4); ctx.fillRect(171, 132, 13, 4);
+                ctx.fillStyle = '#8a4140'; ctx.fillRect(136, 173, 25, 4);
+                return c.toDataURL();
+            }
+            return Object.fromEntries(['portrait', 'uniform', 'camouflage'].map(kind => [kind, make(kind)]));
+        });
+        const maskRequests = [];
+        context.on('request', request => { if (/mediapipe|selfie_segment/i.test(request.url())) maskRequests.push(request.url()); });
+        const uploadPortrait = async kind => {
+            await page.locator('#passport-upload').setInputFiles({ name: kind + '.png', mimeType: 'image/png',
+                buffer: Buffer.from(portraits[kind].split(',')[1], 'base64') });
+            await page.waitForFunction(src => passportStudio.rawImage?.src === src &&
+                document.getElementById('passport-bg-status').textContent === '', portraits[kind]);
+        };
+        await uploadPortrait('portrait');
+        assert.equal(await page.locator('#passport-smooth').inputValue(), '0');
+        const rendered = () => page.evaluate(() => passportStudio.renderCroppedPhoto().toDataURL());
+        const baselinePortrait = await rendered();
+        await page.locator('#passport-custom-color').fill('#0255ed');
+        await page.waitForFunction(() => document.getElementById('passport-bg-status').textContent.includes('পটভূমি বদলেছে।'));
+        const alpha = await page.evaluate(() => {
+            const ctx = passportStudio.cutoutCanvas.getContext('2d');
+            return [[8, 8], [145, 150], [140, 270], [221, 294]].map(([x,y]) => [...ctx.getImageData(x,y,1,1).data]);
+        });
+        assert.deepEqual(alpha, [[0,0,0,0], [189,118,85,255], [40,59,101,255], [217,229,210,255]]);
+        const [passportPNG] = await Promise.all([
+            page.waitForEvent('download'), page.locator('#btn-download-single').click()
+        ]);
+        const passportBytes = fs.readFileSync(await passportPNG.path());
+        const passportArtifact = 'data:image/png;base64,' + passportBytes.toString('base64');
+        const rgbProof = await page.evaluate(async ({ before, after }) => {
+            const study = passportStudio;
+            const { width, height } = study.cropCanvas;
+            async function pixels(url) {
+                const img = await loadImageAsync(url);
+                const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+                const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+                return ctx.getImageData(0, 0, width, height).data;
+            }
+            const a = await pixels(before), b = await pixels(after);
+            const c = document.createElement('canvas'); c.width = width; c.height = height;
+            const ctx = c.getContext('2d');
+            const {offsetX, offsetY, scale, rotation, quarterTurnDeg, skinSmoothing, selectedSuit} = study.state;
+            if (skinSmoothing || selectedSuit !== 'none') throw Error('Hidden enhancement or suit');
+            ctx.translate(width / 2, height / 2);
+            ctx.rotate(((rotation || 0) + (quarterTurnDeg || 0)) * Math.PI / 180);
+            ctx.translate(-width / 2, -height / 2);
+            ctx.drawImage(study.cutoutCanvas, offsetX, offsetY, study.cutoutCanvas.width * scale, study.cutoutCanvas.height * scale);
+            const mask = ctx.getImageData(0, 0, width, height).data;
+            let solid = 0, changed = 0, backdrop = 0, opaque = true;
+            for (let i = 0; i < b.length; i += 4) {
+                if (mask[i+3] === 255) {
+                    solid++;
+                    if (a[i] !== b[i] || a[i+1] !== b[i+1] || a[i+2] !== b[i+2]) changed++;
+                }
+                if (b[i] === 2 && b[i+1] === 85 && b[i+2] === 237) backdrop++;
+                if (b[i+3] !== 255) opaque = false;
+            }
+            return {solid, changed, backdrop, opaque, source: study.rawImage.src};
+        }, {before: baselinePortrait, after: passportArtifact});
+        assert.ok(rgbProof.solid > 45000 && rgbProof.backdrop > 10000, JSON.stringify({...rgbProof, source:undefined}));
+        assert.equal(rgbProof.changed, 0, 'Solid foreground output pixels must be unchanged.');
+        assert.equal(rgbProof.opaque, true);
+        assert.equal(rgbProof.source, portraits.portrait);
+        await page.locator('#btn-reset-bg').click();
+        assert.equal(await rendered(), baselinePortrait);
+        for (const kind of ['uniform','camouflage']) {
+            await uploadPortrait(kind);
+            const before = await rendered();
+            await page.locator('#btn-magic-bg').click();
+            await page.waitForFunction(() => document.getElementById('passport-bg-status').textContent.includes('আলাদা করা যায়নি'));
+            assert.equal(await rendered(), before);
+            assert.equal(await page.evaluate(() => passportStudio.bgCutoutEnabled), false);
+        }
+        assert.deepEqual(maskRequests, []);
+        console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, original reset, uniform/camouflage refusal, and no remote segmenter.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

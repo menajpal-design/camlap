@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(PortraitNativeTests)' != 'true'">net8.0</TargetFramework>
+    <TargetFramework Condition="'$(PortraitNativeTests)' == 'true'">net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting Condition="'$(PortraitNativeTests)' == 'true'">true</EnableWindowsTargeting>
+    <UseWindowsForms Condition="'$(PortraitNativeTests)' == 'true'">true</UseWindowsForms>
+    <DefineConstants Condition="'$(PortraitNativeTests)' == 'true'">$(DefineConstants);NATIVE_PORTRAIT</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ProtectedPassportBackdrop.cs" Link="ProtectedPassportBackdrop.cs" />
+    <Compile Include="../../ProtectedPassportBackdropBitmap.cs" Link="ProtectedPassportBackdropBitmap.cs" Condition="'$(PortraitNativeTests)' == 'true'" />
+    <ProjectReference Include="../../CamLabDesktop.csproj" Condition="'$(PortraitNativeTests)' == 'true'" />
+  </ItemGroup>
+</Project>

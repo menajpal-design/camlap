@@ -3377,6 +3377,8 @@ function updatePassportAnalysisUI(analysis) {
 }
 
 function onPassportImageLoaded(analysis) {
+    document.getElementById('passport-bg-status').textContent = '';
+
     const emptyState = document.getElementById('passport-empty-state');
     const previewCanvas = document.getElementById('passport-canvas');
     if (emptyState) emptyState.style.display = 'none';
@@ -3653,49 +3655,34 @@ function setupPassportStudio() {
     bindSlider('passport-contrast', 'contrast');
     bindSlider('passport-smooth', 'skinSmoothing');
 
-    const applyBgCutoutWithColor = async (colorHex, forceRecompute = false) => {
-        passportStudio.state.bgColor = colorHex;
+    const bgStatus = document.getElementById('passport-bg-status');
+    const colorInput = document.getElementById('passport-custom-color');
+    let requestedBgColor = null;
+    const applyBgCutoutWithColor = (colorHex, force = false) => {
+        requestedBgColor = colorHex;
         if (!passportStudio.rawImage) {
-            updatePassportCanvasView();
+            bgStatus.textContent = 'রং বাছা হয়েছে। ছবি আপলোড করে পটভূমি বদলান।';
             return;
         }
-        const tol = parseInt(document.getElementById('bg-tolerance')?.value) || 45;
-        const magicBtn = document.getElementById('btn-magic-bg');
-        if (magicBtn && (!passportStudio.cutoutCanvas || forceRecompute)) {
-            magicBtn.disabled = true;
-            magicBtn.textContent = '⏳ AI ব্যাকগ্রাউন্ড কাটছে...';
+        const tol = document.getElementById('bg-tolerance').valueAsNumber;
+        const result = passportStudio.applyPlainBackground(colorHex, tol, force);
+        if (!result.ok) {
+            bgStatus.textContent = (result.error === 'size'
+                ? 'পটভূমি বদলাতে সর্বোচ্চ ৪ মেগাপিক্সেলের (প্রতি দিক ৪০৯৬ পিক্সেল) ছবি দিন।'
+                : 'একরঙা পটভূমি থেকে মুখ ও পোশাক নিরাপদে আলাদা করা যায়নি।') + ' আগের ছবি বদলায়নি।';
+            return;
         }
-        try {
-            const method = await passportStudio.applyAiBackgroundCutout(colorHex, tol, forceRecompute);
-            updatePassportCanvasView();
-            if (forceRecompute) {
-                showComfortToast(
-                    method === 'mediapipe-ai'
-                        ? '✨ AI নিউরাল ব্যাকগ্রাউন্ড রিমুভাল সম্পন্ন!'
-                        : '✨ স্মার্ট এজ ব্যাকগ্রাউন্ড রিমুভাল সম্পন্ন!',
-                    '🪄',
-                    2600
-                );
-            }
-        } finally {
-            if (magicBtn) {
-                magicBtn.disabled = false;
-                magicBtn.textContent = '🪄 AI ব্যাকগ্রাউন্ড কাটুন';
-            }
-        }
+        updatePassportCanvasView();
+        colorInput.value = colorHex.toLowerCase();
+        document.querySelectorAll('.passport-color-dot').forEach(dot =>
+            dot.classList.toggle('active', dot.dataset.color.toLowerCase() === colorInput.value));
+        bgStatus.textContent = 'পটভূমি বদলেছে। চুল ও পোশাকের কিনারা দেখে তারপর ছবি নামান।';
     };
 
     document.querySelectorAll('.passport-color-dot').forEach(dot => {
-        dot.addEventListener('click', () => {
-            document.querySelectorAll('.passport-color-dot').forEach(d => d.classList.remove('active'));
-            dot.classList.add('active');
-            applyBgCutoutWithColor(dot.dataset.color, false);
-        });
+        dot.addEventListener('click', () => applyBgCutoutWithColor(dot.dataset.color));
     });
-
-    document.getElementById('passport-custom-color')?.addEventListener('input', (e) => {
-        applyBgCutoutWithColor(e.target.value, false);
-    });
+    colorInput.addEventListener('input', event => applyBgCutoutWithColor(event.target.value));
 
     document.getElementById('toggle-guidelines')?.addEventListener('change', (e) => {
         passportStudio.state.showBiometricGuide = e.target.checked;
@@ -3707,14 +3694,14 @@ function setupPassportStudio() {
             alert('অনুগ্রহ করে প্রথমে একটি ছবি আপলোড করুন!');
             return;
         }
-        applyBgCutoutWithColor(passportStudio.state.bgColor, true);
+        applyBgCutoutWithColor(requestedBgColor || passportStudio.state.bgColor, true);
     });
 
     document.getElementById('btn-reset-bg')?.addEventListener('click', () => {
         if (!passportStudio.rawImage) return;
         passportStudio.resetOriginalBackground();
         updatePassportCanvasView();
-        showComfortToast('আসল ব্যাকগ্রাউন্ড ফিরিয়ে আনা হয়েছে', '🔄', 2000);
+        bgStatus.textContent = 'আসল পটভূমি ফিরিয়ে আনা হয়েছে।';
     });
 
     if (previewCanvas) {
@@ -6242,6 +6229,9 @@ async function cleanAppCache() {
     csEngine.processedCanvas = null;
     csEngine.currentImage = null;
     passportStudio.cutoutCanvas = null;
+    passportStudio.bgCutoutSource = null;
+    passportStudio.bgCutoutEnabled = false;
+    document.getElementById('passport-bg-status').textContent = '';
     watermarkStudio.markupUndoStack = [];
     cancelMediaImport();
     closeCameraViewfinder();
