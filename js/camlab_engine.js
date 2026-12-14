@@ -1,7 +1,7 @@
 /**
  * CAMLAB Web Studio Pro - Core Application Engine
  * Implements full authentic CAMLAB functionality:
- * - Document Library with LocalStorage persistence
+ * - Document Library with transactional local persistence
  * - 8-Point Intelligent Crop with Real-time Loupe / Magnifier
  * - Camera Viewfinder with Mode Carousel (Docs, ID Photo, ID Card, Book, To Word, QR Code)
  * - Signature Filters (Magic Color, B&W, B&W 2, Grayscale, Lighten, Original)
@@ -12,7 +12,7 @@ class CamLabEngine {
     constructor() {
         this.documents = [];
         this.trashDocuments = [];
-        this.folders = []; // User-created folders persisted in localStorage
+        this.folders = [];
         this.currentDocId = null;
         this.currentImage = null; // Image/Canvas currently being processed
         this.activeCameraMode = 'docs'; // 'docs', 'id_photo', 'id_card', 'book', 'whiteboard', 'to_word', 'to_excel', 'ocr', 'qr', 'count'
@@ -47,47 +47,98 @@ class CamLabEngine {
         this.docWatermark = null;
         this.docSignature = null;
 
-        this.initStorage();
+        this.libraryStorage = new CamLabLibraryStorage();
+        this.storageState = 'loading';
+        this.storageTail = Promise.resolve();
+        this.storageReady = this.initStorage();
+        this.pendingSaves = 0;
+        this.libraryHasUnsavedChanges = false;
     }
 
-    initStorage() {
+    reportStorageState(state) {
+        this.storageState = state;
+        window.dispatchEvent(new CustomEvent('camlab-library-storage', { detail: state }));
+    }
+
+    async initStorage() {
         try {
-            const saved = localStorage.getItem('cs_documents');
-            if (saved) {
-                this.documents = JSON.parse(saved);
+            const snapshot = await this.libraryStorage.read();
+            if (snapshot) {
+                this.documents = snapshot.documents;
+                this.trashDocuments = snapshot.trashDocuments;
+                this.folders = snapshot.folders;
+                this.reportStorageState('ready');
+                return;
             }
-            const savedTrash = localStorage.getItem('cs_trash_documents');
-            if (savedTrash) {
-                this.trashDocuments = JSON.parse(savedTrash);
-            }
-            const savedFolders = localStorage.getItem('camlab_folders');
-            if (savedFolders) {
-                this.folders = JSON.parse(savedFolders);
-            }
-        } catch (e) {
-            console.warn('Could not read documents from localStorage:', e);
-            this.documents = [];
-            this.trashDocuments = [];
-            this.folders = [];
+        } catch (error) {
+            console.warn('Cannot open local library', error);
+            this.storageReadOnly = true;
         }
 
-        // Add a sample welcoming document if library is empty
-        if (this.documents.length === 0) {
-            this.createSampleDocument();
+        let hasLegacy = false;
+        // Recover readable legacy sections independently. Never delete or mutate old keys.
+        for (const [key, property] of [
+            ['cs_documents', 'documents'], ['cs_trash_documents', 'trashDocuments'], ['camlab_folders', 'folders']
+        ]) {
+            try {
+                const saved = localStorage.getItem(key);
+                if (saved === null) continue;
+                hasLegacy = true;
+                const value = JSON.parse(saved);
+                if (!Array.isArray(value)) throw new Error('Invalid legacy library section');
+                this[property] = value;
+            } catch (error) {
+                console.warn('Cannot read legacy library section:', key, error);
+                this.storageReadOnly = true;
+            }
         }
+        if (!hasLegacy && !this.storageReadOnly) this.createSampleDocument(false);
+        this.reportStorageState(this.storageReadOnly ? 'readonly' : 'ready');
     }
 
     saveToStorage() {
+        this.libraryHasUnsavedChanges = true;
+        // Snapshot immediately, not when the queued transaction happens later.
+        let snapshot;
         try {
-            // Keep at most 20 recent documents in storage to prevent quota overflow
-            const trimmed = this.documents.slice(0, 20);
-            localStorage.setItem('cs_documents', JSON.stringify(trimmed));
-            const trimmedTrash = (this.trashDocuments || []).slice(0, 15);
-            localStorage.setItem('cs_trash_documents', JSON.stringify(trimmedTrash));
-            localStorage.setItem('camlab_folders', JSON.stringify(this.folders || []));
-        } catch (e) {
-            console.warn('Storage limit reached:', e);
+            snapshot = structuredClone({
+                documents: this.documents, trashDocuments: this.trashDocuments, folders: this.folders
+            });
+        } catch (error) {
+            this.reportStorageState('failed');
+            console.warn('Cannot prepare library snapshot', error);
+            return Promise.resolve(false);
         }
+        this.pendingSaves++;
+        const write = async () => {
+            try {
+                await this.storageReady;
+                if (this.storageReadOnly) {
+                    this.reportStorageState('readonly');
+                    return false;
+                }
+                if (this.storageState === 'conflict') return false;
+                this.reportStorageState('saving');
+                await this.libraryStorage.write(snapshot);
+                if (this.pendingSaves === 1) this.libraryHasUnsavedChanges = false;
+                this.reportStorageState('saved');
+                return true;
+            } catch (error) {
+                console.warn('Local library write failed; prior snapshot was not replaced:', error);
+                this.reportStorageState(error?.name === 'CamLabLibraryConflict' ? 'conflict' : 'failed');
+                return false;
+            } finally {
+                this.pendingSaves--;
+            }
+        };
+        this.storageTail = this.storageTail.then(write);
+        return this.storageTail;
+    }
+
+    activeLibrarySizeBytes() {
+        try {
+            return JSON.stringify([this.documents, this.trashDocuments, this.folders]).length * 2;
+        } catch { return 0; }
     }
 
     createFolder(name) {
@@ -222,27 +273,43 @@ class CamLabEngine {
         }, null, 2);
     }
 
-    importVaultBackupJson(jsonText) {
+    async importVaultBackupJson(jsonText) {
         const parsed = JSON.parse(jsonText);
-        if (!parsed || !Array.isArray(parsed.documents)) {
-            throw new Error('অবৈধ Cam Lab ব্যাকআপ ফাইল');
+        const validDoc = doc => doc && typeof doc.id === 'string' &&
+            typeof doc.title === 'string' && Array.isArray(doc.pages) &&
+            doc.pages.every(source => typeof source === 'string' && /^data:image\/(?:jpeg|png|webp|bmp|gif);base64,/i.test(source));
+        const validFolder = folder => folder && typeof folder.id === 'string' && typeof folder.name === 'string';
+        if (!parsed || !Array.isArray(parsed.documents) ||
+                !parsed.documents.every(validDoc) ||
+                (parsed.trashDocuments !== undefined && (!Array.isArray(parsed.trashDocuments) ||
+                    !parsed.trashDocuments.every(validDoc))) ||
+                (parsed.folders !== undefined && (!Array.isArray(parsed.folders) || !parsed.folders.every(validFolder)))) {
+            throw new Error('Invalid Cam Lab backup');
         }
-        const existingIds = new Set(this.documents.map(d => d.id));
+        const ids = new Set([...this.documents, ...this.trashDocuments].map(doc => doc.id));
+        let skipped = 0;
         let imported = 0;
-        for (const doc of parsed.documents) {
-            if (doc && doc.id && !existingIds.has(doc.id)) {
-                this.documents.push(doc);
+        for (const [incoming, target] of [
+            [parsed.documents, this.documents], [parsed.trashDocuments || [], this.trashDocuments]
+        ]) {
+            for (const doc of incoming) {
+                if (ids.has(doc.id)) { skipped++; continue; }
+                // Never trust an unrelated thumbnail/data URL from a backup.
+                target.push({ ...doc, thumbnail: doc.pages[0] || '' });
+                ids.add(doc.id);
                 imported++;
             }
         }
-        if (Array.isArray(parsed.folders)) {
-            const fIds = new Set((this.folders || []).map(f => f.id));
-            for (const f of parsed.folders) {
-                if (f && f.id && !fIds.has(f.id)) this.folders.push(f);
+        const folderIds = new Set(this.folders.map(folder => folder.id));
+        let folders = 0;
+        for (const folder of parsed.folders || []) {
+            if (!folderIds.has(folder.id)) {
+                this.folders.push(folder);
+                folderIds.add(folder.id);
+                folders++;
             }
         }
-        this.saveToStorage();
-        return imported;
+        return { imported, skipped, saved: imported || folders ? await this.saveToStorage() : true };
     }
 
     moveDocumentToFolder(docId, target) {
@@ -326,7 +393,7 @@ class CamLabEngine {
         return tag ? `${prefix}${tag}_${dateStamp}` : `${prefix}${dateStamp}`;
     }
 
-    createSampleDocument() {
+    createSampleDocument(persist = true) {
         const sampleCanvas = document.createElement('canvas');
         sampleCanvas.width = 600;
         sampleCanvas.height = 800;
@@ -382,7 +449,7 @@ class CamLabEngine {
             thumbnail: dataUrl,
             pages: [dataUrl]
         });
-        this.saveToStorage();
+        if (persist) this.saveToStorage();
     }
 
     /**
@@ -979,30 +1046,6 @@ class CamLabEngine {
         img.src = imageSrc;
     }
 
-    /**
-     * PDF Compressor: Compresses canvas quality to reduce PDF file size
-     */
-    compressDocument(docId, qualityLevel = 'medium') { // 'high', 'medium', 'low'
-        const doc = this.documents.find(d => d.id === docId);
-        if (!doc) return;
 
-        let quality = 0.8;
-        if (qualityLevel === 'high') quality = 0.55;
-        if (qualityLevel === 'low') quality = 0.9;
-
-        // Re-encode pages
-        doc.pages = doc.pages.map(dataUrl => {
-            const img = new Image();
-            img.src = dataUrl;
-            const c = document.createElement('canvas');
-            c.width = img.width;
-            c.height = img.height;
-            c.getContext('2d').drawImage(img, 0, 0);
-            return c.toDataURL('image/jpeg', quality);
-        });
-
-        doc.thumbnail = doc.pages[0];
-        this.saveToStorage();
-    }
 }
 

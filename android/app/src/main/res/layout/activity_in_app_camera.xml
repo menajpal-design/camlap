@@ -126,6 +126,7 @@
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="66dp"
         android:background="@drawable/bg_pill_dark"
+        android:accessibilityLiveRegion="polite"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="6dp"
@@ -133,6 +134,19 @@
         android:text="ডকুমেন্ট ফ্রেমে রাখুন"
         android:textColor="#ECFDF5"
         android:textSize="12sp" />
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/btn_cam_recovery"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="center"
+        android:minWidth="132dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:background="@drawable/bg_pill_teal"
+        android:textColor="#FFFFFF"
+        android:textAllCaps="false"
+        android:visibility="gone" />
 
     <!-- Bottom Mode Carousel + Single/Batch Toggle + Shutter Bar -->
     <LinearLayout

@@ -1,6 +1,7 @@
 package com.camlab.studio;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -11,6 +12,7 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -28,6 +30,7 @@ import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.Preview;
+import androidx.camera.core.UseCase;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
@@ -50,6 +53,9 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     // The old setting was cosmetic and defaulted on; require opt-in for the active shutter.
     static final String PREF_AUTO_CAPTURE = "auto_capture_enabled";
+    private static final String PREF_CAMERA_REQUESTED = "scanner_camera_permission_requested";
+    private static final String STATE_PERMISSION_PENDING = "scanner_permission_pending";
+    private enum CameraStage { WAITING, PERMISSION_RETRY, SETTINGS, NO_CAMERA, STARTING, FAILED, READY }
     public static final String EXTRA_SCAN_MODE = "scan_mode";
     public static final String EXTRA_BATCH_URIS = "batch_uris";
     public static final String EXTRA_BATCH_QUADS = "batch_quads";
@@ -65,6 +71,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     private Button btnShutter;
     private Button btnDone;
     private Button btnGallery;
+    private Button btnRecovery, btnGrid;
     private TextView btnToggleSingle;
     private TextView btnToggleBatch;
     private View layoutBatchToggle;
@@ -77,6 +84,14 @@ public class InAppCameraActivity extends AppCompatActivity {
     private volatile long captureCooldownUntil = 0L;
 
     private ImageCapture imageCapture;
+    private ProcessCameraProvider cameraProvider;
+    private UseCase[] ownedUseCases = new UseCase[0];
+    private CameraStage cameraStage = CameraStage.WAITING;
+    private volatile boolean cameraReady;
+    private volatile int bindingGeneration;
+    private boolean permissionPending;
+    private boolean hasBothLenses;
+    private SharedPreferences cameraPrefs;
     private androidx.camera.core.Camera boundCamera;
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
     private int flashMode = ImageCapture.FLASH_MODE_AUTO;
@@ -111,10 +126,13 @@ public class InAppCameraActivity extends AppCompatActivity {
 
         SharedPreferences prefs = getSharedPreferences("camlab_prefs", MODE_PRIVATE);
         autoCaptureEnabled = prefs.getBoolean(PREF_AUTO_CAPTURE, false);
+        cameraPrefs = prefs;
+        if (savedInstanceState != null) {
+            permissionPending = savedInstanceState.getBoolean(STATE_PERMISSION_PENDING, false);
+        }
 
         viewFinder = findViewById(R.id.view_finder);
-        // COMPATIBLE (TextureView) guarantees LiveQuadOverlayView renders cleanly on top AND enables
-        // 100%-reliable viewFinder.getBitmap() live AI fallback on every Android Camera2 HAL (including LEGACY)!
+        // TextureView allows a local preview-bitmap fallback if the analysis stream cannot bind.
         viewFinder.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         liveQuadOverlay = findViewById(R.id.live_quad_overlay);
         viewScanGuide = findViewById(R.id.view_scan_guide);
@@ -125,6 +143,8 @@ public class InAppCameraActivity extends AppCompatActivity {
         btnShutter = findViewById(R.id.btn_cam_shutter);
         btnDone = findViewById(R.id.btn_cam_done);
         btnGallery = findViewById(R.id.btn_cam_gallery);
+        btnRecovery = findViewById(R.id.btn_cam_recovery);
+        btnGrid = findViewById(R.id.btn_cam_grid);
         btnToggleSingle = findViewById(R.id.btn_toggle_single);
         btnToggleBatch = findViewById(R.id.btn_toggle_batch);
         layoutBatchToggle = findViewById(R.id.layout_batch_toggle);
@@ -154,6 +174,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                 capturedUris.add(uri.toString());
                 capturedQuads.add("");
                 updateBatchUi();
+                if (!cameraReady) tvHint.setText("ছবি যুক্ত হয়েছে — আরও নিন বা সম্পন্ন চাপুন");
                 Toast.makeText(this, "✅ পেজ " + capturedUris.size() + " যুক্ত হয়েছে!", Toast.LENGTH_SHORT).show();
             } else {
                 Intent data = new Intent();
@@ -170,7 +191,12 @@ public class InAppCameraActivity extends AppCompatActivity {
             if (isCapturing || galleryOpen) return;
             galleryOpen = true;
             invalidateAutoCaptureFrames();
-            galleryLauncher.launch("image/*");
+            try {
+                galleryLauncher.launch("image/*");
+            } catch (ActivityNotFoundException e) {
+                galleryOpen = false;
+                Toast.makeText(this, "ছবি বাছার অ্যাপ পাওয়া যায়নি", Toast.LENGTH_SHORT).show();
+            }
         });
 
         btnToggleSingle.setOnClickListener(v -> {
@@ -202,7 +228,8 @@ public class InAppCameraActivity extends AppCompatActivity {
             updateAutoButtonUi();
         });
 
-        findViewById(R.id.btn_cam_grid).setOnClickListener(v -> {
+        btnRecovery.setOnClickListener(v -> recoverCamera());
+        btnGrid.setOnClickListener(v -> {
             boolean next = !liveQuadOverlay.isShowGrid();
             liveQuadOverlay.setShowGrid(next);
             viewScanGuide.setVisibility(next ? View.VISIBLE : View.INVISIBLE);
@@ -214,20 +241,109 @@ public class InAppCameraActivity extends AppCompatActivity {
         updateBatchToggleUi();
 
         permLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-            if (granted) {
-                startCamera();
-            } else {
-                Toast.makeText(this, "ক্যামেরা পারমিশন ছাড়া স্ক্যান করা যাবে না!", Toast.LENGTH_LONG).show();
-                setResult(RESULT_CANCELED);
-                finish();
-            }
+            permissionPending = false;
+            evaluateCameraAccess(false);
         });
+        renderCameraStage();
+    }
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            startCamera();
-        } else {
-            permLauncher.launch(Manifest.permission.CAMERA);
+    private boolean canAccessCamera() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void evaluateCameraAccess(boolean userInitiated) {
+        if (isFinishing() || isDestroyed()) return;
+        boolean hasCamera = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        boolean granted = canAccessCamera();
+        if (!granted && (cameraReady || cameraStage == CameraStage.STARTING)) stopOwnedCamera();
+        CameraAvailabilityPolicy.Action action = CameraAvailabilityPolicy.action(
+                hasCamera, granted, permissionPending,
+                cameraPrefs.getBoolean(PREF_CAMERA_REQUESTED, false),
+                shouldShowRequestPermissionRationale(Manifest.permission.CAMERA), userInitiated);
+        switch (action) {
+            case NO_CAMERA:
+                setCameraStage(CameraStage.NO_CAMERA);
+                break;
+            case BIND:
+                if (cameraStage != CameraStage.READY && cameraStage != CameraStage.STARTING
+                        && (userInitiated || (cameraStage != CameraStage.FAILED
+                        && cameraStage != CameraStage.NO_CAMERA))) startCamera();
+                break;
+            case WAIT:
+                setCameraStage(CameraStage.WAITING);
+                break;
+            case REQUEST_PERMISSION:
+                permissionPending = true;
+                cameraPrefs.edit().putBoolean(PREF_CAMERA_REQUESTED, true).apply();
+                setCameraStage(CameraStage.WAITING);
+                permLauncher.launch(Manifest.permission.CAMERA);
+                break;
+            case SHOW_PERMISSION_RETRY:
+                setCameraStage(CameraStage.PERMISSION_RETRY);
+                break;
+            case SHOW_SETTINGS:
+                setCameraStage(CameraStage.SETTINGS);
+                break;
         }
+    }
+
+    private void recoverCamera() {
+        if (cameraStage == CameraStage.SETTINGS && !canAccessCamera()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null)));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "সেটিংসে Cam Lab-এর ক্যামেরার অনুমতি দিন", Toast.LENGTH_LONG).show();
+            }
+        } else {
+            evaluateCameraAccess(true);
+        }
+    }
+
+    private void setCameraStage(CameraStage stage) {
+        cameraStage = stage;
+        cameraReady = stage == CameraStage.READY;
+        renderCameraStage();
+    }
+
+    private void renderCameraStage() {
+        setCameraControlsEnabled();
+        btnRecovery.setVisibility(View.GONE);
+        viewScanGuide.setVisibility(cameraReady && liveQuadOverlay.isShowGrid() ? View.VISIBLE : View.INVISIBLE);
+        switch (cameraStage) {
+            case READY: configureGuideForMode(scanMode); break;
+            case WAITING: tvHint.setText("ক্যামেরার অনুমতির অপেক্ষায় · গ্যালারি ব্যবহার করা যাবে"); break;
+            case STARTING: tvHint.setText("ক্যামেরা চালু হচ্ছে…"); break;
+            case NO_CAMERA: tvHint.setText("ক্যামেরা পাওয়া যায়নি · গ্যালারি থেকে ছবি নিন"); break;
+            case PERMISSION_RETRY:
+                tvHint.setText("ক্যামেরার অনুমতি নেই · গ্যালারি ব্যবহার করা যাবে");
+                showRecovery("অনুমতি দিন");
+                break;
+            case SETTINGS:
+                tvHint.setText("সেটিংসে ক্যামেরার অনুমতি দিন অথবা গ্যালারি ব্যবহার করুন");
+                showRecovery("সেটিংস খুলুন");
+                break;
+            case FAILED:
+                tvHint.setText("ক্যামেরা চালু হয়নি · আবার চেষ্টা করুন বা গ্যালারি ব্যবহার করুন");
+                showRecovery("আবার চেষ্টা");
+                break;
+        }
+    }
+
+    private void showRecovery(String label) {
+        btnRecovery.setText(label);
+        btnRecovery.setVisibility(View.VISIBLE);
+    }
+
+    private void setCameraControlsEnabled() {
+        boolean active = cameraReady && !isCapturing;
+        btnShutter.setEnabled(active);
+        btnShutter.setAlpha(active ? 1f : .5f);
+        btnSwitch.setEnabled(active && hasBothLenses);
+        btnFlash.setEnabled(active && boundCamera != null && boundCamera.getCameraInfo().hasFlashUnit());
+        btnGrid.setEnabled(active);
+        btnAutoSelect.setEnabled(active);
     }
 
     private void registerModeTab(String modeKey, int viewId, String label) {
@@ -252,7 +368,7 @@ public class InAppCameraActivity extends AppCompatActivity {
         if (!supportsBatchForMode(mode)) {
             batchEnabled = false;
         }
-        configureGuideForMode(mode);
+        if (cameraReady) configureGuideForMode(mode);
         updateAutoButtonUi();
         updateModeTabsUi();
         updateBatchToggleUi();
@@ -426,8 +542,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void toggleCameraLens() {
-        if (isCapturing || galleryOpen) return;
-        invalidateAutoCaptureFrames();
+        if (!cameraReady || !hasBothLenses || isCapturing || galleryOpen) return;
         lensFacing = (lensFacing == CameraSelector.LENS_FACING_BACK)
                 ? CameraSelector.LENS_FACING_FRONT
                 : CameraSelector.LENS_FACING_BACK;
@@ -441,7 +556,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void processLiveFrame(Bitmap bmp, boolean isDirectPreviewCoords) {
-        if (bmp == null || !cameraResumed) return;
+        if (bmp == null || !cameraResumed || !cameraReady) return;
         final int session = captureSession;
         try {
             PointF[] quad = NativeImageUtils.detectDocumentQuadLive(bmp);
@@ -474,7 +589,6 @@ public class InAppCameraActivity extends AppCompatActivity {
                 } else {
                     liveQuadOverlay.setDetectedQuad(quad, locked, bmp.getWidth(), bmp.getHeight());
                 }
-                final boolean aiActive = AiDocumentDetector.isReady();
                 runOnUiThread(() -> {
                     if (!canUseFrame(session)) return;
                     if (autoCaptureEnabled && supportsBatchForMode(scanMode)) {
@@ -483,13 +597,11 @@ public class InAppCameraActivity extends AppCompatActivity {
                             capturePhoto();
                             return;
                         }
-                        tvHint.setText(autoCaptureGate.isWaitingForRemoval()
+                        showLiveHint(autoCaptureGate.isWaitingForRemoval()
                                 ? "পেজটি ফ্রেম থেকে সরান, তারপর পরের পেজ ধরুন"
                                 : "অটো ক্যাপচারের জন্য পেজটি স্থির রাখুন");
                     } else {
-                        tvHint.setText(aiActive
-                                ? "✅ AI ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন"
-                                : "✨ ডকুমেন্ট শনাক্ত হয়েছে — ছবি তুলতে শাটার চাপুন");
+                        showLiveHint("ডকুমেন্টের কিনারা পাওয়া গেছে — ছবি তুলতে শাটার চাপুন");
                     }
                 });
             } else {
@@ -505,17 +617,19 @@ public class InAppCameraActivity extends AppCompatActivity {
                     prevQuad = null;
                     steadyCount = 0;
                     liveQuadOverlay.setDetectedQuad(null, false);
-                    final boolean aiActive = AiDocumentDetector.isReady();
                     runOnUiThread(() -> {
                         if (canUseFrame(session) && capturedUris.isEmpty()) {
-                            tvHint.setText(aiActive
-                                    ? "✨ AI স্ক্যানার প্রস্তুত — ডকুমেন্ট ফ্রেমে ধরুন"
-                                    : "📷 ডকুমেন্ট ফ্রেমে রাখুন");
+                            showLiveHint("ডকুমেন্ট ফ্রেমে রাখুন বা নিজে ছবি তুলুন");
                         }
                     });
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    private void showLiveHint(String message) {
+        // Avoid duplicate accessibility announcements at the analyzer's frame rate.
+        if (!message.contentEquals(tvHint.getText())) tvHint.setText(message);
     }
 
     private boolean hasUsableAutoCaptureOutline(PointF[] quad) {
@@ -529,7 +643,7 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private boolean autoModeFrameRelevant(int session) {
-        return cameraResumed && session == captureSession;
+        return cameraResumed && cameraReady && session == captureSession;
     }
 
     private boolean canUseFrame(int session) {
@@ -547,10 +661,11 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     private void startPreviewFallbackLoop() {
         stopPreviewFallbackLoop();
+        final int generation = bindingGeneration;
         previewPollTask = new Runnable() {
             @Override
             public void run() {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || !cameraReady || generation != bindingGeneration) return;
                 long now = SystemClock.elapsedRealtime();
                 // Run direct TextureView bitmap AI analysis whenever ImageAnalysis isn't delivering frames
                 // (e.g., LEGACY/LIMITED Camera2 devices that only allow 2 hardware streams)
@@ -562,7 +677,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                             previewAnalyzeBusy = true;
                             analysisExecutor.execute(() -> {
                                 try {
-                                    processLiveFrame(snap, true);
+                                    if (generation == bindingGeneration) processLiveFrame(snap, true);
                                 } finally {
                                     snap.recycle();
                                     previewAnalyzeBusy = false;
@@ -590,7 +705,7 @@ public class InAppCameraActivity extends AppCompatActivity {
         viewFinder.setOnTouchListener((v, event) -> {
             if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
                 triggerFocusAt(event.getX(), event.getY());
-                Toast.makeText(InAppCameraActivity.this, "🎯 ফোকাস লক করা হয়েছে", Toast.LENGTH_SHORT).show();
+
             }
             return true;
         });
@@ -598,85 +713,112 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void startCamera() {
+        stopOwnedCamera();
+        final int generation = bindingGeneration;
+        setCameraStage(CameraStage.STARTING);
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
+            if (isFinishing() || isDestroyed() || generation != bindingGeneration) return;
             try {
                 ProcessCameraProvider provider = future.get();
-                Preview preview = new Preview.Builder().build();
-                preview.setSurfaceProvider(viewFinder.getSurfaceProvider());
-
-                imageCapture = new ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                        .setFlashMode(flashMode)
-                        .build();
-
-                // Default YUV_420_888 is guaranteed by Camera2 across LIMITED & FULL hardware devices
-                ImageAnalysis imageAnalysis = new ImageAnalysis.Builder()
-                        .setTargetResolution(new android.util.Size(640, 480))
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build();
-
-                imageAnalysis.setAnalyzer(analysisExecutor, imageProxy -> {
-                    long now = SystemClock.elapsedRealtime();
-                    lastImageAnalysisMs = now;
-                    if (!cameraResumed || isCapturing || now < captureCooldownUntil || !shouldRunQuadDetection() || (now - lastAnalysisMs) < 160) {
-                        if (!shouldRunQuadDetection()) {
-                            liveQuadOverlay.setDetectedQuad(null, false);
-                        }
-                        imageProxy.close();
-                        return;
-                    }
-                    lastAnalysisMs = now;
-                    Bitmap bmp = null;
-                    try {
-                        bmp = imageProxy.toBitmap();
-                        int rot = imageProxy.getImageInfo().getRotationDegrees();
-                        if (rot != 0 && bmp != null) {
-                            Bitmap rotated = NativeImageUtils.rotateBitmap(bmp, rot);
-                            if (rotated != bmp) bmp.recycle();
-                            bmp = rotated;
-                        }
-                        processLiveFrame(bmp, false);
-                    } catch (Throwable ignored) {
-                        // Force TextureView bitmap fallback on next tick if toBitmap() fails on this chipset
-                        lastImageAnalysisMs = 0L;
-                    } finally {
-                        if (bmp != null) bmp.recycle();
-                        imageProxy.close();
-                    }
-                });
-
-                CameraSelector selector = new CameraSelector.Builder()
-                        .requireLensFacing(lensFacing)
-                        .build();
-
-                provider.unbindAll();
-                boundCamera = provider.bindToLifecycle(this, selector, preview, imageCapture, imageAnalysis);
+                cameraProvider = provider;
+                boolean hasBack = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA);
+                boolean hasFront = provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA);
+                hasBothLenses = hasBack && hasFront;
+                CameraAvailabilityPolicy.Lens lens = CameraAvailabilityPolicy.selectLens(
+                        lensFacing == CameraSelector.LENS_FACING_FRONT
+                                ? CameraAvailabilityPolicy.Lens.FRONT : CameraAvailabilityPolicy.Lens.BACK,
+                        hasBack, hasFront);
+                if (lens == CameraAvailabilityPolicy.Lens.NONE) {
+                    setCameraStage(CameraStage.NO_CAMERA);
+                    return;
+                }
+                lensFacing = lens == CameraAvailabilityPolicy.Lens.FRONT
+                        ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK;
+                CameraSelector selector = new CameraSelector.Builder().requireLensFacing(lensFacing).build();
+                try {
+                    bindOwnedCamera(provider, selector, generation, true);
+                } catch (Exception analysisBindingFailed) {
+                    unbindOwnedUseCases();
+                    // Lower-end camera devices may not support a third concurrent analysis stream.
+                    bindOwnedCamera(provider, selector, generation, false);
+                }
+                setCameraStage(CameraStage.READY);
                 attachFocusListeners();
                 startPreviewFallbackLoop();
             } catch (Exception e) {
-                try {
-                    // Fallback for LEGACY Camera2 devices (2 streams max): bind Preview + ImageCapture,
-                    // and drive live Dual-Brain AI quad detection directly from TextureView getBitmap()!
-                    ProcessCameraProvider provider = future.get();
-                    Preview preview = new Preview.Builder().build();
-                    preview.setSurfaceProvider(viewFinder.getSurfaceProvider());
-                    imageCapture = new ImageCapture.Builder()
-                            .setFlashMode(flashMode)
-                            .build();
-                    CameraSelector selector = new CameraSelector.Builder()
-                            .requireLensFacing(lensFacing)
-                            .build();
-                    provider.unbindAll();
-                    boundCamera = provider.bindToLifecycle(this, selector, preview, imageCapture);
-                    lastImageAnalysisMs = 0L;
-                    attachFocusListeners();
-                    startPreviewFallbackLoop();
-                } catch (Exception ex) {
-                    Toast.makeText(this, "ক্যামেরা চালু করা যায়নি: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
-                }
+                stopOwnedCamera();
+                if (!canAccessCamera()) evaluateCameraAccess(false);
+                else setCameraStage(CameraStage.FAILED);
             }
         }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void bindOwnedCamera(ProcessCameraProvider provider, CameraSelector selector,
+                                 int generation, boolean addAnalysis) {
+        Preview preview = new Preview.Builder().build();
+        preview.setSurfaceProvider(viewFinder.getSurfaceProvider());
+        ImageCapture capture = new ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setFlashMode(flashMode)
+                .build();
+        if (addAnalysis) {
+            ImageAnalysis analysis = new ImageAnalysis.Builder()
+                    .setTargetResolution(new android.util.Size(640, 480))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build();
+            analysis.setAnalyzer(analysisExecutor, frame -> {
+                Bitmap bmp = null;
+                try {
+                    if (generation != bindingGeneration || !cameraReady) return;
+                    long now = SystemClock.elapsedRealtime();
+                    lastImageAnalysisMs = now;
+                    if (!cameraResumed || isCapturing || now < captureCooldownUntil
+                            || !shouldRunQuadDetection() || now - lastAnalysisMs < 160L) return;
+                    lastAnalysisMs = now;
+                    bmp = frame.toBitmap();
+                    int rotation = frame.getImageInfo().getRotationDegrees();
+                    if (rotation != 0 && bmp != null) {
+                        Bitmap rotated = NativeImageUtils.rotateBitmap(bmp, rotation);
+                        if (rotated != bmp) bmp.recycle();
+                        bmp = rotated;
+                    }
+                    if (generation == bindingGeneration) processLiveFrame(bmp, false);
+                } catch (RuntimeException e) {
+                    // Some devices produce frames that cannot convert to bitmap; poll preview instead.
+                    lastImageAnalysisMs = 0L;
+                } finally {
+                    if (bmp != null) bmp.recycle();
+                    frame.close();
+                }
+            });
+            ownedUseCases = new UseCase[]{preview, capture, analysis};
+        } else {
+            ownedUseCases = new UseCase[]{preview, capture};
+        }
+        boundCamera = provider.bindToLifecycle(this, selector, ownedUseCases);
+        imageCapture = capture;
+    }
+
+    private void unbindOwnedUseCases() {
+        for (UseCase useCase : ownedUseCases) {
+            if (useCase instanceof ImageAnalysis) ((ImageAnalysis) useCase).clearAnalyzer();
+        }
+        if (cameraProvider != null && ownedUseCases.length > 0) cameraProvider.unbind(ownedUseCases);
+        ownedUseCases = new UseCase[0];
+        imageCapture = null;
+        boundCamera = null;
+    }
+
+    private void stopOwnedCamera() {
+        bindingGeneration++;
+        cameraReady = false;
+        stopPreviewFallbackLoop();
+        unbindOwnedUseCases();
+        invalidateAutoCaptureFrames();
+        lastImageAnalysisMs = 0L;
+        lastAnalysisMs = 0L;
+        liveQuadOverlay.setDetectedQuad(null, false);
     }
 
     private boolean isQuadSteady(PointF[] a, PointF[] b) {
@@ -690,14 +832,13 @@ public class InAppCameraActivity extends AppCompatActivity {
     }
 
     private void capturePhoto() {
-        if (imageCapture == null || !cameraResumed || isCapturing || galleryOpen || isFinishing()) {
+        if (imageCapture == null || !cameraReady || !cameraResumed || isCapturing || galleryOpen || isFinishing()) {
             return;
         }
         isCapturing = true;
         autoCaptureGate.onCaptureStarted();
         final String lockedQuadStr = NativeImageUtils.serializeQuad(prevQuad);
-        btnShutter.setEnabled(false);
-        btnShutter.setAlpha(0.55f);
+        setCameraControlsEnabled();
         tvHint.setText("⏳ ক্যাপচার হচ্ছে...");
 
         File photoFile = new File(getCacheDir(), "camlab_scan_" + System.currentTimeMillis() + ".jpg");
@@ -710,6 +851,10 @@ public class InAppCameraActivity extends AppCompatActivity {
                 new ImageCapture.OnImageSavedCallback() {
                     @Override
                     public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
+                        if (isFinishing() || isDestroyed()) {
+                            photoFile.delete();
+                            return;
+                        }
                         Uri fileUri = FileProvider.getUriForFile(
                                 InAppCameraActivity.this,
                                 getPackageName() + ".fileprovider",
@@ -721,8 +866,7 @@ public class InAppCameraActivity extends AppCompatActivity {
                             isCapturing = false;
                             invalidateAutoCaptureFrames();
                             captureCooldownUntil = SystemClock.elapsedRealtime() + 350L;
-                            btnShutter.setEnabled(true);
-                            btnShutter.setAlpha(1f);
+                            setCameraControlsEnabled();
                             updateBatchUi();
                             tvHint.setText("✅ " + capturedUris.size() + "টি পেজ স্ক্যান হয়েছে — পরের পেজ ধরুন বা সম্পন্ন চাপুন");
                             Toast.makeText(InAppCameraActivity.this, "✅ পেজ " + capturedUris.size() + " যুক্ত হয়েছে!", Toast.LENGTH_SHORT).show();
@@ -739,10 +883,11 @@ public class InAppCameraActivity extends AppCompatActivity {
 
                     @Override
                     public void onError(@NonNull ImageCaptureException exception) {
+                        photoFile.delete();
+                        if (isFinishing() || isDestroyed()) return;
                         isCapturing = false;
                         invalidateAutoCaptureFrames();
-                        btnShutter.setEnabled(true);
-                        btnShutter.setAlpha(1f);
+                        setCameraControlsEnabled();
                         tvHint.setText("ছবি তোলা ব্যর্থ হয়েছে — আবার চেষ্টা করুন");
                         Toast.makeText(InAppCameraActivity.this,
                                 "ছবি তোলা ব্যর্থ: " + exception.getMessage(),
@@ -757,6 +902,13 @@ public class InAppCameraActivity extends AppCompatActivity {
         super.onResume();
         invalidateAutoCaptureFrames();
         cameraResumed = true;
+        evaluateCameraAccess(false);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putBoolean(STATE_PERMISSION_PENDING, permissionPending);
+        super.onSaveInstanceState(outState);
     }
 
     @Override
@@ -768,8 +920,8 @@ public class InAppCameraActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
-        stopPreviewFallbackLoop();
+        stopOwnedCamera();
         analysisExecutor.shutdown();
+        super.onDestroy();
     }
 }

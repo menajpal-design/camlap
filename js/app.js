@@ -48,8 +48,12 @@ let cropBatchIndex = 0;
 let bannerInterval = null;
 let currentBannerIdx = 0;
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    await csEngine.storageReady;
+    setupLibraryStorageStatus();
     initCamLabApp();
+    document.body.inert = false;
+    document.body.dataset.camlabReady = 'true';
 });
 
 function initCamLabApp() {
@@ -125,56 +129,22 @@ function setupBatchUploadHandlers() {
         });
     }
 
-    // PDF / File import input
+    // PDFs open in the local reader; never convert them to a fake scan.
     const pdfImport = document.getElementById('cs-pdf-import-input');
     if (pdfImport) {
         pdfImport.addEventListener('change', (e) => {
             const files = Array.from(e.target.files || []);
+            e.target.value = '';
             if (!files.length) return;
-            const imgs = files.filter(f => f.type.startsWith('image/'));
-            const pdfs = files.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
-            if (imgs.length) {
+            const pdfs = files.filter(isLocalPdf);
+            const imgs = files.filter(f => f.type.startsWith('image/') && !isLocalPdf(f));
+            if (pdfs.length && imgs.length) {
+                showComfortToast('PDF আলাদা করে খুলুন, ছবি আলাদা করে ইমপোর্ট করুন। কোনো ফাইল বদলায়নি।', '⚠️');
+            } else if (pdfs.length) {
+                openLocalPdfInReader(pdfs[0], pdfs.length);
+            } else if (imgs.length) {
                 handleBatchFileUpload(imgs);
             }
-            if (pdfs.length) {
-                // Create a document entry for imported PDF placeholder/reference
-                pdfs.forEach(pdfFile => {
-                    const c = document.createElement('canvas');
-                    c.width = 600; c.height = 800;
-                    const ctx = c.getContext('2d');
-                    ctx.fillStyle = '#FFFFFF';
-                    ctx.fillRect(0, 0, 600, 800);
-                    ctx.fillStyle = '#EF4444';
-                    ctx.fillRect(0, 0, 600, 110);
-                    ctx.fillStyle = '#FFFFFF';
-                    ctx.font = 'bold 28px sans-serif';
-                    ctx.fillText('PDF DOCUMENT', 36, 68);
-                    ctx.fillStyle = '#0F172A';
-                    ctx.font = 'bold 20px sans-serif';
-                    ctx.fillText(pdfFile.name.slice(0, 38), 36, 180);
-                    ctx.fillStyle = '#64748B';
-                    ctx.font = '16px sans-serif';
-                    ctx.fillText(`Size: ${(pdfFile.size / 1024).toFixed(1)} KB`, 36, 220);
-                    ctx.fillText('Imported via camlab PDF Import', 36, 255);
-                    const dataUrl = c.toDataURL('image/jpeg', 0.88);
-                    const newDoc = {
-                        id: 'doc_' + Date.now() + '_' + Math.floor(Math.random() * 999),
-                        title: pdfFile.name.replace(/\.pdf$/i, ''),
-                        category: 'Official',
-                        date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
-                        pageCount: 1,
-                        locked: false,
-                        thumbnail: dataUrl,
-                        pages: [dataUrl]
-                    };
-                    csEngine.documents.unshift(newDoc);
-                });
-                csEngine.saveToStorage();
-                renderDocumentLibrary();
-                showComfortToast(`${pdfs.length} টি PDF ফাইল ইমপোর্ট করা হয়েছে!`, '📄');
-                if (csEngine.documents[0]) openDocumentDetail(csEngine.documents[0].id);
-            }
-            e.target.value = '';
         });
     }
 }
@@ -464,8 +434,7 @@ function setupBannerSlider() {
                 }
             } else if (action === 'banner-compress') {
                 if (csEngine.documents.length) {
-                    csEngine.compressDocument(csEngine.documents[0].id, 'high');
-                    alert('পিডিএফ ফাইল সাইজ সফলভাবে কম্প্রেস ও অপ্টিমাইজ করা হয়েছে!');
+                    openCompressedPdfExport(csEngine.documents[0].id);
                     openDocumentDetail(csEngine.documents[0].id);
                 } else {
                     alert('প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!');
@@ -707,7 +676,7 @@ function setupBatchSelectEngine() {
             }
             if (confirm(`আপনি কি নির্বাচিত ${selectedDocIds.size} টি ডকুমেন্ট ট্র্যাশে পাঠাতে চান?`)) {
                 Array.from(selectedDocIds).forEach(id => csEngine.deleteDocument(id));
-                showComfortToast('নির্বাচিত ডকুমেন্টগুলো ট্র্যাশে পাঠানো হয়েছে', '🗑️');
+                showAfterLibrarySave('নির্বাচিত ডকুমেন্টগুলো ট্র্যাশে পাঠানো হয়েছে', '🗑️');
                 exitBatchSelectMode();
             }
         });
@@ -817,23 +786,23 @@ function renderDocumentLibrary(filterQuery = '') {
             const pCount = doc.pageCount || (doc.pages ? doc.pages.length : 1);
             const isLocked = Boolean(doc.locked);
             return `
-                <div class="cs-doc-card ${isSelected ? 'selected' : ''}" data-docid="${doc.id}">
-                    ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${doc.id}" ${isSelected ? 'checked' : ''}>` : ''}
+                <div class="cs-doc-card ${isSelected ? 'selected' : ''}" data-docid="${escapeHtmlSafe(doc.id)}">
+                    ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${escapeHtmlSafe(doc.id)}" ${isSelected ? 'checked' : ''}>` : ''}
                     <div class="cs-doc-thumb ${isLocked ? 'cs-thumb-locked' : ''}">
-                        <img src="${doc.thumbnail}" alt="${doc.title}" loading="lazy" />
+                        <img src="${escapeHtmlSafe(doc.thumbnail)}" alt="${escapeHtmlSafe(doc.title)}" loading="lazy" />
                         ${isLocked ? '<div class="cs-thumb-lock-overlay">🔒</div>' : ''}
-                        <div class="cs-page-badge">${pCount} পেজ</div>
+                        <div class="cs-page-badge">${escapeHtmlSafe(pCount)} পেজ</div>
                     </div>
                     <div class="cs-doc-body">
                         <div class="cs-doc-card-head">
-                            <div class="cs-doc-title">${doc.starred ? '⭐ ' : ''}${doc.title}</div>
-                            ${!isBatchSelectMode ? `<button class="cs-doc-kebab-btn" data-id="${doc.id}" title="অপশন">⋮</button>` : ''}
+                            <div class="cs-doc-title">${doc.starred ? '⭐ ' : ''}${escapeHtmlSafe(doc.title)}</div>
+                            ${!isBatchSelectMode ? `<button class="cs-doc-kebab-btn" data-id="${escapeHtmlSafe(doc.id)}" title="অপশন">⋮</button>` : ''}
                         </div>
                         <div class="cs-doc-meta">
-                            <span>${doc.date || 'আজ'} • ${pCount} পেজ</span>
+                            <span>${escapeHtmlSafe(doc.date || 'আজ')} • ${escapeHtmlSafe(pCount)} পেজ</span>
                         </div>
                         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                            <span class="cs-doc-tag-chip">${getDocTagLabel(doc)}</span>
+                            <span class="cs-doc-tag-chip">${escapeHtmlSafe(getDocTagLabel(doc))}</span>
                             ${isLocked ? '<span class="cs-lock-badge">🔒 লক</span>' : ''}
                         </div>
                     </div>
@@ -847,23 +816,23 @@ function renderDocumentLibrary(filterQuery = '') {
             const pCount = doc.pageCount || (doc.pages ? doc.pages.length : 1);
             const isLocked = Boolean(doc.locked);
             return `
-                <div class="cs-doc-row ${isSelected ? 'selected' : ''}" data-docid="${doc.id}">
+                <div class="cs-doc-row ${isSelected ? 'selected' : ''}" data-docid="${escapeHtmlSafe(doc.id)}">
                     <div class="cs-row-left">
-                        ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${doc.id}" ${isSelected ? 'checked' : ''} style="position:static; margin-right:6px;">` : ''}
+                        ${isBatchSelectMode ? `<input type="checkbox" class="cs-doc-select-checkbox" data-id="${escapeHtmlSafe(doc.id)}" ${isSelected ? 'checked' : ''} style="position:static; margin-right:6px;">` : ''}
                         <div class="cs-row-thumb ${isLocked ? 'cs-thumb-locked' : ''}">
-                            <img src="${doc.thumbnail}" alt="${doc.title}" loading="lazy" />
+                            <img src="${escapeHtmlSafe(doc.thumbnail)}" alt="${escapeHtmlSafe(doc.title)}" loading="lazy" />
                             ${isLocked ? '<div class="cs-thumb-lock-overlay">🔒</div>' : ''}
                         </div>
                         <div class="cs-row-details">
-                            <div class="cs-row-title">${doc.title}</div>
+                            <div class="cs-row-title">${escapeHtmlSafe(doc.title)}</div>
                             <div class="cs-row-meta">
-                                <span>${doc.date || 'আজ'} • ${pCount} পেজ</span>
-                                <span class="cs-doc-tag-chip">${getDocTagLabel(doc)}</span>
+                                <span>${escapeHtmlSafe(doc.date || 'আজ')} • ${escapeHtmlSafe(pCount)} পেজ</span>
+                                <span class="cs-doc-tag-chip">${escapeHtmlSafe(getDocTagLabel(doc))}</span>
                                 ${isLocked ? '<span class="cs-lock-badge">🔒 লক</span>' : ''}
                             </div>
                         </div>
                     </div>
-                    ${!isBatchSelectMode ? `<button class="cs-doc-kebab-btn" data-id="${doc.id}" title="অপশন">⋮</button>` : ''}
+                    ${!isBatchSelectMode ? `<button class="cs-doc-kebab-btn" data-id="${escapeHtmlSafe(doc.id)}" title="অপশন">⋮</button>` : ''}
                 </div>
             `;
         }).join('');
@@ -1125,7 +1094,7 @@ function renderFilesScreen() {
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     csEngine.restoreFromTrash(btn.dataset.id);
-                    showComfortToast('ডকুমেন্ট রিস্টোর করা হয়েছে!', '♻️');
+                    showAfterLibrarySave('ডকুমেন্ট রিস্টোর করা হয়েছে!', '♻️');
                     renderFilesScreen();
                     renderDocumentLibrary();
                 });
@@ -1203,7 +1172,7 @@ function openMoveFolderModal(docIds) {
     if (!listEl) return;
 
     const userFolders = (csEngine.folders || []).map(f => `
-        <button class="cs-sheet-item" data-move-target="${f.id}"><span>📁</span> ${f.name}</button>
+        <button class="cs-sheet-item" data-move-target="${escapeHtmlSafe(f.id)}"><span>📁</span> ${escapeHtmlSafe(f.name)}</button>
     `).join('');
 
     const tags = SPEC_TAGS.map(t => `
@@ -1227,7 +1196,7 @@ function openMoveFolderModal(docIds) {
                 openDocumentDetail(csEngine.currentDocId, true);
             }
             if (isBatchSelectMode) exitBatchSelectMode();
-            showComfortToast('ডকুমেন্ট সরানো হয়েছে!', '📁');
+            showAfterLibrarySave('ডকুমেন্ট সরানো হয়েছে!', '📁');
         });
     });
 
@@ -1259,7 +1228,7 @@ function setupActionSheets() {
                     csEngine.renameDocument(docId, newName.trim());
                     renderDocumentLibrary();
                     if (currentActiveScreen === 'screen-files') renderFilesScreen();
-                    showComfortToast('নাম পরিবর্তন করা হয়েছে!', '✏️');
+                    showAfterLibrarySave('নাম পরিবর্তন করা হয়েছে!', '✏️');
                 }
             } else if (action === 'move') {
                 openMoveFolderModal([docId]);
@@ -1272,7 +1241,7 @@ function setupActionSheets() {
                     csEngine.deleteDocument(docId);
                     renderDocumentLibrary();
                     if (currentActiveScreen === 'screen-files') renderFilesScreen();
-                    showComfortToast('ডকুমেন্ট ট্র্যাশে পাঠানো হয়েছে', '🗑️');
+                    showAfterLibrarySave('ডকুমেন্ট ট্র্যাশে পাঠানো হয়েছে', '🗑️');
                 }
             }
         });
@@ -1344,8 +1313,7 @@ function setupActionSheets() {
                     setTimeout(() => document.getElementById('pdf-opt-password')?.focus(), 150);
                     break;
                 case 'compress':
-                    csEngine.compressDocument(doc.id, 'high');
-                    showComfortToast('ফাইল সাইজ কম্প্রেস করা হয়েছে!', '🗜️');
+                    openCompressedPdfExport(doc.id);
                     openDocumentDetail(doc.id, true);
                     break;
                 case 'watermark':
@@ -1425,7 +1393,7 @@ function setupActionSheets() {
                     if (confirm('ডকুমেন্টটি ট্র্যাশে পাঠাতে চান?')) {
                         csEngine.deleteDocument(doc.id);
                         navigateToScreen('screen-home');
-                        showComfortToast('ডকুমেন্ট ট্র্যাশে পাঠানো হয়েছে', '🗑️');
+                        showAfterLibrarySave('ডকুমেন্ট ট্র্যাশে পাঠানো হয়েছে', '🗑️');
                     }
                     break;
             }
@@ -1663,7 +1631,7 @@ function openDocumentDetail(docId, bypassPinCheck = false) {
     container.innerHTML = doc.pages.map((pageSrc, idx) => `
         <div class="cs-docpage-card" data-page-idx="${idx}" draggable="true" title="ড্র্যাগ করে পেজ সাজান">
             <div class="cs-docpage-thumb">
-                <img src="${pageSrc}" alt="Page ${idx + 1}" loading="lazy" />
+                <img src="${escapeHtmlSafe(pageSrc)}" alt="Page ${idx + 1}" loading="lazy" />
                 <span class="cs-docpage-badge">${idx + 1}</span>
             </div>
             <div class="cs-docpage-footer">
@@ -1870,6 +1838,11 @@ function setupPDFExportModal() {
         modal.classList.remove('active');
         PDFExporter.printCanvasListAsPDF(canvasList, doc.title);
     });
+}
+
+function openCompressedPdfExport(docId) {
+    openPDFExportDialog(docId);
+    document.getElementById('pdf-comp-low')?.click();
 }
 
 function openPDFExportDialog(docId) {
@@ -4002,7 +3975,7 @@ function setupWatermarkAndSignature() {
         doc.thumbnail = doc.pages[0];
         watermarkStudio.markupBaseDataUrl = doc.pages[0];
         csEngine.saveToStorage();
-        showComfortToast('মার্কআপ ও মোজাইক ব্লার ডকুমেন্টে সেভ হয়েছে!', '💾');
+        showAfterLibrarySave('মার্কআপ ও মোজাইক ব্লার ডকুমেন্টে সেভ হয়েছে!', '💾');
         openDocumentDetail(doc.id, true);
     });
 
@@ -4041,7 +4014,7 @@ function setupWatermarkAndSignature() {
             doc.pages[0] = c.toDataURL('image/jpeg', 0.9);
             doc.thumbnail = doc.pages[0];
             csEngine.saveToStorage();
-            showComfortToast('ওয়াটারমার্ক সফলভাবে ডকুমেন্টে যুক্ত হয়েছে!', '🛡️');
+            showAfterLibrarySave('ওয়াটারমার্ক সফলভাবে ডকুমেন্টে যুক্ত হয়েছে!', '🛡️');
             openDocumentDetail(doc.id, true);
         };
         img.src = doc.pages[0];
@@ -4641,9 +4614,7 @@ function setupToolsHub() {
                         alert('কম্প্রেস করার মতো কোনো ডকুমেন্ট নেই!');
                         return;
                     }
-                    csEngine.compressDocument(activeDoc.id, 'high');
-                    showComfortToast('PDF সফলভাবে উচ্চ হারে কম্প্রেস করা হয়েছে!', '🗜️');
-                    openDocumentDetail(activeDoc.id);
+                    openCompressedPdfExport(activeDoc.id);
                     break;
                 case 'tool-pdfmerge':
                     if (csEngine.documents.length === 0) {
@@ -4694,6 +4665,42 @@ function setupToolsHub() {
     });
 }
 
+function showAfterLibrarySave(message, icon) {
+    // Capture the matching queued save; report success only on its transaction's completion.
+    void csEngine.storageTail.then(saved => { if (saved) showComfortToast(message, icon); });
+}
+
+function setupLibraryStorageStatus() {
+    const banner = document.getElementById('camlab-storage-notice');
+    const message = document.getElementById('camlab-storage-notice-message');
+    const backup = document.getElementById('camlab-storage-backup');
+    const retry = document.getElementById('camlab-storage-retry');
+    if (!banner || !message || !backup || !retry) return;
+    const warnings = {
+        failed: 'লোকাল সেভ হয়নি। আগের সেভ নিরাপদ; বর্তমান পরিবর্তন শুধু এই ট্যাবে আছে। ব্যাকআপ রাখুন বা আবার চেষ্টা করুন।',
+        readonly: 'এই ব্রাউজারে লোকাল লাইব্রেরি লেখা যাচ্ছে না। বর্তমান পরিবর্তন শুধু এই ট্যাবে থাকে; বন্ধ করার আগে ব্যাকআপ রাখুন।',
+        conflict: 'অন্য ট্যাবে লাইব্রেরি বদলেছে। এই ট্যাবের পরিবর্তন সেভ করে আগের তথ্য প্রতিস্থাপন করা হয়নি। ব্যাকআপ নিয়ে পেজটি আবার খুলুন।'
+    };
+    let warningState = '';
+    const render = state => {
+        document.body.dataset.libraryStorage = state;
+        if (state === 'saving' && warningState) return;
+        warningState = warnings[state] ? state : '';
+        banner.hidden = !warningState;
+        message.textContent = warnings[state] || '';
+        retry.hidden = state !== 'failed';
+    };
+    render(csEngine.storageState);
+    window.addEventListener('camlab-library-storage', ({ detail }) => render(detail));
+    backup.addEventListener('click', exportVaultBackupFile);
+    retry.addEventListener('click', () => { void csEngine.saveToStorage(); });
+    window.addEventListener('beforeunload', event => {
+        if (!csEngine.pendingSaves && !(csEngine.libraryHasUnsavedChanges && warnings[warningState])) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+}
+
 function exportVaultBackupFile() {
     const payload = {
         app: 'camlab',
@@ -4717,11 +4724,7 @@ function updateMeStorageMeter() {
     const docCountBadge = document.getElementById('me-doc-count');
     const barFill = document.getElementById('me-storage-bar-fill');
     const cacheSizeEl = document.getElementById('me-cache-size');
-    let totalBytes = 0;
-    try {
-        totalBytes += (localStorage.getItem('cs_documents') || '').length * 2;
-        totalBytes += (localStorage.getItem('cs_trash_documents') || '').length * 2;
-    } catch (e) { /* ignore */ }
+    const totalBytes = csEngine.activeLibrarySizeBytes();
     const usedMb = (totalBytes / (1024 * 1024)).toFixed(2);
     const pct = Math.min(100, Math.max(4, Math.round((totalBytes / (5 * 1024 * 1024)) * 100)));
     if (docCountBadge) {
@@ -4792,37 +4795,23 @@ function setupProfileScreen() {
         csEngine.saveToStorage();
         updateMePinStatusUI();
         renderDocumentLibrary();
-        showComfortToast('মাস্টার পিন সরানো হয়েছে ও সব ডকুমেন্ট আনলক হয়েছে।', '🔓');
+        showAfterLibrarySave('মাস্টার পিন সরানো হয়েছে ও সব ডকুমেন্ট আনলক হয়েছে।', '🔓');
     });
 
     document.getElementById('btn-vault-backup-export')?.addEventListener('click', exportVaultBackupFile);
 
-    document.getElementById('vault-backup-import-input')?.addEventListener('change', (e) => {
+    document.getElementById('vault-backup-import-input')?.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-            try {
-                const parsed = JSON.parse(evt.target.result);
-                if (Array.isArray(parsed.documents)) {
-                    csEngine.documents = parsed.documents;
-                    if (Array.isArray(parsed.trashDocuments)) {
-                        csEngine.trashDocuments = parsed.trashDocuments;
-                    }
-                    if (Array.isArray(parsed.folders)) {
-                        csEngine.folders = parsed.folders;
-                    }
-                    csEngine.saveToStorage();
-                    renderDocumentLibrary();
-                    updateMeStorageMeter();
-                    showComfortToast(`${csEngine.documents.length} টি ডকুমেন্ট ব্যাকআপ থেকে রিস্টোর হয়েছে!`, '📂');
-                }
-            } catch (err) {
-                alert('ব্যাকআপ ফাইলটি পড়া যায়নি। সঠিক .camlab.json ফাইল নির্বাচন করুন।');
-            }
-        };
-        reader.readAsText(file);
         e.target.value = '';
+        if (!file) return;
+        try {
+            const result = await csEngine.importVaultBackupJson(await file.text());
+            renderDocumentLibrary();
+            updateMeStorageMeter();
+            if (result.saved) showComfortToast(`${result.imported}টি ডকুমেন্ট যোগ হয়েছে। আগের ${result.skipped}টি একই আইডির রেকর্ড বদলানো হয়নি।`, '📂');
+        } catch (err) {
+            showComfortToast('ব্যাকআপ পড়া যায়নি। বর্তমান লাইব্রেরি বদলায়নি।', '⚠️');
+        }
     });
 
     // Default Filter
@@ -5328,7 +5317,7 @@ function applyImageEnhancementToActiveDoc(processorMethod, successMsg, icon = '�
         if (currentActiveScreen === 'screen-watermark') {
             watermarkStudio.loadDocumentIntoMarkup(doc.pages[0]);
         }
-        showComfortToast(successMsg, icon);
+        showAfterLibrarySave(successMsg, icon);
         openDocumentDetail(doc.id, true);
     };
     img.src = doc.pages[0];
@@ -6071,7 +6060,7 @@ function setupHtmlToPdfModal() {
         modal.style.display = 'none';
         renderDocumentLibrary();
         openDocumentDetail(newDoc.id, true);
-        showComfortToast(`"${title}" (${pages.length} পেজ) লাইব্রেরিতে সেভ হয়েছে!`, '📚');
+        showAfterLibrarySave(`"${title}" (${pages.length} পেজ) লাইব্রেরিতে সেভ হয়েছে!`, '📚');
     });
 }
 
@@ -6159,12 +6148,51 @@ const _readerState = {
     pages: [],
     text: '',
     pdfUrl: null,
+    pdfName: '',
+    pdfSelectionCount: 0,
     pageIdx: 0,
     zoom: 100,
     theme: 'day',
     speaking: false,
     wired: false
 };
+
+function isLocalPdf(file) {
+    return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+}
+
+function _releaseReaderPdf() {
+    if (_readerState.pdfUrl) URL.revokeObjectURL(_readerState.pdfUrl);
+    _readerState.pdfUrl = null;
+    _readerState.pdfName = '';
+    _readerState.pdfSelectionCount = 0;
+    if (_readerState.mode === 'pdf') _readerState.mode = 'empty';
+}
+
+let readerFileRequest = 0;
+async function openLocalPdfInReader(file, selectionCount = 1) {
+    const request = ++readerFileRequest;
+    try {
+        const header = new TextDecoder().decode(await file.slice(0, 1024).arrayBuffer());
+        if (request !== readerFileRequest) return;
+        if (!/%PDF-\d+\.\d+/.test(header)) throw new Error('Missing PDF signature');
+        _releaseReaderPdf();
+        // Change MIME when necessary, never rewrite or upload document bytes.
+        const blob = file.type === 'application/pdf' ? file : file.slice(0, file.size, 'application/pdf');
+        _readerState.pdfUrl = URL.createObjectURL(blob);
+        _readerState.pdfName = file.name;
+        _readerState.pdfSelectionCount = selectionCount;
+        _readerState.key = 'local_pdf';
+        _readerState.title = '📖 ' + file.name;
+        _readerState.mode = 'pdf';
+        _readerState.pageIdx = 0;
+        openDocumentReaderModal();
+    } catch (error) {
+        if (request === readerFileRequest) {
+            showComfortToast('ফাইলটি PDF হিসেবে খোলা যায়নি। লাইব্রেরিতে কোনো ফাইল যোগ হয়নি।', '⚠️');
+        }
+    }
+}
 
 function _getReaderBookmarks() {
     try { return JSON.parse(localStorage.getItem('camlab_reader_bookmarks') || '{}'); }
@@ -6213,12 +6241,38 @@ function _renderReaderContent() {
     const isBm = bms[_readerState.key] === _readerState.pageIdx && _readerState.mode !== 'empty';
     if (bmBtn) bmBtn.classList.toggle('cs-btn-teal-solid', isBm);
 
+    const pdf = _readerState.mode === 'pdf' && _readerState.pdfUrl;
+    const note = document.getElementById('reader-pdf-notice');
+    const noteText = document.getElementById('reader-pdf-notice-text');
+    const download = document.getElementById('reader-pdf-download');
+    if (note) note.hidden = !pdf;
+    if (noteText && pdf) noteText.textContent =
+        'মূল PDF শুধু দেখার জন্য খোলা হয়েছে। লাইব্রেরিতে সেভ হয়নি; সম্পাদনা করা যাবে না।'
+        + (_readerState.pdfSelectionCount > 1 ? ' প্রথম PDFটি খোলা হয়েছে; বাকি PDF আলাদা করে খুলুন।' : '');
+    if (download) {
+        if (pdf) {
+            download.href = _readerState.pdfUrl;
+            download.download = _readerState.pdfName;
+        } else {
+            download.removeAttribute('href');
+        }
+    }
+    for (const id of ['btn-reader-copy', 'btn-reader-tts', 'btn-reader-bookmark',
+            'btn-reader-prev', 'btn-reader-next', 'btn-reader-zoom-in', 'btn-reader-zoom-out', 'reader-search-input']) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = Boolean(pdf); // use browser-native PDF controls
+    }
+
     if (_readerState.mode === 'pages' && _readerState.pages.length > 0) {
         const src = _readerState.pages[_readerState.pageIdx];
-        body.innerHTML = `<img src="${src}" alt="Page" style="width:${_readerState.zoom}%; max-width:none; border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.18);">`;
+        body.innerHTML = `<img src="${escapeHtmlSafe(src)}" alt="Page" style="width:${_readerState.zoom}%; max-width:none; border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.18);">`;
         if (pageInfo) pageInfo.textContent = `পেজ ${_readerState.pageIdx + 1} / ${_readerState.pages.length}`;
     } else if (_readerState.mode === 'pdf' && _readerState.pdfUrl) {
-        body.innerHTML = `<iframe src="${_readerState.pdfUrl}" style="width:100%; height:76vh; border:0; border-radius:8px; background:#FFF;"></iframe>`;
+        const iframe = document.createElement('iframe');
+        iframe.src = _readerState.pdfUrl;
+        iframe.title = _readerState.pdfName;
+        iframe.style.cssText = 'width:100%; flex:1; min-height:60vh; border:0; border-radius:8px; background:#fff;';
+        body.replaceChildren(iframe);
         if (pageInfo) pageInfo.textContent = 'PDF ভিউয়ার';
     } else if (_readerState.mode === 'text') {
         const q = (document.getElementById('reader-search-input')?.value || '').trim();
@@ -6242,10 +6296,9 @@ function _wireDocumentReaderOnce() {
 
     document.getElementById('btn-reader-close')?.addEventListener('click', () => {
         _stopReaderTts();
-        if (_readerState.pdfUrl) {
-            try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) { }
-            _readerState.pdfUrl = null;
-        }
+        readerFileRequest++;
+        _releaseReaderPdf();
+        _renderReaderContent();
         const m = document.getElementById('cs-reader-modal');
         if (m) m.style.display = 'none';
     });
@@ -6333,19 +6386,22 @@ function _wireDocumentReaderOnce() {
     document.getElementById('reader-file-input')?.addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        e.target.value = '';
+        if (isLocalPdf(file)) {
+            void openLocalPdfInReader(file);
+            return;
+        }
         _stopReaderTts();
+        const request = ++readerFileRequest;
+        _releaseReaderPdf();
         _readerState.key = 'file_' + file.name;
         _readerState.title = '📖 ' + file.name;
         _readerState.pageIdx = 0;
         const nameLow = file.name.toLowerCase();
-        if (file.type === 'application/pdf' || nameLow.endsWith('.pdf')) {
-            if (_readerState.pdfUrl) { try { URL.revokeObjectURL(_readerState.pdfUrl); } catch (_) { } }
-            _readerState.pdfUrl = URL.createObjectURL(file);
-            _readerState.mode = 'pdf';
-            _renderReaderContent();
-        } else if (file.type.startsWith('image/')) {
+        if (file.type.startsWith('image/')) {
             const r = new FileReader();
             r.onload = (ev) => {
+                if (request !== readerFileRequest) return;
                 _readerState.pages = [ev.target.result];
                 _readerState.mode = 'pages';
                 _renderReaderContent();
@@ -6354,6 +6410,7 @@ function _wireDocumentReaderOnce() {
         } else {
             const r = new FileReader();
             r.onload = (ev) => {
+                if (request !== readerFileRequest) return;
                 let txt = String(ev.target.result || '');
                 if (nameLow.endsWith('.html') || nameLow.endsWith('.htm') || nameLow.endsWith('.doc')) {
                     const tmp = document.createElement('div');
@@ -6378,6 +6435,8 @@ function openDocumentReaderModal(docId = null) {
     _readerState.zoom = 100;
 
     if (docId) {
+        readerFileRequest++;
+        _releaseReaderPdf();
         const doc = csEngine.documents.find(d => d.id === docId);
         if (doc && doc.pages && doc.pages.length > 0) {
             _readerState.mode = 'pages';

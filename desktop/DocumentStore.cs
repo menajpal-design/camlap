@@ -6,6 +6,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Runtime.Versioning;
 
 namespace CamLabDesktop;
 
@@ -81,6 +83,8 @@ public sealed class DocumentStore
 
     public VaultIndex Index { get; private set; } = new();
     public AppSettings Settings { get; private set; } = new();
+    private byte[]? _loadedIndexDigest;
+    private bool _loadedIndexValid;
 
     public static readonly string[] BuiltInTags =
     {
@@ -91,12 +95,15 @@ public sealed class DocumentStore
         "অফিশিয়াল"
     };
 
-    public DocumentStore()
+    public DocumentStore() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        "Downloads", "camlab", "vault"))
     {
-        string baseDownloads = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads", "camlab", "vault");
-        RootDir = baseDownloads;
+    }
+
+    internal DocumentStore(string rootDir)
+    {
+        RootDir = Path.GetFullPath(rootDir);
         DocsDir = Path.Combine(RootDir, "docs");
         IndexPath = Path.Combine(RootDir, "camlab_docs.json");
         SettingsPath = Path.Combine(RootDir, "camlab_settings.json");
@@ -109,17 +116,19 @@ public sealed class DocumentStore
 
     public void Load()
     {
+        _loadedIndexValid = false;
         try
         {
-            if (File.Exists(IndexPath))
-            {
-                string json = File.ReadAllText(IndexPath);
-                Index = JsonSerializer.Deserialize<VaultIndex>(json, JsonOpts) ?? new VaultIndex();
-            }
+            byte[]? bytes = ReadExistingIndex();
+            Index = bytes == null ? new VaultIndex() : DeserializeIndex(bytes);
+            _loadedIndexDigest = bytes == null ? null : SHA256.HashData(bytes);
+            _loadedIndexValid = true;
         }
         catch
         {
+            // Keep the previous UX for a damaged index, but block writes to it.
             Index = new VaultIndex();
+            _loadedIndexDigest = null;
         }
 
         try
@@ -150,9 +159,81 @@ public sealed class DocumentStore
 
     public void SaveIndex()
     {
-        Directory.CreateDirectory(RootDir);
-        string json = JsonSerializer.Serialize(Index, JsonOpts);
-        File.WriteAllText(IndexPath, json);
+        using var writeLock = AcquireIndexWriteLock();
+        EnsureIndexUnchanged();
+        PublishIndex(Index, beforeReplace: null);
+    }
+
+    private FileStream AcquireIndexWriteLock()
+    {
+        return new FileStream(Path.Combine(RootDir, ".camlab-index-write.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    private byte[]? ReadExistingIndex()
+    {
+        try { return File.ReadAllBytes(IndexPath); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    private static VaultIndex DeserializeIndex(byte[] bytes)
+    {
+        ReadOnlySpan<byte> json = bytes;
+        if (json.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) json = json[3..];
+        var result = JsonSerializer.Deserialize<VaultIndex>(json, JsonOpts);
+        if (result == null || result.Documents == null || result.Folders == null ||
+            result.Documents.Any(doc => doc?.Pages == null) ||
+            result.Documents.Select(doc => doc.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.Documents.Count)
+            throw new InvalidDataException("ডকুমেন্ট তালিকা সঠিক নয়।");
+        return result;
+    }
+
+    private void EnsureIndexUnchanged()
+    {
+        if (!_loadedIndexValid)
+            throw new InvalidDataException("ডকুমেন্ট তালিকা পড়া যায়নি। পুরনো ফাইলের ওপর নতুন কিছু লেখা হয়নি।");
+        byte[]? bytes = ReadExistingIndex();
+        byte[]? digest = bytes == null ? null : SHA256.HashData(bytes);
+        if ((_loadedIndexDigest == null) != (digest == null) ||
+            (digest != null && !_loadedIndexDigest!.AsSpan().SequenceEqual(digest)))
+            throw new IOException("অন্য উইন্ডোতে ডকুমেন্ট তালিকা বদলেছে। Cam Lab আবার খুলে চেষ্টা করুন।");
+    }
+
+    private void PublishIndex(VaultIndex candidate, Action? beforeReplace)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(candidate, JsonOpts);
+        string stagedIndex = Path.Combine(RootDir, $".camlab-index-{Guid.NewGuid():N}.tmp");
+        bool ownsStagedIndex = false;
+        try
+        {
+            using (var stream = new FileStream(stagedIndex, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsStagedIndex = true;
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            byte[] persisted = File.ReadAllBytes(stagedIndex);
+            if (!bytes.AsSpan().SequenceEqual(persisted))
+                throw new InvalidDataException("সংরক্ষণের আগে ডকুমেন্ট তালিকা যাচাই করা যায়নি।");
+            _ = DeserializeIndex(persisted);
+            byte[] digest = SHA256.HashData(persisted);
+            beforeReplace?.Invoke();
+            // Same-directory replacement publishes the complete JSON, never a truncated index.
+            File.Move(stagedIndex, IndexPath, overwrite: true);
+            _loadedIndexDigest = digest;
+        }
+        finally { if (ownsStagedIndex) TryDelete(stagedIndex); }
+    }
+
+    private static bool IsSafeDocId(string? id) => !string.IsNullOrWhiteSpace(id) &&
+        id is not ("." or "..") && !id.EndsWith(' ') && !id.EndsWith('.') &&
+        id.IndexOfAny(new[] { '/', '\\', ':' }) < 0 && id.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     public void SaveSettings()
@@ -169,6 +250,7 @@ public sealed class DocumentStore
         return dir;
     }
 
+    [SupportedOSPlatform("windows")]
     public DocRecord SaveDocument(
         string? existingDocId,
         string title,
@@ -179,63 +261,113 @@ public sealed class DocumentStore
         IReadOnlyList<int> brightnessList,
         IReadOnlyList<int> contrastList)
     {
-        DocRecord? doc = string.IsNullOrWhiteSpace(existingDocId)
-            ? null
-            : Index.Documents.FirstOrDefault(d => d.Id == existingDocId);
-
-        if (doc == null)
-        {
-            doc = new DocRecord
-            {
-                Id = Guid.NewGuid().ToString("N")[..12],
-                CreatedAt = DateTime.Now
-            };
-            Index.Documents.Insert(0, doc);
-        }
-
-        doc.Title = string.IsNullOrWhiteSpace(title) ? BuildDefaultDocTitle() : title.Trim();
-        doc.FolderId = folderId;
-        doc.Tags = tags != null ? new List<string>(tags) : new List<string>();
-        doc.UpdatedAt = DateTime.Now;
-        doc.IsTrashed = false;
-        doc.TrashedAt = null;
-
-        string docDir = GetDocDir(doc.Id);
-
-        // Clean old page files
-        try
-        {
-            foreach (string oldFile in Directory.GetFiles(docDir, "page_*.jpg"))
-            {
-                try { File.Delete(oldFile); } catch { }
-            }
-        }
-        catch { }
-
-        doc.Pages.Clear();
         ImageCodecInfo jpgCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
         using var encParams = new EncoderParameters(1);
         encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
-
-        for (int i = 0; i < rawPages.Count; i++)
-        {
-            string fileName = $"page_{i + 1:000}.jpg";
-            string fullPath = Path.Combine(docDir, fileName);
-            rawPages[i].Save(fullPath, jpgCodec, encParams);
-
-            doc.Pages.Add(new DocPageRecord
+        return SaveEncodedDocument(existingDocId, title, folderId, tags, rawPages.Count,
+            filterModes, brightnessList, contrastList,
+            (i, sink) => rawPages[i].Save(sink, jpgCodec, encParams),
+            (i, source) =>
             {
-                FileName = fileName,
-                FilterMode = i < filterModes.Count ? filterModes[i] : Settings.DefaultFilter,
-                Brightness = i < brightnessList.Count ? brightnessList[i] : 0,
-                Contrast = i < contrastList.Count ? contrastList[i] : 0
+                using var image = Image.FromStream(source, useEmbeddedColorManagement: false, validateImageData: true);
+                if (image.RawFormat.Guid != ImageFormat.Jpeg.Guid ||
+                    image.Width != rawPages[i].Width || image.Height != rawPages[i].Height)
+                    throw new InvalidDataException("সংরক্ষিত পেজের JPEG বা মাপ সঠিক নয়।");
             });
-        }
-
-        SaveIndex();
-        return doc;
     }
 
+    // Host tests inject only the image encoder/decoder; all file and index operations are production code.
+    internal DocRecord SaveEncodedDocument(
+        string? existingDocId, string title, string? folderId, List<string>? tags, int pageCount,
+        IReadOnlyList<int> filterModes, IReadOnlyList<int> brightnessList, IReadOnlyList<int> contrastList,
+        Action<int, Stream> encode, Action<int, Stream> validate,
+        Action<VaultSaveCheckpoint, int>? checkpoint = null)
+    {
+        if (pageCount <= 0) throw new ArgumentException("সংরক্ষণ করার মতো কোনো পেজ নেই।", nameof(pageCount));
+        using var writeLock = AcquireIndexWriteLock();
+        EnsureIndexUnchanged();
+
+        var current = string.IsNullOrWhiteSpace(existingDocId)
+            ? null : Index.Documents.FirstOrDefault(d => d.Id == existingDocId);
+        if (!string.IsNullOrWhiteSpace(existingDocId) && current == null)
+            throw new IOException("এই ডকুমেন্ট আর খুঁজে পাওয়া যাচ্ছে না।");
+        var doc = new DocRecord
+        {
+            Id = current?.Id ?? Guid.NewGuid().ToString("N")[..12],
+            Title = string.IsNullOrWhiteSpace(title) ? BuildDefaultDocTitle() : title.Trim(),
+            FolderId = folderId,
+            Tags = tags != null ? new List<string>(tags) : new List<string>(),
+            CreatedAt = current?.CreatedAt ?? DateTime.Now,
+            UpdatedAt = DateTime.Now,
+            Locked = current?.Locked ?? false
+        };
+        if (!IsSafeDocId(doc.Id))
+            throw new InvalidDataException("ডকুমেন্টের পরিচয় সঠিক নয়।");
+        string docDir = GetDocDir(doc.Id);
+        string generation = Guid.NewGuid().ToString("N");
+        var staged = new List<string>();
+        var promoted = new List<string>();
+        bool replacingIndex = false;
+        try
+        {
+            for (int i = 0; i < pageCount; i++)
+            {
+                string fileName = $"render_{generation}_{i + 1:00000}.jpg";
+                string finalPath = Path.Combine(docDir, fileName);
+                string stagePath = finalPath + ".tmp";
+                using (var sink = new FileStream(stagePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                {
+                    staged.Add(stagePath);
+                    encode(i, sink);
+                    sink.Flush(flushToDisk: true);
+                    if (sink.Length == 0) throw new InvalidDataException("একটি পেজ খালি অবস্থায় তৈরি হয়েছে।");
+                    sink.Position = 0;
+                    validate(i, sink);
+                }
+                checkpoint?.Invoke(VaultSaveCheckpoint.PageValidated, i);
+                File.Move(stagePath, finalPath, overwrite: false);
+                promoted.Add(finalPath);
+                checkpoint?.Invoke(VaultSaveCheckpoint.PagePromoted, i);
+                doc.Pages.Add(new DocPageRecord
+                {
+                    FileName = fileName,
+                    FilterMode = i < filterModes.Count ? filterModes[i] : Settings.DefaultFilter,
+                    Brightness = i < brightnessList.Count ? brightnessList[i] : 0,
+                    Contrast = i < contrastList.Count ? contrastList[i] : 0
+                });
+            }
+
+            var candidate = new VaultIndex
+            {
+                Folders = Index.Folders,
+                Documents = new List<DocRecord>(Index.Documents)
+            };
+            if (current == null) candidate.Documents.Insert(0, doc);
+            else candidate.Documents[candidate.Documents.IndexOf(current)] = doc;
+
+            PublishIndex(candidate, () =>
+            {
+                checkpoint?.Invoke(VaultSaveCheckpoint.IndexValidated, -1);
+                if (doc.Pages.Count != pageCount || promoted.Any(path => !File.Exists(path) || new FileInfo(path).Length == 0))
+                    throw new InvalidDataException("নতুন ডকুমেন্ট পেজগুলো সম্পূর্ণ নয়।");
+                replacingIndex = true;
+            });
+            Index = candidate;
+            checkpoint?.Invoke(VaultSaveCheckpoint.IndexPublished, -1);
+            // Do not delete old generations here: readers of the old index still need their files,
+            // and retaining them is safer until a separately tested retention/recovery policy exists.
+            return doc;
+        }
+        finally
+        {
+            foreach (string path in staged) TryDelete(path);
+            // If a replacement throws after starting, do not guess whether the new index became visible.
+            if (!replacingIndex)
+                foreach (string path in promoted) TryDelete(path);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
     public List<Bitmap> LoadDocumentRawPages(DocRecord doc)
     {
         var list = new List<Bitmap>();
@@ -250,6 +382,7 @@ public sealed class DocumentStore
         return list;
     }
 
+    [SupportedOSPlatform("windows")]
     public Bitmap? LoadDocumentThumbnail(DocRecord doc, int thumbW = 140, int thumbH = 180)
     {
         if (doc.Pages.Count == 0) return null;
@@ -309,6 +442,7 @@ public sealed class DocumentStore
         return thumb;
     }
 
+    [SupportedOSPlatform("windows")]
     public static Bitmap? LoadBitmapNoLock(string path)
     {
         try
@@ -369,34 +503,39 @@ public sealed class DocumentStore
         SaveIndex();
     }
 
-    public void DeletePermanently(string docId)
-    {
-        var doc = Index.Documents.FirstOrDefault(d => d.Id == docId);
-        if (doc == null) return;
-        Index.Documents.Remove(doc);
-        string dir = Path.Combine(DocsDir, doc.Id);
-        try
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
-        catch { }
-        SaveIndex();
-    }
+    public void DeletePermanently(string docId) =>
+        RemoveDocumentsBeforePurging(doc => doc.Id == docId);
 
-    public void EmptyTrash()
+    public void EmptyTrash() => RemoveDocumentsBeforePurging(doc => doc.IsTrashed);
+
+    private void RemoveDocumentsBeforePurging(Predicate<DocRecord> canRemove)
     {
-        var trashed = Index.Documents.Where(d => d.IsTrashed).ToList();
-        foreach (var doc in trashed)
+        using var writeLock = AcquireIndexWriteLock();
+        EnsureIndexUnchanged();
+        var removed = Index.Documents.FindAll(canRemove);
+        if (removed.Count == 0) return;
+        if (removed.Any(doc => !IsSafeDocId(doc.Id)))
+            throw new InvalidDataException("ডকুমেন্টের পরিচয় সঠিক নয়।");
+
+        var next = new VaultIndex
         {
-            Index.Documents.Remove(doc);
+            Folders = Index.Folders,
+            Documents = Index.Documents.FindAll(doc => !canRemove(doc))
+        };
+        // Physical removal is allowed only after the current verified index no longer refers to the document.
+        PublishIndex(next, beforeReplace: null);
+        Index = next;
+        foreach (var doc in removed)
+        {
             string dir = Path.Combine(DocsDir, doc.Id);
             try
             {
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0)
+                    Directory.Delete(dir, recursive: true);
             }
-            catch { }
+            catch (IOException) { } // A failed purge can leave unreferenced files, not broken index entries.
+            catch (UnauthorizedAccessException) { }
         }
-        SaveIndex();
     }
 
     public FolderRecord CreateFolder(string name)
@@ -473,6 +612,10 @@ public sealed class DocumentStore
         var payload = JsonSerializer.Deserialize<BackupPayload>(json, JsonOpts)
             ?? throw new InvalidDataException("ব্যাকআপ ফাইলটি সঠিক নয়।");
 
+        // Detect concurrent changes before this legacy import touches settings or page files.
+        // Collision/path validation and transactional import are outside the document save slice.
+        using var writeLock = AcquireIndexWriteLock();
+        EnsureIndexUnchanged();
         if (payload.Settings != null)
         {
             Settings = payload.Settings;
@@ -510,7 +653,12 @@ public sealed class DocumentStore
             }
         }
 
-        SaveIndex();
+        PublishIndex(Index, beforeReplace: null);
         return restored;
     }
+}
+
+internal enum VaultSaveCheckpoint
+{
+    PageValidated, PagePromoted, IndexValidated, IndexPublished
 }

@@ -401,8 +401,8 @@ public sealed partial class MainForm
         btnSaveToDocs.Click += (s, e) =>
         {
             if (_a4SheetBmp == null) { MessageBox.Show("প্রথমে একটি ছবি ইমপোর্ট করুন!"); return; }
-            _store.SaveDocument(null, _store.BuildDefaultDocTitle("আইডি_ফটো"), null, new List<string> { "আইডি ফটো" },
-                new[] { _a4SheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 });
+            if (TrySaveDocumentToVault(null, _store.BuildDefaultDocTitle("আইডি_ফটো"), null, new List<string> { "আইডি ফটো" },
+                new[] { _a4SheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 }) == null) return;
             RefreshAllDocumentViews();
             MessageBox.Show("✅ আইডি ফটো শিট camlab লাইব্রেরিতে সংরক্ষিত হয়েছে!", "camlab");
         };
@@ -611,8 +611,8 @@ public sealed partial class MainForm
         {
             if (_idSheetBmp == null) RefreshIdCardSheet();
             if (_idSheetBmp == null) return;
-            _store.SaveDocument(null, _store.BuildDefaultDocTitle("আইডি_কার্ড"), null, new List<string> { "আইডি কার্ড" },
-                new[] { _idSheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 });
+            if (TrySaveDocumentToVault(null, _store.BuildDefaultDocTitle("আইডি_কার্ড"), null, new List<string> { "আইডি কার্ড" },
+                new[] { _idSheetBmp }, new[] { 0 }, new[] { 0 }, new[] { 0 }) == null) return;
             RefreshAllDocumentViews();
             MessageBox.Show("✅ আইডি কার্ড camlab লাইব্রেরিতে সংরক্ষিত হয়েছে!", "camlab");
         };

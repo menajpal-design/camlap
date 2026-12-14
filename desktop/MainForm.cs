@@ -649,7 +649,7 @@ public sealed partial class MainForm : Form
                 if (d == null) return;
                 if (d.Locked && !VerifyMasterPinForAccess($"\"{d.Title}\" রিনেম করতে পিন দিন:")) return;
                 string? name = PromptInputDialog("ডকুমেন্ট রিনেম", "নতুন নাম লিখুন:", d.Title);
-                if (!string.IsNullOrWhiteSpace(name)) { _store.RenameDocument(d.Id, name); RefreshAllDocumentViews(); }
+                if (!string.IsNullOrWhiteSpace(name) && TryCommitVaultUpdate(() => _store.RenameDocument(d.Id, name))) RefreshAllDocumentViews();
             });
             menu.Items.Add("📁 ফোল্ডারে সরান", null, (s, e) =>
             {
@@ -672,7 +672,7 @@ public sealed partial class MainForm : Form
                 var d = getDoc();
                 if (d == null) return;
                 if (d.Locked && !VerifyMasterPinForAccess($"\"{d.Title}\" ট্র্যাশে পাঠাতে পিন দিন:")) return;
-                _store.MoveToTrash(d.Id);
+                if (!TryCommitVaultUpdate(() => _store.MoveToTrash(d.Id))) return;
                 RefreshAllDocumentViews();
             });
         }
@@ -682,7 +682,7 @@ public sealed partial class MainForm : Form
             {
                 var d = getDoc();
                 if (d == null) return;
-                _store.RestoreFromTrash(d.Id);
+                if (!TryCommitVaultUpdate(() => _store.RestoreFromTrash(d.Id))) return;
                 RefreshAllDocumentViews();
             });
             menu.Items.Add("❌ স্থায়ীভাবে মুছুন", null, (s, e) =>
@@ -691,7 +691,7 @@ public sealed partial class MainForm : Form
                 if (d == null) return;
                 if (MessageBox.Show($"\"{d.Title}\" স্থায়ীভাবে মুছে ফেলতে চান?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 {
-                    _store.DeletePermanently(d.Id);
+                    if (!TryCommitVaultUpdate(() => _store.DeletePermanently(d.Id))) return;
                     RefreshAllDocumentViews();
                 }
             });
@@ -826,7 +826,7 @@ public sealed partial class MainForm : Form
             return;
         string? folderId = PromptPickFolderId();
         if (folderId == "__CANCEL__") return;
-        foreach (var d in checkedDocs) _store.MoveDocumentToFolder(d.Id, folderId);
+        foreach (var d in checkedDocs) if (!TryCommitVaultUpdate(() => _store.MoveDocumentToFolder(d.Id, folderId))) return;
         RefreshAllDocumentViews();
     }
 
@@ -836,7 +836,7 @@ public sealed partial class MainForm : Form
         if (checkedDocs.Count == 0) { MessageBox.Show("অন্তত একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
         if (checkedDocs.Any(d => d.Locked) && !VerifyMasterPinForAccess("লক করা ডকুমেন্ট ট্র্যাশে পাঠাতে পিন দিন:"))
             return;
-        foreach (var d in checkedDocs) _store.MoveToTrash(d.Id);
+        foreach (var d in checkedDocs) if (!TryCommitVaultUpdate(() => _store.MoveToTrash(d.Id))) return;
         RefreshAllDocumentViews();
     }
 
@@ -861,7 +861,7 @@ public sealed partial class MainForm : Form
             string? name = PromptInputDialog("নতুন ফোল্ডার", "ফোল্ডারের নাম লিখুন:", "");
             if (!string.IsNullOrWhiteSpace(name))
             {
-                _store.CreateFolder(name);
+                if (!TryCommitVaultUpdate(() => _store.CreateFolder(name))) return;
                 RefreshFilesNav();
             }
         };
@@ -912,7 +912,7 @@ public sealed partial class MainForm : Form
         {
             var d = GetSelectedDocFromListView(_lvFilesDocs);
             if (d == null) { MessageBox.Show("ট্র্যাশ থেকে একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
-            _store.RestoreFromTrash(d.Id);
+            if (!TryCommitVaultUpdate(() => _store.RestoreFromTrash(d.Id))) return;
             RefreshAllDocumentViews();
         };
         var btnPermDel = CreateDangerButton("❌ স্থায়ীভাবে মুছুন", 145);
@@ -922,7 +922,7 @@ public sealed partial class MainForm : Form
             if (d == null) { MessageBox.Show("ট্র্যাশ থেকে একটি ডকুমেন্ট সিলেক্ট করুন।"); return; }
             if (MessageBox.Show($"\"{d.Title}\" স্থায়ীভাবে মুছে ফেলবেন?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
-                _store.DeletePermanently(d.Id);
+                if (!TryCommitVaultUpdate(() => _store.DeletePermanently(d.Id))) return;
                 RefreshAllDocumentViews();
             }
         };
@@ -931,7 +931,7 @@ public sealed partial class MainForm : Form
         {
             if (MessageBox.Show("ট্র্যাশের সব ডকুমেন্ট স্থায়ীভাবে মুছে ফেলবেন?", "camlab", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
-                _store.EmptyTrash();
+                if (!TryCommitVaultUpdate(_store.EmptyTrash)) return;
                 RefreshAllDocumentViews();
             }
         };
@@ -1788,6 +1788,32 @@ public sealed partial class MainForm : Form
         _flpPageThumbs.ResumeLayout();
     }
 
+    private bool TryCommitVaultUpdate(Action update)
+    {
+        try { update(); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _store.Load(); // Discard a failed in-memory metadata edit, then show the durable index.
+            RefreshAllDocumentViews();
+            MessageBox.Show(this, $"পরিবর্তন সংরক্ষণ করা যায়নি: {ex.Message}", "Cam Lab");
+            return false;
+        }
+    }
+
+    private DocRecord? TrySaveDocumentToVault(
+        string? docId, string title, string? folderId, List<string>? tags,
+        IReadOnlyList<Bitmap> pages, IReadOnlyList<int> filters,
+        IReadOnlyList<int> brightness, IReadOnlyList<int> contrast)
+    {
+        try { return _store.SaveDocument(docId, title, folderId, tags, pages, filters, brightness, contrast); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            ArgumentException or InvalidDataException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show(this, $"ডকুমেন্ট সংরক্ষণ করা যায়নি: {ex.Message}", "Cam Lab");
+            return null;
+        }
+    }
+
     private void SaveCurrentDocToStore(bool showConfirmation)
     {
         if (_docRawPages.Count == 0) { MessageBox.Show("সেভ করার মতো কোনো পেজ নেই!"); return; }
@@ -1800,7 +1826,7 @@ public sealed partial class MainForm : Form
         if (_cbDocTag.SelectedIndex > 0 && (_cbDocTag.SelectedIndex - 1) < DocumentStore.BuiltInTags.Length)
             tags.Add(DocumentStore.BuiltInTags[_cbDocTag.SelectedIndex - 1]);
 
-        var saved = _store.SaveDocument(
+        var saved = TrySaveDocumentToVault(
             _editingDocId,
             _txtDocTitle.Text,
             folderId,
@@ -1809,6 +1835,7 @@ public sealed partial class MainForm : Form
             _docPageFilters,
             _docPageBrightness,
             _docPageContrast);
+        if (saved == null) return;
 
         _editingDocId = saved.Id;
         _lblScreenTitle.Text = $"📄 {saved.Title}";
@@ -2259,8 +2286,10 @@ public sealed partial class MainForm : Form
             {
                 var filters = Enumerable.Repeat(0, pages.Count).ToList();
                 var zeros = Enumerable.Repeat(0, pages.Count).ToList();
-                _store.SaveDocument(null, title, null, new List<string>(), pages, filters, zeros, zeros);
+                if (TrySaveDocumentToVault(null, title, null, new List<string>(), pages, filters, zeros, zeros) == null)
+                    return false;
                 RefreshAllDocumentViews();
+                return true;
             });
         dlg.ShowDialog(this);
     }
@@ -2359,11 +2388,11 @@ public sealed partial class MainForm : Form
         if (!VerifyMasterPinForAccess("মাস্টার পিন সরাতে বর্তমান পিন লিখুন:"))
             return;
 
-        _store.Settings.MasterPin = "";
-        _store.SaveSettings();
         foreach (var d in _store.Index.Documents.Where(d => d.Locked))
             d.Locked = false;
-        _store.SaveIndex();
+        if (!TryCommitVaultUpdate(_store.SaveIndex)) return;
+        _store.Settings.MasterPin = "";
+        if (!TryCommitVaultUpdate(_store.SaveSettings)) return;
         RefreshAllDocumentViews();
         RefreshMeView();
         MessageBox.Show("🔓 মাস্টার পিন মুছে ফেলা হয়েছে এবং সব লক করা ডকুমেন্ট আনলক করা হয়েছে।", "camlab");
@@ -2377,7 +2406,7 @@ public sealed partial class MainForm : Form
             {
                 if (!PromptSetMasterPin()) return;
             }
-            _store.SetDocumentLocked(doc.Id, true);
+            if (!TryCommitVaultUpdate(() => _store.SetDocumentLocked(doc.Id, true))) return;
             RefreshAllDocumentViews();
             MessageBox.Show($"🔒 \"{doc.Title}\" পিন দিয়ে লক করা হয়েছে!", "camlab");
         }
@@ -2385,7 +2414,7 @@ public sealed partial class MainForm : Form
         {
             if (!VerifyMasterPinForAccess($"\"{doc.Title}\" আনলক করতে পিন দিন:"))
                 return;
-            _store.SetDocumentLocked(doc.Id, false);
+            if (!TryCommitVaultUpdate(() => _store.SetDocumentLocked(doc.Id, false))) return;
             RefreshAllDocumentViews();
             MessageBox.Show($"🔓 \"{doc.Title}\" আনলক করা হয়েছে!", "camlab");
         }
@@ -2461,7 +2490,7 @@ public sealed partial class MainForm : Form
     {
         string? folderId = PromptPickFolderId();
         if (folderId == "__CANCEL__") return;
-        _store.MoveDocumentToFolder(doc.Id, folderId);
+        if (!TryCommitVaultUpdate(() => _store.MoveDocumentToFolder(doc.Id, folderId))) return;
         RefreshAllDocumentViews();
     }
 

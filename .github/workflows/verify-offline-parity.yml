@@ -55,6 +55,7 @@ jobs:
           node js/tests/searchable-pdf.cjs
           node js/tests/office-files.cjs
           node js/tests/offline-pack.cjs
+          node js/tests/storage-preservation.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
@@ -74,6 +75,8 @@ jobs:
           java -cp /tmp/camlab-office-classes com.camlab.studio.OfficeSmoke /tmp/camlab-office-test
       - name: Verify camera stability and batch duplicate gate
         run: sh android/tests/host/test-auto-capture.sh
+      - name: Verify camera availability and honest fallback hints
+        run: sh android/tests/host/test-camera-availability.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
       - name: Verify physical passport sheet layout
@@ -119,6 +122,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Verify Windows vault preservation and real bitmap saves
+        run: dotnet run --project desktop/tests/vault/VaultSmoke.csproj --configuration Release
       - name: Bundle local OCR languages for test install
         shell: bash
         run: |

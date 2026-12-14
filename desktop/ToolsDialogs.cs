@@ -1060,7 +1060,7 @@ public sealed class TextToPdfDialog : Form
 {
     private readonly int _pdfQuality;
     private readonly Action<string>? _onExportedFile;
-    private readonly Action<string, List<Bitmap>>? _onSaveToLibrary;
+    private readonly Func<string, List<Bitmap>, bool>? _onSaveToLibrary;
 
     private readonly TextBox _txtTitle;
     private readonly ComboBox _cbFontSize;
@@ -1071,7 +1071,7 @@ public sealed class TextToPdfDialog : Form
         string docPrefix,
         int pdfQuality = 85,
         Action<string>? onExportedFile = null,
-        Action<string, List<Bitmap>>? onSaveToLibrary = null)
+        Func<string, List<Bitmap>, bool>? onSaveToLibrary = null)
     {
         _pdfQuality = Math.Clamp(pdfQuality, 30, 100);
         _onExportedFile = onExportedFile;
@@ -1385,7 +1385,7 @@ public sealed class TextToPdfDialog : Form
         var pages = RenderTextToA4Pages();
         try
         {
-            _onSaveToLibrary(title, pages);
+            if (!_onSaveToLibrary(title, pages)) return;
             MessageBox.Show($"✅ \"{title}\" ({pages.Count} পৃষ্ঠা) camlab ভল্টে সংরক্ষিত হয়েছে!", "camlab");
         }
         finally

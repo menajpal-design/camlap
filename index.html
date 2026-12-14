@@ -18,7 +18,7 @@
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
-<body data-theme="light">
+<body data-theme="light" inert>
 
     <!-- Clean Minimal App Header (Spec §2) -->
     <header class="cs-header">
@@ -47,6 +47,12 @@
 
     <!-- Hidden Global File Inputs (Image Import & PDF/File Import) -->
     <input type="file" id="cs-batch-upload-home" accept="image/*" multiple style="display:none;">
+    <div id="camlab-storage-notice" role="alert" hidden
+         style="position:fixed; z-index:10000; inset:auto 8px calc(72px + env(safe-area-inset-bottom)) 8px; background:#7f1d1d; color:white; padding:12px; border-radius:8px;">
+        <div id="camlab-storage-notice-message"></div>
+        <button class="cs-icon-btn" id="camlab-storage-backup" type="button">স্থানীয় ব্যাকআপ রাখুন</button>
+        <button class="cs-icon-btn" id="camlab-storage-retry" type="button">আবার সেভ করুন</button>
+    </div>
     <input type="file" id="cs-pdf-import-input" accept="application/pdf,image/*" multiple style="display:none;">
 
     <!-- Main Screens Container -->
@@ -1955,6 +1961,10 @@
                 <button type="button" id="btn-reader-zoom-in" class="cs-icon-btn" style="padding:4px 9px; background:#334155; color:#FFF;">+</button>
                 <input type="text" id="reader-search-input" placeholder="🔍 খুঁজুন..." style="width:120px; padding:4px 8px; border-radius:6px; border:1px solid #475569; background:#0F172A; color:#FFF; font-size:0.78rem;">
             </div>
+            <div id="reader-pdf-notice" hidden style="padding:8px 12px; background:#fef3c7; color:#422006;">
+                <span id="reader-pdf-notice-text">মূল PDF শুধু দেখার জন্য খোলা হয়েছে। লাইব্রেরিতে সেভ হয়নি; সম্পাদনাও করা যাবে না।</span>
+                <a id="reader-pdf-download" class="cs-icon-btn" download>আসল PDF ডাউনলোড</a>
+            </div>
             <div id="reader-body" style="flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;">
                 <div style="margin:auto; text-align:center; color:#64748B;">📖 পড়ার জন্য উপরে '📂 ফাইল' চাপুন (PDF, TXT, HTML, CSV বা যেকোনো ছবি)</div>
             </div>
@@ -1973,6 +1983,7 @@
     <script src="js/suits.js"></script>
     <script src="js/ai_doc_detector.js"></script>
     <script src="js/image_processor.js"></script>
+    <script src="js/library_storage.js"></script>
     <script src="js/camlab_engine.js"></script>
     <script src="js/crop_view.js"></script>
     <script src="js/passport_studio.js"></script>
