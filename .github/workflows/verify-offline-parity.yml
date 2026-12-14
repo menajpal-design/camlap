@@ -33,7 +33,7 @@ jobs:
           # Offline-pack tests intercept requests made by service workers (Playwright 1.57+).
           npm install --prefix "$RUNNER_TEMP/camlab-test" --no-audit --no-fund playwright@1.62.1
           "$RUNNER_TEMP/camlab-test/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          sudo apt-get update && sudo apt-get install -y poppler-utils fonts-noto-core python3-venv
+          sudo apt-get update && sudo apt-get install -y poppler-utils fonts-noto-core python3-venv ffmpeg
           python3 -m venv "$RUNNER_TEMP/camlab-python"
           "$RUNNER_TEMP/camlab-python/bin/pip" install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
       - name: Download and verify the pinned offline test assets
@@ -56,6 +56,10 @@ jobs:
           node js/tests/office-files.cjs
           node js/tests/offline-pack.cjs
           node js/tests/storage-preservation.cjs
+          node js/tests/live-document-boundary.cjs
+          export CAMLAB_TEST_CAMERA_FIXTURE="$RUNNER_TEMP/camlab-fake-camera.y4m"
+          ffmpeg -nostdin -loglevel error -f lavfi -i color=c=white:s=640x480:r=8 -t 2 -pix_fmt yuv420p "$CAMLAB_TEST_CAMERA_FIXTURE"
+          node js/tests/ordered-media.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
@@ -77,6 +81,8 @@ jobs:
         run: sh android/tests/host/test-auto-capture.sh
       - name: Verify camera availability and honest fallback hints
         run: sh android/tests/host/test-camera-availability.sh
+      - name: Verify ordered and cancellable Android imports
+        run: sh android/tests/host/test-ordered-scan-import.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
       - name: Verify physical passport sheet layout

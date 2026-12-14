@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-preserve-1';
+const SHELL_VERSION = 'v2-capture-batch-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -19,6 +19,7 @@ const shellUrls = new Set([
     "js/image_processor.js",
     "js/library_storage.js",
     "js/camlab_engine.js",
+    "js/media_queue.js",
     "js/crop_view.js",
     "js/passport_studio.js",
     "js/idcard_scanner.js",
@@ -83,7 +84,12 @@ const runtime = {
     'worker.min.js': 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
     'tesseract-core-lstm.wasm.js': 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/tesseract-core-lstm.wasm.js',
     'ben.traineddata.gz': 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/ben/4.0.0_best_int/ben.traineddata.gz',
-    'eng.traineddata.gz': 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'
+    'eng.traineddata.gz': 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+    'ort.min.js': 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js',
+    'ort-wasm-simd-threaded.mjs': 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort-wasm-simd-threaded.mjs',
+    'ort-wasm-simd-threaded.wasm': 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort-wasm-simd-threaded.wasm',
+    'doc_aligner_point_lcnet050.onnx': appUrl('models/doc_aligner_point_lcnet050.onnx'),
+    'doc_aligner_fastvit_t8.onnx': appUrl('models/doc_aligner_fastvit_t8.onnx')
 };
 const virtualUrl = name => appUrl('__camlab_ocr/' + name);
 const runtimeRoutes = new Map(Object.entries(runtime).flatMap(([name, remote]) => [
@@ -118,7 +124,8 @@ async function getRuntime(name) {
             // Bytes are from the allowlisted, pinned URLs above, never user files.
             const bytes = await response.arrayBuffer();
             if (!bytes.byteLength) throw new Error('Empty runtime asset: ' + name);
-            const type = name.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'application/octet-stream';
+            const type = name.endsWith('.wasm') ? 'application/wasm'
+                : /\.m?js$/.test(name) ? 'text/javascript; charset=utf-8' : 'application/octet-stream';
             await cache.put(key, new Response(bytes, { headers: { 'Content-Type': type } }));
         })();
         inFlight.set(name, operation);

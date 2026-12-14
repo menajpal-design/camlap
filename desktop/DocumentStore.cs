@@ -68,7 +68,7 @@ internal sealed class BackupPayload
     public Dictionary<string, string> PageFilesBase64 { get; set; } = new();
 }
 
-public sealed class DocumentStore
+public sealed partial class DocumentStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -606,56 +606,7 @@ public sealed class DocumentStore
         File.WriteAllText(outputPath, json);
     }
 
-    public int RestoreBackup(string backupPath)
-    {
-        string json = File.ReadAllText(backupPath);
-        var payload = JsonSerializer.Deserialize<BackupPayload>(json, JsonOpts)
-            ?? throw new InvalidDataException("ব্যাকআপ ফাইলটি সঠিক নয়।");
 
-        // Detect concurrent changes before this legacy import touches settings or page files.
-        // Collision/path validation and transactional import are outside the document save slice.
-        using var writeLock = AcquireIndexWriteLock();
-        EnsureIndexUnchanged();
-        if (payload.Settings != null)
-        {
-            Settings = payload.Settings;
-            SaveSettings();
-        }
-
-        int restored = 0;
-        if (payload.Index != null)
-        {
-            foreach (var f in payload.Index.Folders)
-            {
-                if (!Index.Folders.Any(x => x.Id == f.Id))
-                    Index.Folders.Add(f);
-            }
-
-            foreach (var d in payload.Index.Documents)
-            {
-                if (!Index.Documents.Any(x => x.Id == d.Id))
-                {
-                    Index.Documents.Add(d);
-                    restored++;
-                }
-            }
-        }
-
-        if (payload.PageFilesBase64 != null)
-        {
-            foreach (var kv in payload.PageFilesBase64)
-            {
-                string[] parts = kv.Key.Split('/');
-                if (parts.Length != 2) continue;
-                string docDir = GetDocDir(parts[0]);
-                string dest = Path.Combine(docDir, parts[1]);
-                File.WriteAllBytes(dest, Convert.FromBase64String(kv.Value));
-            }
-        }
-
-        PublishIndex(Index, beforeReplace: null);
-        return restored;
-    }
 }
 
 internal enum VaultSaveCheckpoint

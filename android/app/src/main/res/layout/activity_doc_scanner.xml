@@ -241,6 +241,19 @@
             android:textColor="@color/cl_ink" android:drawableTop="@drawable/ic_editor_more"
             android:gravity="center" android:minWidth="0dp" android:paddingTop="6dp" android:paddingBottom="3dp" />
     </LinearLayout>
+    <LinearLayout android:id="@+id/doc_import_panel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center_vertical"
+        android:background="@color/cl_soft" android:paddingStart="12dp" android:paddingEnd="12dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/tv_doc_import_status" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:textSize="12sp" android:textColor="@color/cl_ink"
+            android:accessibilityLiveRegion="polite" />
+        <androidx.appcompat.widget.AppCompatButton android:id="@+id/btn_doc_cancel_import"
+            android:layout_width="wrap_content" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground" android:text="থামান"
+            android:textColor="@color/cl_accent" android:textAllCaps="false" />
+    </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="54dp"
         android:background="#FFFFFF" android:gravity="center_vertical" android:paddingStart="12dp"
         android:paddingEnd="12dp" android:elevation="2dp">

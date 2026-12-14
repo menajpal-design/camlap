@@ -43,8 +43,6 @@ let moveTargetDocIds = [];
 let pageViewerDocId = null;
 let pageViewerIndex = 0;
 let ocrPageSelection = null;
-let cropBatchQueue = [];
-let cropBatchIndex = 0;
 let bannerInterval = null;
 let currentBannerIdx = 0;
 
@@ -101,133 +99,153 @@ function initCamLabApp() {
  * - Appends to target document or creates a new multi-page document
  * -------------------------------------------------------------------------
  */
-function setupBatchUploadHandlers() {
-    // Home screen image import
-    const homeBatch = document.getElementById('cs-batch-upload-home');
-    if (homeBatch) {
-        homeBatch.addEventListener('change', (e) => {
-            if (e.target.files && e.target.files.length) {
-                const files = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
-                if (files.length === 1) {
-                    const reader = new FileReader();
-                    reader.onload = (evt) => openCropScreen(evt.target.result);
-                    reader.readAsDataURL(files[0]);
-                } else if (files.length > 1) {
-                    Promise.all(files.map(f => new Promise((res) => {
-                        const r = new FileReader();
-                        r.onload = (ev) => res(ev.target.result);
-                        r.onerror = () => res(null);
-                        r.readAsDataURL(f);
-                    }))).then((urls) => {
-                        const valid = urls.filter(Boolean);
-                        if (valid.length === 1) openCropScreen(valid[0]);
-                        else if (valid.length > 1) openCropScreen(null, valid);
-                    });
-                }
-                e.target.value = '';
-            }
-        });
-    }
+let activeMediaImport = null;
+let mediaEpoch = 0;
+let cropLoadController = null;
+let cropReady = false;
+let cropRotationRequest = 0;
 
-    // PDFs open in the local reader; never convert them to a fake scan.
-    const pdfImport = document.getElementById('cs-pdf-import-input');
-    if (pdfImport) {
-        pdfImport.addEventListener('change', (e) => {
-            const files = Array.from(e.target.files || []);
-            e.target.value = '';
-            if (!files.length) return;
-            const pdfs = files.filter(isLocalPdf);
-            const imgs = files.filter(f => f.type.startsWith('image/') && !isLocalPdf(f));
-            if (pdfs.length && imgs.length) {
-                showComfortToast('PDF আলাদা করে খুলুন, ছবি আলাদা করে ইমপোর্ট করুন। কোনো ফাইল বদলায়নি।', '⚠️');
-            } else if (pdfs.length) {
-                openLocalPdfInReader(pdfs[0], pdfs.length);
-            } else if (imgs.length) {
-                handleBatchFileUpload(imgs);
-            }
-        });
-    }
+function cancelMediaImport(announce = false) {
+    const session = activeMediaImport;
+    if (!session) return;
+    activeMediaImport = null;
+    session.queue.cancel();
+    document.getElementById('cs-batch-progress-modal').style.display = 'none';
+    if (announce) showComfortToast('ইমপোর্ট বাতিল হয়েছে। কোনো পেজ যোগ হয়নি।', 'ℹ️');
 }
 
-function handleBatchFileUpload(fileList, targetDocId = null) {
-    const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
-    if (!files.length) {
-        alert('অনুগ্রহ করে এক বা একাধিক ছবি নির্বাচন করুন (Please select image files)');
+function setupBatchUploadHandlers() {
+    document.getElementById('cs-batch-cancel')?.addEventListener('click', () => cancelMediaImport(true));
+    document.getElementById('cs-batch-upload-home')?.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (files.length === 1) void handleBatchFileUpload(files, null, source => openCropScreen(source, null));
+        else if (files.length > 1) void handleBatchFileUpload(files);
+    });
+    document.getElementById('cs-pdf-import-input')?.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!files.length) return;
+        const pdfs = files.filter(isLocalPdf);
+        const imgs = files.filter(f => f.type.startsWith('image/') && !isLocalPdf(f));
+        if (pdfs.length && imgs.length) {
+            showComfortToast('PDF আলাদা করে খুলুন, ছবি আলাদা করে ইমপোর্ট করুন। কোনো ফাইল বদলায়নি।', '⚠️');
+        } else if (pdfs.length) {
+            cancelMediaImport();
+            openLocalPdfInReader(pdfs[0], pdfs.length);
+        } else if (imgs.length) {
+            void handleBatchFileUpload(imgs);
+        } else {
+            showComfortToast('ফাইলগুলো পড়া যায়নি। কোনো পেজ যোগ হয়নি।', '⚠️');
+        }
+    });
+}
+
+async function handleBatchFileUpload(fileList, targetDocId = null, manual = null, mode = 'docs') {
+    const files = Array.from(fileList);
+    if (!files.length) return;
+    if (files.length > CAMLAB_BATCH_LIMIT || files.reduce((total, f) => total + f.size, 0) > CAMLAB_BATCH_INPUT_BYTES) {
+        showComfortToast('এক ব্যাচে সর্বোচ্চ ৫০টি ছবি ও মোট ১৬০ MiB নিন। কোনো পেজ যোগ হয়নি।', '⚠️');
         return;
     }
+    const target = targetDocId ? csEngine.documents.find(d => d.id === targetDocId) : null;
+    if (targetDocId && !target) return showComfortToast('নির্বাচিত ডকুমেন্ট নেই। কোনো পেজ যোগ হয়নি।', '⚠️');
 
+    cancelMediaImport();
+    closeCameraViewfinder();
+    closeCropScreen();
+    const epoch = ++mediaEpoch;
+    const session = { queue: new CamLabMediaQueue(1) };
+    activeMediaImport = session;
+    const isCurrent = () => activeMediaImport === session && !session.queue.signal.aborted;
     const modal = document.getElementById('cs-batch-progress-modal');
     const bar = document.getElementById('cs-batch-progress-bar');
     const countEl = document.getElementById('cs-batch-progress-count');
     const titleEl = document.getElementById('cs-batch-progress-title');
     const subEl = document.getElementById('cs-batch-progress-sub');
+    modal.style.display = 'block';
+    bar.style.width = '0%';
+    const pages = [];
+    let failureCount = 0;
+    let outputChars = 0;
 
-    if (modal) modal.style.display = 'block';
-
-    const processedPages = [];
-    let currentIndex = 0;
-
-    function processNext() {
-        if (currentIndex >= files.length) {
-            // Done processing all files!
-            if (bar) bar.style.width = '100%';
-            if (titleEl) titleEl.textContent = 'সকল ছবি সফলভাবে প্রসেস সম্পন্ন!';
-            if (subEl) subEl.textContent = 'ডকুমেন্ট আপডেট হচ্ছে...';
-
-            setTimeout(() => {
-                if (modal) modal.style.display = 'none';
-
-                if (targetDocId) {
-                    const doc = csEngine.documents.find(d => d.id === targetDocId);
-                    if (doc) {
-                        processedPages.forEach(pData => doc.pages.push(pData));
-                        doc.pageCount = doc.pages.length;
-                        csEngine.saveToStorage();
-                        openDocumentDetail(targetDocId, true);
-                    }
-                } else {
-                    const newDoc = {
-                        id: 'doc_' + Date.now(),
-                        title: csEngine.generateDefaultDocTitle('Batch'),
-                        category: 'All Docs',
-                        date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
-                        pageCount: processedPages.length,
-                        locked: false,
-                        thumbnail: processedPages[0],
-                        pages: processedPages
-                    };
-                    csEngine.documents.unshift(newDoc);
-                    csEngine.saveToStorage();
-                    openDocumentDetail(newDoc.id, true);
+    for (const [index, file] of files.entries()) {
+        if (!isCurrent()) return;
+        countEl.textContent = `${index + 1}/${files.length}`;
+        titleEl.textContent = manual ? 'ছবি খোলা হচ্ছে…' : 'ছবি প্রসেস হচ্ছে…';
+        subEl.textContent = file.name;
+        try {
+            const result = await session.queue.add(async signal => {
+                const source = await camlabReadImageFile(file, signal);
+                signal.throwIfAborted();
+                if (manual) {
+                    await camlabValidateImage(source, signal);
+                    return [source];
                 }
-            }, 450);
-            return;
-        }
-
-        const file = files[currentIndex];
-        const percent = Math.round(((currentIndex) / files.length) * 100);
-        if (bar) bar.style.width = `${percent}%`;
-        if (countEl) countEl.textContent = `${currentIndex + 1} / ${files.length}`;
-        if (titleEl) titleEl.textContent = `ছবি প্রসেস হচ্ছে (${currentIndex + 1}/${files.length})...`;
-        if (subEl) subEl.textContent = `${file.name} - অটো-ক্রপ ও ব্রাইটনেস অ্যাডজাস্ট`;
-
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            csEngine.autoProcessAndCropImage(e.target.result, (warpedCanvas) => {
-                const dataUrl = warpedCanvas ? warpedCanvas.toDataURL('image/jpeg', 0.92) : e.target.result;
-                processedPages.push(dataUrl);
-                currentIndex++;
-                processNext();
+                return camlabProcessMedia(csEngine, source, mode, signal, null);
             });
-        };
-        reader.onerror = () => {
-            currentIndex++;
-            processNext();
-        };
-        reader.readAsDataURL(file);
+            if (!isCurrent()) return;
+            const size = result.reduce((sum, page) => sum + page.length, 0);
+            if (outputChars + size > CAMLAB_BATCH_OUTPUT_CHARS || pages.length + result.length > CAMLAB_BATCH_LIMIT) {
+                failureCount++;
+            } else {
+                outputChars += size;
+                pages.push(...result);
+            }
+        } catch (error) {
+            if (!isCurrent()) return;
+            console.warn('Image import page skipped:', error);
+            failureCount++;
+        }
+        bar.style.width = `${Math.round((index + 1) / files.length * 100)}%`;
     }
+    if (!isCurrent()) return;
+    activeMediaImport = null;
+    modal.style.display = 'none';
+    if (pages.length === 0) {
+        showComfortToast('কোনো ছবি পড়া বা প্রসেস করা যায়নি। কোনো পেজ যোগ হয়নি।', '⚠️');
+        return;
+    }
+    if (manual) {
+        manual(pages[0]);
+        return;
+    }
+    const committed = commitMediaPages(pages, target, mode === 'book' ? 'Book' : 'Batch');
+    if (!committed) return;
+    if (mediaEpoch === epoch) openDocumentDetail(committed.doc.id, true);
+    const editorEpoch = mediaEpoch;
+    const saved = await committed.saved;
+    if (mediaEpoch === editorEpoch && saved) {
+        showComfortToast(failureCount ? `${pages.length}টি পেজ সেভ হয়েছে; ${failureCount}টি ছবি যোগ করা যায়নি।`
+            : `${pages.length}টি পেজ বাছাইয়ের ক্রমে সেভ হয়েছে।`, failureCount ? '⚠️' : '📄');
+    } else if (mediaEpoch === editorEpoch && failureCount) {
+        showComfortToast(`${failureCount}টি ছবি যোগ করা যায়নি। বাকি পরিবর্তন সেভ করার অবস্থা দেখুন।`, '⚠️');
+    }
+}
 
-    processNext();
+function commitMediaPages(pages, target, label) {
+    if (target && csEngine.documents.find(d => d.id === target.id) !== target) {
+        showComfortToast('নির্বাচিত ডকুমেন্ট বদলেছে বা নেই। কোনো পেজ যোগ হয়নি।', '⚠️');
+        return null;
+    }
+    const doc = target || {
+        id: 'doc_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2)),
+        title: csEngine.generateDefaultDocTitle(label),
+        category: label === 'Book' ? 'Book' : 'All Docs',
+        date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
+        locked: false,
+        pages: [],
+        originalPages: []
+    };
+    if (Array.isArray(doc.originalPages)) {
+        doc.originalPages = doc.pages.map((source, i) => doc.originalPages[i] || source);
+        doc.originalPages.push(...pages);
+    }
+    doc.pages.push(...pages);
+    doc.pageCount = doc.pages.length;
+    doc.thumbnail = doc.pages[0];
+    if (!target) csEngine.documents.unshift(doc);
+    return { doc, saved: csEngine.saveToStorage() };
 }
 
 /**
@@ -265,6 +283,13 @@ function setupTabNavigation() {
 }
 
 function navigateToScreen(screenId) {
+    if (currentActiveScreen !== screenId) {
+        cancelMediaImport();
+        closeCropScreen();
+        closeFilterScreen();
+        pageEditTarget = null;
+        mediaEpoch++;
+    }
     currentActiveScreen = screenId;
     document.querySelectorAll('.cs-screen').forEach(scr => {
         scr.classList.remove('active');
@@ -1426,6 +1451,7 @@ function openPageViewer(docId, pageIdx) {
 }
 
 function closePageViewer() {
+    mediaEpoch++;
     document.getElementById('cs-page-viewer-modal')?.classList.remove('active');
 }
 
@@ -1465,9 +1491,10 @@ function setupPageViewer() {
             if (!doc || !doc.pages[pageViewerIndex]) return;
 
             if (action === 'crop') {
-                editingPageIndex = pageViewerIndex;
+                const index = pageViewerIndex;
+                const source = doc.pages[index];
                 closePageViewer();
-                openCropScreen(doc.pages[pageViewerIndex]);
+                openCropScreen(source, { doc, index, source });
             } else if (action === 'rotate') {
                 csEngine.currentDocId = doc.id;
                 csEngine.rotatePageInCurrentDocument(pageViewerIndex, () => {
@@ -1475,9 +1502,13 @@ function setupPageViewer() {
                     openDocumentDetail(doc.id, true);
                 });
             } else if (action === 'filter') {
-                editingPageIndex = pageViewerIndex;
-                const img = await loadImageAsync(doc.pages[pageViewerIndex]);
-                if (!img) return;
+                const index = pageViewerIndex;
+                const source = doc.pages[index];
+                const epoch = ++mediaEpoch;
+                const img = await loadImageAsync(source);
+                if (!img || epoch !== mediaEpoch || pageViewerDocId !== doc.id ||
+                    pageViewerIndex !== index || doc.pages[index] !== source) return;
+                pageEditTarget = { doc, index, source };
                 const c = document.createElement('canvas');
                 c.width = img.naturalWidth || 800;
                 c.height = img.naturalHeight || 1100;
@@ -1580,8 +1611,7 @@ function setupDocumentDetailScreen() {
     document.getElementById('btn-doc-edit-trigger')?.addEventListener('click', () => {
         const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId);
         if (!doc || !doc.pages.length) return;
-        editingPageIndex = 0;
-        openCropScreen(doc.pages[0]);
+        openCropScreen(doc.pages[0], { doc, index: 0, source: doc.pages[0] });
     });
 
     // Bottom bar: More
@@ -2040,6 +2070,8 @@ let autoCaptureActive = false; // Manual shutter click only — never auto-click
 
 // Continuous Scanning & Background Auto-Crop Session State
 let cameraSessionPages = [];
+let cameraBatchSession = null;
+let cameraRequest = 0;
 let pendingBgCount = 0;
 let cameraTargetDocId = null;
 let prevFrameGray = null;
@@ -2047,7 +2079,7 @@ let lastCapturedGray = null;
 let captureCooldownUntil = 0;
 let latestDetectedCorners = null;
 let webMissedFrames = 0;
-let editingPageIndex = null;
+let pageEditTarget = null;
 
 function syncAutoCaptureUI() {
     const autoCapBtn = document.getElementById('cs-btn-toggle-autocapture');
@@ -2094,6 +2126,10 @@ function setupCameraViewfinder() {
     // Single / Batch toggle
     if (btnSingle) {
         btnSingle.addEventListener('click', () => {
+            if (cameraBatchSession?.queue.pending || cameraSessionPages.length) {
+                showCameraBgToast('আগের ব্যাচটি আগে শেষ করুন বা বাতিল করুন।', false);
+                return;
+            }
             isCameraBatchMode = false;
             updateSingleBatchUI();
         });
@@ -2163,6 +2199,11 @@ function setupCameraViewfinder() {
     const modeButtons = document.querySelectorAll('.cs-camera-mode-btn');
     modeButtons.forEach(btn => {
         btn.addEventListener('click', () => {
+            if (btn.dataset.mode !== csEngine.activeCameraMode &&
+                    (cameraBatchSession?.queue.pending || cameraSessionPages.length)) {
+                showCameraBgToast('মোড বদলানোর আগে ব্যাচটি শেষ করুন বা বাতিল করুন।', false);
+                return;
+            }
             modeButtons.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -2177,7 +2218,7 @@ function setupCameraViewfinder() {
     // Shutter Button
     if (shutterBtn) {
         shutterBtn.addEventListener('click', () => {
-            if (!video) return;
+            if (!video || video.readyState < 2 || cameraBatchSession?.finalizing) return;
             const mode = csEngine.activeCameraMode;
 
             // Single-shot modes or when Single ('একক') is selected
@@ -2190,15 +2231,18 @@ function setupCameraViewfinder() {
                 const ctx = snapCanvas.getContext('2d');
                 ctx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
                 const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.94);
+                if (!dataUrl.startsWith('data:image/jpeg;base64,')) return;
+                const targetId = cameraTargetDocId;
                 closeCameraViewfinder();
-                handleCapturedImage(dataUrl);
+                handleCapturedImage(dataUrl, mode, targetId);
                 return;
             }
 
             // Batch mode: continuous background capture
-            captureCooldownUntil = Date.now() + 1800;
-            consecutiveDetections = 0;
-            triggerContinuousCameraCapture(latestDetectedCorners);
+            if (triggerContinuousCameraCapture(latestDetectedCorners)) {
+                captureCooldownUntil = Date.now() + 1800;
+                consecutiveDetections = 0;
+            }
         });
     }
 
@@ -2206,8 +2250,9 @@ function setupCameraViewfinder() {
     if (undoBtn) {
         undoBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (cameraBatchSession?.finalizing) return;
             if (cameraSessionPages.length > 0) {
-                cameraSessionPages.pop();
+                cameraBatchSession.bytes -= cameraSessionPages.pop().length;
                 lastCapturedGray = null;
                 updateCameraSessionUI();
                 showCameraBgToast('↩️ সর্বশেষ পেজটি বাদ দেওয়া হয়েছে', false, 1800);
@@ -2224,20 +2269,36 @@ function setupCameraViewfinder() {
 
     if (importInput) {
         importInput.addEventListener('change', (e) => {
-            const files = Array.from(e.target.files);
-            if (!files || files.length === 0) return;
-            closeCameraViewfinder();
-
-            if (files.length > 1) {
-                handleBatchFileUpload(files, cameraTargetDocId);
-            } else {
-                const reader = new FileReader();
-                reader.onload = (evt) => {
-                    handleCapturedImage(evt.target.result);
-                };
-                reader.readAsDataURL(files[0]);
-            }
+            const files = Array.from(e.target.files || []);
             e.target.value = '';
+            if (!files.length || !cameraBatchSession || cameraBatchSession.finalizing) return;
+            const mode = csEngine.activeCameraMode;
+            const fullSession = document.getElementById('cs-camera-overlay')?.classList.contains('active');
+            const isBatchMode = isCameraBatchMode && ['docs', 'book', 'whiteboard'].includes(mode);
+            if (fullSession && (cameraBatchSession.queue.pending || cameraSessionPages.length)) {
+                if (files.length + cameraBatchSession.queue.pending > 12 ||
+                        files.reduce((sum, file) => sum + file.size, 0) > CAMLAB_BATCH_INPUT_BYTES ||
+                        files.length + cameraBatchSession.accepted > CAMLAB_BATCH_LIMIT) {
+                    showCameraBgToast('ব্যাচের সীমা ছাড়িয়েছে। কম ছবি বাছাই করুন। কোনো নতুন ফাইল যোগ হয়নি।', false);
+                    return;
+                }
+                if (!isBatchMode) {
+                    showCameraBgToast('আগের ব্যাচটি আগে শেষ করুন বা বাতিল করুন।', false);
+                    return;
+                }
+                for (const file of files) enqueueCameraCapture(file, mode);
+                return;
+            }
+            const targetId = cameraTargetDocId;
+            if (files.length > 1) {
+                if (['id_photo', 'id_card', 'ocr', 'qr', 'to_word', 'to_excel', 'count'].includes(mode)) {
+                    showComfortToast('এই মোডে একবারে একটি ছবি নিন। কোনো পেজ যোগ হয়নি।', '⚠️');
+                    return;
+                }
+                void handleBatchFileUpload(files, targetId, null, mode);
+            } else {
+                void handleBatchFileUpload(files, targetId, source => handleCapturedImage(source, mode, targetId));
+            }
         });
     }
 
@@ -2290,7 +2351,7 @@ function updateCameraSessionUI() {
     if (completeCount) completeCount.textContent = count;
 
     if (completeBtn) {
-        completeBtn.disabled = (count === 0 && pendingBgCount === 0);
+        completeBtn.disabled = Boolean(cameraBatchSession?.finalizing) || (count === 0 && pendingBgCount === 0);
         if (pendingBgCount > 0) {
             completeBtn.innerHTML = `⏳ প্রসেস হচ্ছে... (<span id="cs-camera-complete-count">${count}</span>)`;
         } else {
@@ -2435,146 +2496,107 @@ function drawLiveCameraQuad(corners320, isSteadyLock = false) {
 /**
  * Capture frame and auto-crop in background WITHOUT closing camera
  */
-function triggerContinuousCameraCapture(detectedCorners320 = null) {
-    const video = document.getElementById('cs-camera-video');
-    const statusText = document.getElementById('cs-camera-status-text');
-    if (!video) return;
-
-    triggerCameraShutterFlash();
-
-    const vw = video.videoWidth || 1280;
-    const vh = video.videoHeight || 720;
-    const snapCanvas = document.createElement('canvas');
-    snapCanvas.width = vw;
-    snapCanvas.height = vh;
-    const ctx = snapCanvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, vw, vh);
-    const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.94);
-
-    // Scale 320x240 corners to full frame resolution if detected
-    let scaledCorners = null;
-    if (detectedCorners320 && detectedCorners320.length === 8) {
-        const scaleX = vw / 320;
-        const scaleY = vh / 240;
-        scaledCorners = detectedCorners320.map(pt => ({
-            x: pt.x * scaleX,
-            y: pt.y * scaleY,
-            id: pt.id
-        }));
+function enqueueCameraCapture(source, mode, corners = null) {
+    const session = cameraBatchSession;
+    if (!session || session.finalizing || session.queue.signal.aborted) return false;
+    if (session.accepted >= CAMLAB_BATCH_LIMIT) {
+        showCameraBgToast('এক ব্যাচে সর্বোচ্চ ৫০টি ক্যাপচার। এই ব্যাচটি শেষ করুন।', false);
+        return false;
     }
-
-    const captureMode = csEngine.activeCameraMode;
-    pendingBgCount++;
-    updateCameraSessionUI();
-
-    if (captureMode === 'book') {
-        showCameraBgToast('⚙️ বইয়ের ২টি পৃষ্ঠা আড়ালে অটো-ক্রপ ও প্রসেস হচ্ছে...', true);
-    } else {
-        showCameraBgToast(`⚙️ পেজ আড়ালে অটো-ক্রপ ও প্রসেস হচ্ছে... (${pendingBgCount})`, true);
-    }
-    if (statusText) {
-        statusText.textContent = '✓ ক্যাপচার হয়েছে! আড়ালে অটো-ক্রপ চলছে — পরের পেজ ধরুন';
-    }
-
-    // Process asynchronously in background so camera stays smooth and ready for next page
-    setTimeout(() => {
-        if (captureMode === 'book') {
-            csEngine.splitBookPages(dataUrl, (leftCanvas, rightCanvas) => {
-                if (leftCanvas) {
-                    cameraSessionPages.push(leftCanvas.toDataURL('image/jpeg', 0.92));
-                }
-                if (rightCanvas) {
-                    cameraSessionPages.push(rightCanvas.toDataURL('image/jpeg', 0.92));
-                }
-                pendingBgCount = Math.max(0, pendingBgCount - 1);
-                updateCameraSessionUI();
-                showCameraBgToast(
-                    `✅ বইয়ের ২টি পেজ অটো-ক্রপ সম্পন্ন (মোট ${cameraSessionPages.length} পেজ) — পরের পেজ উল্টান বা কমপ্লিট চাপুন`,
-                    false,
-                    3200
-                );
-            }, scaledCorners);
-        } else {
-            csEngine.autoProcessAndCropImage(dataUrl, (croppedCanvas) => {
-                if (croppedCanvas) {
-                    cameraSessionPages.push(croppedCanvas.toDataURL('image/jpeg', 0.92));
-                }
-                pendingBgCount = Math.max(0, pendingBgCount - 1);
-                updateCameraSessionUI();
-                showCameraBgToast(
-                    `✅ পেজ ${cameraSessionPages.length} অটো-ক্রপ সম্পন্ন — পরের ডকুমেন্ট ধরুন বা কমপ্লিট চাপুন`,
-                    false,
-                    2800
-                );
-            }, scaledCorners);
+    const job = session.queue.add(async signal => {
+        const dataUrl = source instanceof File ? await camlabReadImageFile(source, signal) : source;
+        const result = await camlabProcessMedia(csEngine, dataUrl, mode, signal, corners);
+        const size = result.reduce((sum, page) => sum + page.length, 0);
+        if (session.bytes + size > CAMLAB_BATCH_OUTPUT_CHARS || cameraSessionPages.length + result.length > CAMLAB_BATCH_LIMIT) {
+            throw new Error('Camera batch output limit reached');
         }
-    }, 30);
+        return { result, size };
+    });
+    if (!job) {
+        showCameraBgToast('১২টি ক্যাপচার অপেক্ষায় আছে। কিছুক্ষণ অপেক্ষা করুন।', false);
+        return false;
+    }
+
+    session.accepted++;
+    pendingBgCount = session.queue.pending;
+    updateCameraSessionUI();
+    const current = () => cameraBatchSession === session && !session.queue.signal.aborted;
+    void job.then(({ result, size }) => {
+        if (!current()) return;
+        session.bytes += size;
+        cameraSessionPages.push(...result);
+    }, error => {
+        if (!current()) return;
+        console.warn('Camera batch page failed:', error);
+        session.failures++;
+        showCameraBgToast('একটি ক্যাপচার প্রসেস করা যায়নি। সেটি যোগ হয়নি।', false);
+    }).finally(() => {
+        if (!current()) return;
+        pendingBgCount = session.queue.pending;
+        updateCameraSessionUI();
+    });
+    return true;
 }
 
-/**
- * Finalize continuous camera session when user clicks Complete (✓ কমপ্লিট)
- */
-function finalizeContinuousCameraSession() {
-    if (pendingBgCount > 0) {
-        showCameraBgToast('⏳ আড়ালে অটো-ক্রপ শেষ হচ্ছে, একটু অপেক্ষা করুন...', true);
-        const waitTimer = setInterval(() => {
-            if (pendingBgCount <= 0) {
-                clearInterval(waitTimer);
-                finalizeContinuousCameraSession();
-            }
-        }, 150);
+function triggerContinuousCameraCapture(detectedCorners320 = null) {
+    const video = document.getElementById('cs-camera-video');
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return false;
+    if (!cameraBatchSession || cameraBatchSession.finalizing || cameraBatchSession.queue.pending >= 12) {
+        showCameraBgToast('পেজ প্রসেস হচ্ছে। অপেক্ষা করুন।', false);
+        return false;
+    }
+
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        const source = canvas.toDataURL('image/jpeg', 0.94);
+        const corners = detectedCorners320?.length === 8 ? detectedCorners320.map(point => ({
+            ...point, x: point.x * canvas.width / 320, y: point.y * canvas.height / 240
+        })) : null;
+        if (!enqueueCameraCapture(source, csEngine.activeCameraMode, corners)) return false;
+        triggerCameraShutterFlash();
+        showCameraBgToast('পেজটি প্রসেসের জন্য যোগ হয়েছে।', true);
+        return true;
+    } catch (error) {
+        console.warn('Could not capture camera frame', error);
+        showCameraBgToast('ছবি তোলা যায়নি। আবার চেষ্টা করুন।', false);
+        return false;
+    }
+}
+
+async function finalizeContinuousCameraSession() {
+    const session = cameraBatchSession;
+    if (!session || session.finalizing) return;
+    session.finalizing = true;
+    document.getElementById('cs-btn-camera-complete').disabled = true;
+    stopCameraDetectionLoop();
+    if (session.queue.pending) showCameraBgToast('পেজ প্রসেস শেষ হচ্ছে…', true);
+
+    await session.queue.tail;
+    if (cameraBatchSession !== session || session.queue.signal.aborted) return;
+    if (!cameraSessionPages.length) {
+        session.finalizing = false;
+        if (cameraMediaStream) startCameraDetectionLoop();
+        updateCameraSessionUI();
+        showCameraBgToast('কোনো পেজ প্রসেস হয়নি। আবার চেষ্টা করুন।', false);
         return;
     }
-
-    if (cameraSessionPages.length === 0) {
-        alert('কমপ্লিট করার আগে অন্তত ১টি ডকুমেন্ট বা বইয়ের পেজ স্ক্যান করুন।');
-        return;
-    }
-
-    const pagesToSave = [...cameraSessionPages];
-    const modeAtFinish = csEngine.activeCameraMode;
-    const targetId = cameraTargetDocId;
-
-    cameraSessionPages = [];
-    cameraTargetDocId = null;
-    closeCameraViewfinder(true);
-
-    let savedDoc = null;
-    if (targetId) {
-        savedDoc = csEngine.documents.find(d => d.id === targetId);
-    }
-
-    if (savedDoc) {
-        pagesToSave.forEach(p => savedDoc.pages.push(p));
-        savedDoc.pageCount = savedDoc.pages.length;
-        savedDoc.thumbnail = savedDoc.pages[0];
-        csEngine.currentDocId = savedDoc.id;
-        csEngine.saveToStorage();
-    } else {
-        const defaultTitle = modeAtFinish === 'book'
-            ? csEngine.generateDefaultDocTitle('Book')
-            : csEngine.generateDefaultDocTitle();
-        savedDoc = {
-            id: 'doc_' + Date.now(),
-            title: defaultTitle,
-            date: new Date().toLocaleString('bn-BD'),
-            category: modeAtFinish === 'book' ? 'Book' : 'Document',
-            locked: false,
-            pages: pagesToSave,
-            pageCount: pagesToSave.length,
-            thumbnail: pagesToSave[0]
-        };
-        csEngine.documents.unshift(savedDoc);
-        csEngine.currentDocId = savedDoc.id;
-        csEngine.saveToStorage();
-    }
-
-    renderDocumentLibrary();
-
-    if (modeAtFinish === 'to_word' || modeAtFinish === 'qr') {
-        navigateToScreen('screen-ocr');
-    } else {
-        openDocumentDetail(savedDoc.id, true);
+    const pages = [...cameraSessionPages];
+    const label = csEngine.activeCameraMode === 'book' ? 'Book' : 'Batch';
+    const failures = session.failures;
+    const target = session.target;
+    closeCameraViewfinder();
+    mediaEpoch++;
+    const committed = commitMediaPages(pages, target, label);
+    if (!committed) return;
+    openDocumentDetail(committed.doc.id, true);
+    const epoch = mediaEpoch;
+    const saved = await committed.saved;
+    if (saved && epoch === mediaEpoch) {
+        showComfortToast(failures ? `${pages.length}টি পেজ সেভ হয়েছে; ${failures}টি ক্যাপচার যোগ হয়নি।`
+            : `${pages.length}টি পেজ সেভ হয়েছে।`, failures ? '⚠️' : '📄');
     }
 }
 
@@ -2594,9 +2616,11 @@ function startCameraDetectionLoop() {
     offCanvas.height = 240;
     const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
     let frameBusy = false;
+    const request = cameraRequest;
+    const session = cameraBatchSession;
 
     cameraDetectTimer = setInterval(async () => {
-        if (frameBusy || !cameraMediaStream || video.readyState < 2) return;
+        if (frameBusy || !cameraMediaStream || video.readyState < 2 || request !== cameraRequest || session?.finalizing) return;
 
         const mode = csEngine.activeCameraMode;
         if (mode === 'id_photo') {
@@ -2614,6 +2638,8 @@ function startCameraDetectionLoop() {
             if (window.AiDocDetector && window.AiDocDetector.isReady()) {
                 aiRes = await window.AiDocDetector.detectCorners(offCanvas);
             }
+            if (request !== cameraRequest || session !== cameraBatchSession || session?.finalizing ||
+                mode !== csEngine.activeCameraMode) return;
 
             // Compute frame motion & fallback classical analysis when AI is warming up or unsure
             let analysis;
@@ -2661,7 +2687,7 @@ function startCameraDetectionLoop() {
                 if (liveFrame) liveFrame.classList.remove('detected');
                 drawLiveCameraQuad(analysis.detected ? analysis.corners : null, false);
                 if (statusText) {
-                    statusText.textContent = `✓ পেজ স্ক্যান হয়েছে (মোট ${cameraSessionPages.length + pendingBgCount}টি) — পরের পেজ বা ডকুমেন্ট ধরুন`;
+                    statusText.textContent = `প্রসেস সম্পন্ন: ${cameraSessionPages.length}টি; অপেক্ষায়: ${pendingBgCount}টি`;
                 }
                 return;
             }
@@ -2762,9 +2788,14 @@ function openCameraViewfinder(defaultMode = 'docs', facing = null, targetDocId =
     const modal = document.getElementById('cs-camera-overlay');
     const video = document.getElementById('cs-camera-video');
 
-    if (!preserveSession) {
-        cameraSessionPages = [];
-        pendingBgCount = 0;
+    if (!preserveSession || !cameraBatchSession) {
+        cancelMediaImport();
+        closeCropScreen();
+        closeCameraViewfinder();
+        mediaEpoch++;
+        const target = targetDocId ? csEngine.documents.find(doc => doc.id === targetDocId) : null;
+        if (targetDocId && !target) return;
+        cameraBatchSession = { queue: new CamLabMediaQueue(), target, bytes: 0, accepted: 0, failures: 0, finalizing: false };
         cameraTargetDocId = targetDocId || null;
         prevFrameGray = null;
         lastCapturedGray = null;
@@ -2789,6 +2820,12 @@ function openCameraViewfinder(defaultMode = 'docs', facing = null, targetDocId =
     syncAutoCaptureUI();
     updateSingleBatchUI();
 
+    const request = ++cameraRequest;
+    const fallback = () => {
+        if (request !== cameraRequest) return;
+        document.getElementById('cs-camera-import-file')?.click();
+    };
+    if (!navigator.mediaDevices?.getUserMedia) return fallback();
     navigator.mediaDevices.getUserMedia({
         video: {
             width: { ideal: 1920 },
@@ -2796,31 +2833,36 @@ function openCameraViewfinder(defaultMode = 'docs', facing = null, targetDocId =
             facingMode: currentFacingMode
         }
     }).then(stream => {
+        if (request !== cameraRequest) { stream.getTracks().forEach(track => track.stop()); return; }
         cameraMediaStream = stream;
         video.srcObject = stream;
-        video.play();
+        void video.play().catch(() => {});
         modal.classList.add('active');
         startCameraDetectionLoop();
-    }).catch(err => {
-        // Fallback to file picker if camera access is denied or unavailable
-        document.getElementById('cs-camera-import-file')?.click();
-    });
+    }).catch(fallback);
 }
 
 function closeCameraViewfinder(hideModal = true) {
+    cameraRequest++;
     stopCameraDetectionLoop();
     if (cameraMediaStream) {
         cameraMediaStream.getTracks().forEach(t => t.stop());
         cameraMediaStream = null;
     }
+    const video = document.getElementById('cs-camera-video');
+    if (video) video.srcObject = null;
     if (hideModal) {
+        cameraBatchSession?.queue.cancel();
+        cameraBatchSession = null;
+        cameraSessionPages = [];
+        pendingBgCount = 0;
+        cameraTargetDocId = null;
         const modal = document.getElementById('cs-camera-overlay');
         if (modal) modal.classList.remove('active');
     }
 }
 
-function handleCapturedImage(dataUrl) {
-    const mode = csEngine.activeCameraMode;
+function handleCapturedImage(dataUrl, mode = csEngine.activeCameraMode, targetId = null) {
     if (mode === 'id_photo') {
         navigateToScreen('screen-passport');
         passportStudio.loadImage(dataUrl, (analysis) => {
@@ -2838,10 +2880,16 @@ function handleCapturedImage(dataUrl) {
             });
         }
     } else if (mode === 'book') {
+        const epoch = mediaEpoch;
         csEngine.splitBookPages(dataUrl, (leftCanvas, rightCanvas) => {
+            if (epoch !== mediaEpoch) return;
             const pages = [];
             if (leftCanvas) pages.push(leftCanvas.toDataURL('image/jpeg', 0.92));
             if (rightCanvas) pages.push(rightCanvas.toDataURL('image/jpeg', 0.92));
+            if (pages.length !== 2) {
+                showComfortToast('বইয়ের ছবি প্রসেস করা যায়নি। কোনো পেজ যোগ হয়নি।', '⚠️');
+                return;
+            }
             const newDoc = {
                 id: 'doc_' + Date.now(),
                 title: csEngine.generateDefaultDocTitle('Book'),
@@ -2874,15 +2922,20 @@ function handleCapturedImage(dataUrl) {
         csEngine.saveToStorage();
         navigateToScreen('screen-ocr');
         showComfortToast('OCR টেক্সট বের করা হচ্ছে...', '🔤');
-        setTimeout(() => document.getElementById('btn-run-ocr')?.click(), 250);
+        const epoch = mediaEpoch;
+        setTimeout(() => {
+            if (epoch === mediaEpoch && csEngine.currentDocId === tempDoc.id) document.getElementById('btn-run-ocr')?.click();
+        }, 250);
     } else if (mode === 'qr') {
         navigateToScreen('screen-ocr');
+        const epoch = mediaEpoch;
         const img = new Image();
         img.onload = async () => {
             if ('BarcodeDetector' in window) {
                 try {
                     const detector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] });
                     const codes = await detector.detect(img);
+                    if (epoch !== mediaEpoch) return;
                     if (codes.length > 0) {
                         const val = codes.map(c => c.rawValue).join('\n');
                         const out = document.getElementById('ocr-output');
@@ -2897,14 +2950,16 @@ function handleCapturedImage(dataUrl) {
                     console.warn('QR decode error:', err);
                 }
             }
-            showComfortToast('QR কোড পাওয়া যায়নি বা ব্রাউজারে সাপোর্ট নেই', '🏁');
+            if (epoch === mediaEpoch) showComfortToast('QR কোড পাওয়া যায়নি বা ব্রাউজারে সাপোর্ট নেই', '🏁');
         };
         img.src = dataUrl;
     } else if (mode === 'count') {
         openObjectCounterModal({ pages: [dataUrl] });
     } else {
         // Smart Scan (docs) & Whiteboard -> Crop -> Enhance -> Doc
-        openCropScreen(dataUrl);
+        const doc = targetId ? csEngine.documents.find(item => item.id === targetId) : null;
+        if (targetId && !doc) return showComfortToast('নির্বাচিত ডকুমেন্ট নেই। কোনো পেজ যোগ হয়নি।', '⚠️');
+        openCropScreen(dataUrl, doc ? { doc, index: null } : null);
     }
 }
 
@@ -2922,15 +2977,18 @@ function setupCropViewAndLoupe() {
 
     // Retake: close crop & reopen camera
     document.getElementById('cs-btn-crop-retake')?.addEventListener('click', () => {
-        editingPageIndex = null;
+        pageEditTarget = null;
         closeCropScreen();
         openCameraViewfinder(csEngine.activeCameraMode || 'docs');
     });
 
     // Rotate 90°
     document.getElementById('cs-btn-crop-rotate')?.addEventListener('click', () => {
-        csEngine.rotateCropImage();
-        setTimeout(() => cropViewInstance.render(), 120);
+        if (!cropReady || !cropLoadController) return;
+        const signal = cropLoadController.signal;
+        const request = ++cropRotationRequest;
+        csEngine.rotateCropImage(() => !signal.aborted && request === cropRotationRequest,
+            () => cropViewInstance.render());
     });
 
     // Full ⇄ Auto toggle (Spec §5)
@@ -2938,6 +2996,7 @@ function setupCropViewAndLoupe() {
     const toggleFullLabel = document.getElementById('cs-crop-toggle-label');
     if (toggleFullBtn) {
         toggleFullBtn.addEventListener('click', () => {
+            if (!cropReady) return;
             const mode = toggleFullBtn.dataset.mode || 'auto';
             if (mode === 'auto') {
                 csEngine.fullPageCrop();
@@ -2952,75 +3011,69 @@ function setupCropViewAndLoupe() {
         });
     }
 
-    // Batch Prev / Next page in crop screen
-    document.getElementById('cs-btn-crop-prev')?.addEventListener('click', () => {
-        if (cropBatchQueue.length > 1 && cropBatchIndex > 0) {
-            cropBatchIndex--;
-            loadCropBatchCurrent();
-        }
-    });
-    document.getElementById('cs-btn-crop-next-page')?.addEventListener('click', () => {
-        if (cropBatchQueue.length > 1 && cropBatchIndex < cropBatchQueue.length - 1) {
-            cropBatchIndex++;
-            loadCropBatchCurrent();
-        }
-    });
-
-    // Next -> Enhance / Filter screen
     document.getElementById('cs-btn-crop-done')?.addEventListener('click', () => {
-        closeCropScreen();
+        if (!cropReady) return;
         const warpedCanvas = csEngine.executeCrop();
+        if (!warpedCanvas) return;
+        closeCropScreen();
         openFilterScreen(warpedCanvas);
     });
 
     document.getElementById('cs-btn-crop-close')?.addEventListener('click', () => {
-        editingPageIndex = null;
-        cropBatchQueue = [];
+        pageEditTarget = null;
         closeCropScreen();
     });
 }
 
-function loadCropBatchCurrent() {
-    const nav = document.getElementById('cs-crop-batch-nav');
-    const ind = document.getElementById('cs-crop-batch-indicator');
-    if (nav) nav.style.display = cropBatchQueue.length > 1 ? 'flex' : 'none';
-    if (ind) ind.textContent = `${cropBatchIndex + 1} / ${cropBatchQueue.length}`;
-    if (cropBatchQueue[cropBatchIndex]) {
-        csEngine.startNewScan(cropBatchQueue[cropBatchIndex], () => {
-            cropViewInstance.setEngine(csEngine);
-        });
-    }
-}
-
-function openCropScreen(imageSrc, batchList = null) {
+function openCropScreen(imageSrc, target = null) {
+    cancelMediaImport();
+    closeCropScreen();
+    pageEditTarget = target;
+    mediaEpoch++;
     const screen = document.getElementById('cs-crop-screen');
     const toggleFullBtn = document.getElementById('cs-btn-crop-toggle-full');
     const toggleFullLabel = document.getElementById('cs-crop-toggle-label');
+    const done = document.getElementById('cs-btn-crop-done');
+    const nav = document.getElementById('cs-crop-batch-nav');
     if (toggleFullBtn) toggleFullBtn.dataset.mode = 'auto';
     if (toggleFullLabel) toggleFullLabel.textContent = 'সম্পূর্ণ';
-
-    if (Array.isArray(batchList) && batchList.length > 1) {
-        cropBatchQueue = batchList;
-        cropBatchIndex = 0;
-        screen.classList.add('active');
-        loadCropBatchCurrent();
-        return;
-    }
-
-    cropBatchQueue = [];
-    const nav = document.getElementById('cs-crop-batch-nav');
     if (nav) nav.style.display = 'none';
-
-    csEngine.startNewScan(imageSrc, () => {
-        screen.classList.add('active');
+    done.disabled = true;
+    document.getElementById('cs-crop-canvas').style.pointerEvents = 'none';
+    screen.classList.add('active');
+    document.getElementById('cs-crop-canvas').getContext('2d').clearRect(
+        0, 0, document.getElementById('cs-crop-canvas').width, document.getElementById('cs-crop-canvas').height);
+    const controller = new AbortController();
+    cropLoadController = controller;
+    const timeout = setTimeout(() => {
+        if (controller.signal.aborted) return;
+        closeCropScreen();
+        showComfortToast('ছবি খোলার সময়সীমা পেরিয়েছে। কোনো পেজ বদলায়নি।', '⚠️');
+    }, 30000);
+    controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
+    csEngine.startNewScan(imageSrc, ready => {
+        clearTimeout(timeout);
+        if (controller.signal.aborted) return;
+        if (!ready) {
+            closeCropScreen();
+            showComfortToast('ছবি খোলা যায়নি। কোনো পেজ বদলায়নি।', '⚠️');
+            return;
+        }
         cropViewInstance.setEngine(csEngine);
-    });
+        cropReady = true;
+        document.getElementById('cs-crop-canvas').style.pointerEvents = '';
+        done.disabled = false;
+    }, controller.signal);
 }
 
 function closeCropScreen() {
+    cropLoadController?.abort();
+    cropLoadController = null;
+    cropReady = false;
     const screen = document.getElementById('cs-crop-screen');
     if (screen) screen.classList.remove('active');
 }
+
 
 /**
  * -------------------------------------------------------------------------
@@ -3189,23 +3242,29 @@ function setupFilterScreen() {
         const titleInput = document.getElementById('cs-doc-title-input');
         const title = titleInput ? titleInput.value : null;
 
-        // If re-cropping/editing an existing page in Document Detail, update in-place
-        if (editingPageIndex !== null && csEngine.currentDocId && csEngine.processedCanvas) {
-            const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId);
-            if (doc && doc.pages[editingPageIndex] !== undefined) {
-                doc.pages[editingPageIndex] = csEngine.processedCanvas.toDataURL('image/jpeg', 0.92);
-                if (doc.pageOcr?.[editingPageIndex]) csEngine.savePageOcrText(doc.id, editingPageIndex, '', false);
+        const target = pageEditTarget;
+        if (target) {
+            const doc = csEngine.documents.find(d => d.id === target.doc.id);
+            if (doc !== target.doc || (target.index !== null && doc.pages[target.index] !== target.source)) {
+                showComfortToast('এই পেজ বা ডকুমেন্ট বদলে গেছে। আবার খুলুন; কোনো পেজ লেখা হয়নি।', '⚠️');
+                return;
+            }
+            if (target.index !== null && csEngine.processedCanvas) {
+                doc.pages[target.index] = csEngine.processedCanvas.toDataURL('image/jpeg', 0.92);
+                if (doc.pageOcr?.[target.index]) csEngine.savePageOcrText(doc.id, target.index, '', false);
                 doc.thumbnail = doc.pages[0];
                 csEngine.saveToStorage();
-                editingPageIndex = null;
+                pageEditTarget = null;
                 closeFilterScreen();
                 openDocumentDetail(doc.id, true);
                 return;
             }
         }
 
-        editingPageIndex = null;
+        pageEditTarget = null;
+        csEngine.currentDocId = target?.doc?.id || null;
         const savedDoc = csEngine.saveActivePageToLibrary(title);
+        if (!savedDoc) return;
         closeFilterScreen();
         openDocumentDetail(savedDoc.id, true);
     };
@@ -3216,7 +3275,7 @@ function setupFilterScreen() {
     document.getElementById('cs-btn-filter-recrop')?.addEventListener('click', () => {
         closeFilterScreen();
         if (csEngine.currentImage) {
-            openCropScreen(csEngine.currentImage.src);
+            openCropScreen(csEngine.currentImage.src, pageEditTarget);
         }
     });
 
@@ -3230,7 +3289,7 @@ function openFilterScreen(canvas) {
     // Pre-fill default document title respecting Auto Doc Naming Prefix
     const titleInput = document.getElementById('cs-doc-title-input');
     if (titleInput) {
-        if (editingPageIndex !== null && csEngine.currentDocId) {
+        if (pageEditTarget?.doc) {
             const existing = csEngine.documents.find(d => d.id === csEngine.currentDocId);
             titleInput.value = existing ? existing.title : csEngine.generateDefaultDocTitle();
         } else {
@@ -4888,6 +4947,7 @@ function setupKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
         // ESC to close any modal, camera, or crop screen
         if (e.key === 'Escape') {
+            cancelMediaImport(true);
             closeCameraViewfinder();
             closeCropScreen();
             closeFilterScreen();
@@ -6095,7 +6155,6 @@ function estimateAppCacheBytes() {
     bytes += estCanvas(passportStudio.cutoutCanvas);
     bytes += (watermarkStudio.markupUndoStack || []).reduce((acc, imgD) => acc + (imgD?.data?.length || 0), 0);
     bytes += (cameraSessionPages || []).reduce((acc, s) => acc + (s?.length || 0), 0);
-    bytes += (cropBatchQueue || []).reduce((acc, s) => acc + (s?.length || 0), 0);
     if (prevFrameGray) bytes += prevFrameGray.length;
     if (lastCapturedGray) bytes += lastCapturedGray.length;
     return bytes;
@@ -6129,8 +6188,9 @@ async function cleanAppCache() {
     csEngine.currentImage = null;
     passportStudio.cutoutCanvas = null;
     watermarkStudio.markupUndoStack = [];
-    cameraSessionPages = [];
-    cropBatchQueue = [];
+    cancelMediaImport();
+    closeCameraViewfinder();
+    closeCropScreen();
     prevFrameGray = null;
     lastCapturedGray = null;
 

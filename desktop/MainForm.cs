@@ -2215,12 +2215,16 @@ public sealed partial class MainForm : Form
             if (ofd.ShowDialog() != DialogResult.OK) return;
             try
             {
-                int count = _store.RestoreBackup(ofd.FileName);
+                VaultRestoreResult result = _store.RestoreBackup(ofd.FileName);
                 RefreshAllDocumentViews();
                 RefreshMeView();
-                MessageBox.Show($"✅ ব্যাকআপ রিস্টোর সম্পন্ন ({count}টি নতুন ডকুমেন্ট যুক্ত হয়েছে)!", "camlab");
+                string summary = $"নতুন ডকুমেন্ট: {result.ImportedDocuments}। আগে থেকেই ছিল, তাই বাদ: {result.SkippedExistingDocuments}।\n" +
+                    $"ভল্টে পুরনো ফাইল রক্ষায় নতুন নম্বর দেওয়া হয়েছে: {result.RemappedDocumentIds}।\n" +
+                    $"নতুন ফোল্ডার: {result.ImportedFolders}। আগের ফোল্ডার রাখা হয়েছে: {result.SkippedExistingFolders}।\n\n" +
+                    "এই ডিভাইসের সেটিংস ও মাস্টার পিন বদলানো হয়নি।";
+                MessageBox.Show(this, summary, "ব্যাকআপ রিস্টোর সম্পন্ন");
             }
-            catch (Exception ex) { MessageBox.Show("রিস্টোর ব্যর্থ: " + ex.Message); }
+            catch (Exception ex) { MessageBox.Show(this, "রিস্টোর সম্পন্ন হয়নি: " + ex.Message, "Cam Lab"); }
         };
         bkRow.Controls.AddRange(new Control[] { btnExportBk, btnRestoreBk });
         backupBox.Controls.Add(bkRow);

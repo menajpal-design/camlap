@@ -20,7 +20,8 @@ assert.ok(major > 1 || (major === 1 && minor >= 57), 'Service worker routing req
 assert.ok(assetDir, 'Set CAMLAB_RUNTIME_DIR using scripts/fetch-web-test-runtime.sh.');
 const runtimeFiles = new Set([
     'jspdf.umd.min.js', 'tesseract.min.js', 'worker.min.js',
-    'tesseract-core-lstm.wasm.js', 'ben.traineddata.gz', 'eng.traineddata.gz'
+    'tesseract-core-lstm.wasm.js', 'ben.traineddata.gz', 'eng.traineddata.gz',
+    'ort.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'
 ]);
 for (const asset of runtimeFiles) fs.accessSync(path.join(assetDir, asset), fs.constants.R_OK);
 
@@ -56,7 +57,8 @@ async function main() {
             }
             return route.fulfill({
                 path: path.join(assetDir, name),
-                contentType: name.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
+                contentType: name.endsWith('.wasm') ? 'application/wasm'
+                    : /\.m?js$/.test(name) ? 'text/javascript' : 'application/octet-stream',
                 headers: { 'access-control-allow-origin': '*' }
             });
         });
@@ -92,6 +94,11 @@ async function main() {
         await context.setOffline(true);
         await page.reload();
         await state('ready');
+        const neural = await page.evaluate(async () => {
+            await AiDocDetector.init();
+            return { point: !!AiDocDetector.pointSession, t8: !!AiDocDetector.t8Session };
+        });
+        assert.deepEqual(neural, { point: true, t8: true }, 'Both neural models must initialize after a cold offline reload');
         const text = await page.evaluate(async () => {
             const canvas = document.createElement('canvas');
             canvas.width = 1300;
@@ -179,7 +186,7 @@ for slide, dimensions in zip(deck.slides, ((1300, 440), (120, 360))):
     assert pic.top + pic.height <= deck.slide_height
 `, slidePath], { stdio: 'inherit' });
         assert.equal(outgoingWhileOffline, 0);
-        console.log('Offline package retry, cold restart, Bengali + English OCR, searchable PDF and selected-document Word and PowerPoint exports verified.');
+        console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and selected-document Word and PowerPoint exports verified.');
     } finally {
         await browser.close();
         fs.rmSync(tempDir, { recursive: true, force: true });

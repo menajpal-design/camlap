@@ -1,4 +1,4 @@
-/* Cam Lab browser-local app shell and optional OCR/PDF assets. */
+/* Cam Lab browser-local app shell and optional OCR/PDF and page detection assets. */
 (() => {
     const button = document.getElementById('camlab-offline-prepare');
     const status = document.getElementById('camlab-offline-status');
@@ -32,13 +32,17 @@
             workerBlobURL: false
         };
     };
-    window.CamLabOffline = { ocrPaths: getPaths };
+    window.CamLabOffline = {
+        ocrPaths: getPaths,
+        neuralRuntimePath: () => hasWorker && navigator.serviceWorker.controller
+            ? new URL('__camlab_ocr/', scope).href : null
+    };
 
     const render = ({ ready }) => {
         status.dataset.state = ready ? 'ready' : 'shell-ready';
         status.textContent = ready
-            ? 'অফলাইনে Cam Lab, বাংলা–ইংরেজি OCR ও PDF প্রস্তুত।'
-            : 'Cam Lab অফলাইনে খুলবে। OCR ও PDF-এর প্রথম ডাউনলোডে ইন্টারনেট লাগবে।';
+            ? 'অফলাইনে Cam Lab, পেজের সীমানা শনাক্তকরণ, বাংলা–ইংরেজি OCR ও PDF প্রস্তুত।'
+            : 'Cam Lab অফলাইনে খুলবে। পেজ শনাক্তকরণ, OCR ও PDF-এর প্রথম ডাউনলোডে ইন্টারনেট লাগবে।';
         button.disabled = ready || !navigator.onLine;
     };
 

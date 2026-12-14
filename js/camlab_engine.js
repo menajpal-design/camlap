@@ -455,31 +455,32 @@ class CamLabEngine {
     /**
      * Start new document from an image src with Hybrid Neural AI + Classical Corner Detection
      */
-    startNewScan(imageSrc, callback) {
+    startNewScan(imageSrc, callback, signal) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
+        img.onerror = () => { if (!signal?.aborted) callback?.(false); };
         img.onload = async () => {
+            if (signal?.aborted) return;
+            if (!img.width || !img.height || img.width * img.height > CAMLAB_MAX_INPUT_PIXELS) {
+                callback?.(false);
+                return;
+            }
+            const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
+            let corners;
+            if (autoCropEnabled && window.AiDocDetector?.isReady()) {
+                try {
+                    const result = await window.AiDocDetector.detectCorners(img, true);
+                    if (result?.detected && result.corners?.length === 8) corners = result.corners;
+                } catch (_) {}
+            }
+            if (signal?.aborted) return;
+            // Publish image and geometry together only for the current crop session.
             this.currentImage = img;
             this.cropRotation = 0;
-            const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
-            if (autoCropEnabled) {
-                let aiFound = false;
-                if (window.AiDocDetector && window.AiDocDetector.isReady()) {
-                    try {
-                        const aiRes = await window.AiDocDetector.detectCorners(img, true);
-                        if (aiRes && aiRes.detected && aiRes.corners && aiRes.corners.length === 8) {
-                            this.cropPoints = aiRes.corners;
-                            aiFound = true;
-                        }
-                    } catch (_) {}
-                }
-                if (!aiFound) {
-                    this.autoDetectCrop();
-                }
-            } else {
-                this.fullPageCrop();
-            }
-            if (callback) callback();
+            if (corners) this.cropPoints = corners;
+            else if (autoCropEnabled) this.autoDetectCrop();
+            else this.fullPageCrop();
+            callback?.(true);
         };
         img.src = imageSrc;
     }
@@ -501,7 +502,7 @@ class CamLabEngine {
      * Fully Automatic Pipeline: Detects Corners (Neural AI primary + Classical fallback),
      * Perspective-Crops with foreshortening correction, and Applies Magic/Auto Shadow Removal.
      */
-    autoProcessAndCropImage(imageSrc, callback, preDetectedCorners = null) {
+    autoProcessAndCropImage(imageSrc, callback, preDetectedCorners = null, { signal, strict = false } = {}) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onerror = () => {
@@ -510,6 +511,11 @@ class CamLabEngine {
         };
         img.onload = async () => {
             try {
+                if (signal?.aborted) return;
+                if (!img.width || !img.height || img.width * img.height > CAMLAB_MAX_INPUT_PIXELS) {
+                    callback?.(null);
+                    return;
+                }
                 const autoCropEnabled = localStorage.getItem('camlab_auto_crop') !== 'false';
                 const defFilter = localStorage.getItem('camlab_default_filter') || 'magic';
                 let warped = null;
@@ -530,6 +536,7 @@ class CamLabEngine {
                             }
                         } catch (_) {}
                     }
+                    if (signal?.aborted) return;
                     if (!corners8 || corners8.length < 8) {
                         try {
                             corners8 = ImageProcessor.detectDocumentCorners(img);
@@ -581,6 +588,7 @@ class CamLabEngine {
                 if (callback) callback(warped);
             } catch (err) {
                 console.error('Error auto-processing image:', err);
+                if (strict || signal?.aborted) { callback?.(null); return; }
                 const fallbackCanvas = document.createElement('canvas');
                 fallbackCanvas.width = img.width;
                 fallbackCanvas.height = img.height;
@@ -632,7 +640,7 @@ class CamLabEngine {
     /**
      * Rotate current crop image by 90 degrees
      */
-    rotateCropImage() {
+    rotateCropImage(shouldApply = () => true, onReady = () => {}) {
         if (!this.currentImage) return;
 
         const src = this.currentImage;
@@ -647,8 +655,10 @@ class CamLabEngine {
 
         const newImg = new Image();
         newImg.onload = () => {
+            if (!shouldApply()) return;
             this.currentImage = newImg;
             this.setupInitial8CropPoints(newImg.width, newImg.height);
+            onReady();
         };
         newImg.src = rotCanvas.toDataURL('image/jpeg', 0.95);
     }
@@ -954,11 +964,17 @@ class CamLabEngine {
      * Book Scanner: Auto-detect & perspective-crop the outer book boundary first,
      * then split into 2 pages (Left & Right) with center spine gutter trim and Magic Color
      */
-    splitBookPages(imageSrc, callback, preDetectedCorners = null) {
+    splitBookPages(imageSrc, callback, preDetectedCorners = null, { signal } = {}) {
         const img = new Image();
         img.crossOrigin = 'anonymous';
+        img.onerror = () => callback?.(null, null);
         img.onload = async () => {
             try {
+                if (signal?.aborted) return;
+                if (!img.width || !img.height || img.width * img.height > CAMLAB_MAX_INPUT_PIXELS) {
+                    callback?.(null, null);
+                    return;
+                }
                 let corners8 = preDetectedCorners;
                 if ((!corners8 || corners8.length < 8) && window.AiDocDetector && window.AiDocDetector.isReady()) {
                     try {
@@ -968,6 +984,7 @@ class CamLabEngine {
                         }
                     } catch (_) {}
                 }
+                if (signal?.aborted) return;
                 if (!corners8 || corners8.length < 8) {
                     try {
                         corners8 = ImageProcessor.detectDocumentCorners(img);
@@ -1041,6 +1058,7 @@ class CamLabEngine {
                 if (callback) callback(leftCanvas, rightCanvas);
             } catch (err) {
                 console.error('Error splitting book pages:', err);
+                callback?.(null, null);
             }
         };
         img.src = imageSrc;

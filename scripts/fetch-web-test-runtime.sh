@@ -21,4 +21,7 @@ aca1229639fc9907d86f96e825955a2b7c5716d17f3bc3acd71f9c7ab66181fc worker.min.js h
 8f04aa0cc81e7bde33f80e92fa01a7a665f0b4884d098acf5de9c7104a11dfaa tesseract-core-lstm.wasm.js https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/tesseract-core-lstm.wasm.js
 a7c1fd170b796d6b8d01b401d4bfcc54409f47b313a200e9e3756ce20d742725 ben.traineddata.gz https://cdn.jsdelivr.net/npm/@tesseract.js-data/ben/4.0.0_best_int/ben.traineddata.gz
 45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91 eng.traineddata.gz https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz
+6c5e8696a7993c8af6bbf7666a8acf7f3179165939d9dba459506a59c178061a ort.min.js https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js
+d870a377322c3053fb97432d548423f165dd15e2af232947592fc07b0d2f3639 ort-wasm-simd-threaded.mjs https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort-wasm-simd-threaded.mjs
+1bf0b9ed7ad025cf9ca88ce6da29e54df3f128a169f8241d71823e81f078d578 ort-wasm-simd-threaded.wasm https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort-wasm-simd-threaded.wasm
 ASSETS

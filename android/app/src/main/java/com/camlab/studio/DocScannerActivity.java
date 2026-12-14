@@ -41,12 +41,14 @@ import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Full camlab Document Detail, Enhance & Multi-page Editor backed by DocumentStore.
@@ -104,6 +106,42 @@ public class DocScannerActivity extends AppCompatActivity {
     private final Map<Integer, Button> filterButtons = new LinkedHashMap<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final OrderedScanImport scanImports = new OrderedScanImport();
+    private Future<?> importWorker;
+    private View importPanel;
+    private TextView importStatus;
+
+    private static final class ImportedPage {
+        final Bitmap original, raw, filtered;
+        ImportedPage(Bitmap original, Bitmap raw, Bitmap filtered) {
+            this.original = original;
+            this.raw = raw;
+            this.filtered = filtered;
+        }
+    }
+
+    private static final class ImageImport {
+        final OrderedScanImport.Ticket ticket;
+        final List<String> uris, quads;
+        final boolean bookSplit, crop;
+        final int filter;
+        final float brightness, contrast;
+        final String autoAction;
+
+        ImageImport(OrderedScanImport.Ticket ticket, List<String> uris, List<String> quads,
+                    boolean bookSplit, boolean crop, int filter, float brightness,
+                    float contrast, String autoAction) {
+            this.ticket = ticket;
+            this.uris = uris;
+            this.quads = quads;
+            this.bookSplit = bookSplit;
+            this.crop = crop;
+            this.filter = filter;
+            this.brightness = brightness;
+            this.contrast = contrast;
+            this.autoAction = autoAction;
+        }
+    }
 
     private ActivityResultLauncher<Intent> cameraLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
@@ -140,6 +178,9 @@ public class DocScannerActivity extends AppCompatActivity {
         moreTools = findViewById(R.id.doc_more_tools);
         previewProgress = findViewById(R.id.doc_editor_progress);
         editorStatus = findViewById(R.id.doc_editor_status);
+        importPanel = findViewById(R.id.doc_import_panel);
+        importStatus = findViewById(R.id.tv_doc_import_status);
+        findViewById(R.id.btn_doc_cancel_import).setOnClickListener(v -> cancelActiveImport(true));
 
         filterButtons.put(0, findViewById(R.id.btn_filter_orig));
         filterButtons.put(6, findViewById(R.id.btn_filter_auto));
@@ -337,6 +378,10 @@ public class DocScannerActivity extends AppCompatActivity {
     }
 
     private void leaveEditor() {
+        if (scanImports.isActive()) {
+            cancelActiveImport(true);
+            return;
+        }
         if (previewProgress.getVisibility() == View.VISIBLE) {
             Toast.makeText(this, "এডিট শেষ হওয়া পর্যন্ত অপেক্ষা করুন", Toast.LENGTH_SHORT).show();
             return;
@@ -388,6 +433,8 @@ public class DocScannerActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("➕ নতুন পেজ যোগ করুন")
                 .setItems(opts, (d, which) -> {
+                    cancelActiveImport(false);
+                    pendingAutoAction = null;
                     if (which == 0) checkCameraAndLaunch();
                     else if (which == 1) galleryLauncher.launch("image/*");
                     else pdfImportLauncher.launch("application/pdf");
@@ -871,10 +918,8 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
-    private void runPendingAutoActionIfNeeded() {
-        if (pendingAutoAction == null || pendingAutoAction.isEmpty() || filteredPages.isEmpty()) return;
-        String action = pendingAutoAction;
-        pendingAutoAction = null;
+    private void runImportAutoAction(String action) {
+        if (action == null || action.isEmpty() || filteredPages.isEmpty()) return;
         if ("erase_hw".equals(action)) {
             eraseHandwritingOnCurrentPage();
         } else if ("moire".equals(action)) {
@@ -893,23 +938,26 @@ public class DocScannerActivity extends AppCompatActivity {
     }
 
     private void importPdfUri(Uri uri) {
-        Toast.makeText(this, "📄 PDF পেজ লোড হচ্ছে...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
+        OrderedScanImport.Ticket ticket = beginImport(1, "PDF পেজ পড়া হচ্ছে…");
+        pendingAutoAction = null;
+        importWorker = executor.submit(() -> {
+            if (!scanImports.isCurrent(ticket)) return;
             List<Bitmap> rendered = NativePdfUtils.renderPdfPagesFromUri(this, uri);
-            if (rendered.isEmpty()) {
-                runOnUiThread(() -> Toast.makeText(this, "PDF পড়া যায়নি", Toast.LENGTH_SHORT).show());
-                return;
-            }
+            if (!scanImports.isCurrent(ticket)) return;
             runOnUiThread(() -> {
+                if (!canAcceptImport(ticket)) return;
+                List<ImportedPage> pages = new ArrayList<>();
                 for (Bitmap b : rendered) {
-                    uncroppedPages.add(b);
-                    rawPages.add(b);
-                    filteredPages.add(b);
+                    if (b != null) pages.add(new ImportedPage(b, b, b));
                 }
-                currentPageIdx = filteredPages.size() - 1;
-                dirty = true;
-                refreshPreview();
-                Toast.makeText(this, "✅ " + rendered.size() + "টি PDF পেজ ইমপোর্ট হয়েছে!", Toast.LENGTH_SHORT).show();
+                if (scanImports.accept(ticket, 0, pages.size()) == null) return;
+                appendImportedPages(pages);
+                finishImport(ticket);
+                String info = pages.isEmpty() ? "PDF পড়া যায়নি"
+                        : pages.size() + "টি PDF পেজ যুক্ত হয়েছে";
+                // PdfRenderer returns at most the first 30 pages; don't imply whole-file import.
+                if (pages.size() == 30) info += " · প্রথম ৩০ পেজ পর্যন্ত";
+                Toast.makeText(this, info, Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -929,81 +977,135 @@ public class DocScannerActivity extends AppCompatActivity {
     }
 
     private void loadBatchUriPages(List<String> uriStrings, List<String> quadStrings, boolean bookSplit) {
-        executor.execute(() -> {
-            int added = 0;
-            for (int i = 0; i < uriStrings.size(); i++) {
-                String s = uriStrings.get(i);
-                Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, Uri.parse(s), 1600);
-                if (bmp == null) continue;
-                PointF[] hintQuad = (quadStrings != null && i < quadStrings.size())
-                        ? NativeImageUtils.parseQuad(quadStrings.get(i)) : null;
-                Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDocWithHint(bmp, hintQuad) : bmp;
-                if (bookSplit) {
-                    Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
-                    for (Bitmap h : halves) {
-                        Bitmap proc = processBitmap(h);
-                        runOnUiThread(() -> {
-                            uncroppedPages.add(h);
-                            rawPages.add(h);
-                            filteredPages.add(proc);
-                        });
-                        added++;
-                    }
-                } else {
-                    Bitmap proc = processBitmap(cropped);
-                    runOnUiThread(() -> {
-                        uncroppedPages.add(bmp);
-                        rawPages.add(cropped);
-                        filteredPages.add(proc);
-                    });
-                    added++;
-                }
+        if (uriStrings.isEmpty()) return;
+        // Snapshot the capture choices. Changes to editor controls cannot affect a running import.
+        List<String> sources = new ArrayList<>(uriStrings);
+        List<String> quads = quadStrings == null ? Collections.emptyList() : new ArrayList<>(quadStrings);
+        OrderedScanImport.Ticket ticket = beginImport(sources.size(), "স্ক্যান পেজ পড়া হচ্ছে…");
+        String autoAction = pendingAutoAction;
+        pendingAutoAction = null;
+        ImageImport job = new ImageImport(ticket, sources, quads, bookSplit, autoCropPref,
+                currentFilterMode, currentBrightness, currentContrast, autoAction);
+        enqueueImportSource(job, 0);
+    }
+
+    private void loadUriPage(Uri uri, PointF[] hintQuad, boolean bookSplit) {
+        loadBatchUriPages(Collections.singletonList(uri.toString()),
+                Collections.singletonList(NativeImageUtils.serializeQuad(hintQuad)), bookSplit);
+    }
+
+    private OrderedScanImport.Ticket beginImport(int inputs, String status) {
+        cancelActiveImport(false);
+        OrderedScanImport.Ticket ticket = scanImports.begin(inputs);
+        importStatus.setText(status);
+        importPanel.setVisibility(View.VISIBLE);
+        return ticket;
+    }
+
+    private boolean canAcceptImport(OrderedScanImport.Ticket ticket) {
+        return !isFinishing() && !isDestroyed() && scanImports.isCurrent(ticket);
+    }
+
+    private void enqueueImportSource(ImageImport job, int index) {
+        // Schedule the next source only after the UI accepted this one. At most one
+        // source (two pages for a spread) can be waiting for the editor to commit it.
+        importWorker = executor.submit(() -> {
+            if (!scanImports.isCurrent(job.ticket)) return;
+            List<ImportedPage> pages;
+            try {
+                pages = prepareImportSource(job, index);
+            } catch (RuntimeException failure) {
+                pages = Collections.emptyList();
             }
-            final int totalAdded = added;
+            if (!scanImports.isCurrent(job.ticket)) return;
+            List<ImportedPage> prepared = pages;
             runOnUiThread(() -> {
-                if (!filteredPages.isEmpty()) currentPageIdx = filteredPages.size() - 1;
-                dirty = true;
-                refreshPreview();
-                saveToStore(false);
-                Toast.makeText(this, "✅ " + totalAdded + "টি পেজ যুক্ত ও সংরক্ষিত হয়েছে!", Toast.LENGTH_SHORT).show();
-                runPendingAutoActionIfNeeded();
+                if (!canAcceptImport(job.ticket)) return;
+                OrderedScanImport.Summary accepted = scanImports.accept(job.ticket, index, prepared.size());
+                if (accepted == null) return;
+                appendImportedPages(prepared);
+                importStatus.setText(accepted.processed + "/" + accepted.sources + " ইনপুট দেখা হয়েছে"
+                        + (accepted.failed == 0 ? "" : " · " + accepted.failed + " ব্যর্থ"));
+                if (accepted.unprocessed > 0) {
+                    enqueueImportSource(job, index + 1);
+                } else {
+                    finishImport(job.ticket);
+                    String info = accepted.pages + "টি পেজ যুক্ত হয়েছে";
+                    if (accepted.failed > 0) info += " · " + accepted.failed + "টি ছবি পড়া যায়নি";
+                    Toast.makeText(this, info, Toast.LENGTH_LONG).show();
+                    if (accepted.pages > 0 && job.autoAction != null && !job.autoAction.isEmpty()) {
+                        currentPageIdx = filteredPages.size() - 1;
+                        refreshPreview();
+                        runImportAutoAction(job.autoAction);
+                    }
+                }
             });
         });
     }
 
-    private void loadUriPage(Uri uri, PointF[] hintQuad, boolean bookSplit) {
-        executor.execute(() -> {
-            Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 1600);
-            if (bmp == null) return;
-            Bitmap cropped = autoCropPref ? NativeImageUtils.autoPerspectiveCropDocWithHint(bmp, hintQuad) : bmp;
-            if (bookSplit) {
-                Bitmap[] halves = NativeImageUtils.splitBookPages(cropped);
-                runOnUiThread(() -> {
-                    for (Bitmap h : halves) {
-                        uncroppedPages.add(h);
-                        rawPages.add(h);
-                        filteredPages.add(processBitmap(h));
-                    }
-                    currentPageIdx = filteredPages.size() - 1;
-                    dirty = true;
-                    refreshPreview();
-                    saveToStore(false);
-                    runPendingAutoActionIfNeeded();
-                });
-                return;
-            }
-            Bitmap proc = processBitmap(cropped);
-            runOnUiThread(() -> {
-                uncroppedPages.add(bmp);
-                rawPages.add(cropped);
-                filteredPages.add(proc);
-                currentPageIdx = filteredPages.size() - 1;
-                dirty = true;
-                refreshPreview();
-                saveToStore(false);
-                runPendingAutoActionIfNeeded();
-            });
-        });
+    private List<ImportedPage> prepareImportSource(ImageImport job, int index) {
+        Bitmap original = NativeImageUtils.loadBitmapSafe(this, Uri.parse(job.uris.get(index)), 1600);
+        if (original == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+        PointF[] hint = index < job.quads.size() ? NativeImageUtils.parseQuad(job.quads.get(index)) : null;
+        Bitmap cropped = job.crop ? NativeImageUtils.autoPerspectiveCropDocWithHint(original, hint) : original;
+        if (cropped == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+        Bitmap[] raw = job.bookSplit ? NativeImageUtils.splitBookPages(cropped) : new Bitmap[]{cropped};
+        List<ImportedPage> result = new ArrayList<>(raw.length);
+        for (Bitmap page : raw) {
+            if (page == null || !scanImports.isCurrent(job.ticket)) return Collections.emptyList();
+            Bitmap filtered = NativeImageUtils.applyDocFilter(page, job.filter);
+            if (filtered == null) return Collections.emptyList();
+            Bitmap processed = NativeImageUtils.adjustBrightnessContrast(filtered, job.brightness, job.contrast);
+            if (processed == null) return Collections.emptyList();
+            result.add(new ImportedPage(job.bookSplit ? page : original, page, processed));
+        }
+        return result;
+    }
+
+    private void appendImportedPages(List<ImportedPage> pages) {
+        if (pages.isEmpty()) return;
+        boolean empty = filteredPages.isEmpty();
+        for (ImportedPage page : pages) {
+            // Keep uncropped pixels available for the editor's crop action and never modify source URIs.
+            uncroppedPages.add(page.original);
+            rawPages.add(page.raw);
+            filteredPages.add(page.filtered);
+        }
+        if (empty) currentPageIdx = 0;
+        dirty = true;
+        // Avoid rebuilding thumbnail strips for every added page. The first and last commits
+        // refresh the strip; the import status announces individual source progress meanwhile.
+        if (empty) refreshPreview();
+    }
+
+    private void finishImport(OrderedScanImport.Ticket ticket) {
+        OrderedScanImport.Summary completed = scanImports.finish(ticket);
+        if (completed == null) return;
+        importWorker = null;
+        importPanel.setVisibility(View.GONE);
+        if (completed.pages > 0) {
+            refreshPreview();
+            saveToStore(false);
+        }
+    }
+
+    private void cancelActiveImport(boolean tellUser) {
+        OrderedScanImport.Summary cancelled = scanImports.cancel();
+        if (cancelled == null) return;
+        if (importWorker != null) importWorker.cancel(false);
+        importWorker = null;
+        importPanel.setVisibility(View.GONE);
+        // Completed pages remain in the current document; unfinished jobs cannot publish more pages.
+        if (cancelled.pages > 0) {
+            refreshPreview();
+            saveToStore(false);
+        }
+        if (tellUser) {
+            String info = "ইমপোর্ট থামানো হয়েছে · " + cancelled.pages + "টি পেজ রাখা হয়েছে";
+            if (cancelled.failed > 0) info += " · " + cancelled.failed + "টি ইনপুট ব্যর্থ";
+            if (cancelled.unprocessed > 0) info += " · " + cancelled.unprocessed + "টি ইনপুট যোগ হয়নি";
+            Toast.makeText(this, info, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openInteractiveCropDialog() {
@@ -1683,7 +1785,10 @@ public class DocScannerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
+        // Invalidate without publishing UI or writing to storage while tearing down the editor.
+        scanImports.cancel();
+        if (importWorker != null) importWorker.cancel(false);
         executor.shutdown();
+        super.onDestroy();
     }
 }

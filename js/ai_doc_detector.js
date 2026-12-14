@@ -27,10 +27,8 @@ class AiDocDetector {
 
     static workCanvas256 = null;
     static workCtx256 = null;
-    static inputBuf256 = null;
     static workCanvas320 = null;
     static workCtx320 = null;
-    static inputBuf320 = null;
 
     static isReady() {
         return Boolean(this.sa24Session || this.t8Session || this.pointSession || this.u2netSession);
@@ -41,7 +39,7 @@ class AiDocDetector {
             try {
                 const cache = await caches.open('camlab-ai-models-v2');
                 let resp = await cache.match(url);
-                if (!resp) {
+                if (!resp && navigator.onLine) {
                     resp = await fetch(url, { mode: 'cors' });
                     if (resp && resp.ok) {
                         cache.put(url, resp.clone()).catch(() => {});
@@ -52,6 +50,7 @@ class AiDocDetector {
                 }
             } catch (_) {}
         }
+        if (!navigator.onLine) throw new Error('Optional model unavailable offline');
         const resp = await fetch(url);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         return new Uint8Array(await resp.arrayBuffer());
@@ -67,7 +66,8 @@ class AiDocDetector {
         this.initPromise = (async () => {
             try {
                 if (ort.env && ort.env.wasm) {
-                    ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
+                    ort.env.wasm.wasmPaths = window.CamLabOffline?.neuralRuntimePath() ||
+                        'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
                     ort.env.wasm.numThreads = 1;
                     ort.env.wasm.simd = true;
                 }
@@ -154,14 +154,16 @@ class AiDocDetector {
                 this.workCanvas256.width = sz;
                 this.workCanvas256.height = sz;
                 this.workCtx256 = this.workCanvas256.getContext('2d', { willReadFrequently: true });
-                this.inputBuf256 = new Float32Array(3 * sz * sz);
             }
 
             this.workCtx256.drawImage(sourceEl, 0, 0, sz, sz);
-            const rgba = this.workCtx256.getImageData(0, 0, sz, sz).data;
+            const frame = this.workCtx256.getImageData(0, 0, sz, sz);
+            const rgba = frame.data;
             const plane = sz * sz;
             const inv255 = 1.0 / 255.0;
-            const buf = this.inputBuf256;
+            // Inference awaits WASM; other callers may submit another frame
+            // before all models have consumed the tensor for this one.
+            const buf = new Float32Array(3 * plane);
             for (let i = 0, p = 0; i < plane; i++, p += 4) {
                 buf[i] = rgba[p + 2] * inv255;             // B
                 buf[plane + i] = rgba[p + 1] * inv255;     // G
@@ -242,8 +244,32 @@ class AiDocDetector {
             if (!winner) return null;
 
             let q = winner.quad;
-            if (typeof ImageProcessor !== 'undefined' && typeof ImageProcessor.refineQuadSubPixel === 'function') {
-                q = ImageProcessor.refineQuadSubPixel(sourceEl, q) || q;
+            let engine = winner.engine;
+            if (typeof ImageProcessor !== 'undefined') {
+                // A neural corner can drift inward under perspective even at
+                // high document-presence confidence. Verify against the pixels
+                // of the same frame, not the live camera's current frame.
+                const snapshot = document.createElement('canvas');
+                snapshot.width = snapshot.height = sz;
+                snapshot.getContext('2d').putImageData(frame, 0, 0);
+                if (typeof ImageProcessor.refineQuadSubPixel === 'function') {
+                    q = ImageProcessor.refineQuadSubPixel(snapshot, q) || q;
+                }
+                const neuralSupport = this._boundarySupport(q, rgba, sz);
+                if (neuralSupport < 0.65 && typeof ImageProcessor.detectDocumentCorners === 'function') {
+                    const estimate = ImageProcessor.detectDocumentCorners(snapshot, true);
+                    if (estimate?.detected && estimate.sidesFound === 4) {
+                        const candidate = ['tl', 'tr', 'br', 'bl'].map(id => estimate.corners.find(c => c.id === id))
+                            .map(c => c && ({ x: c.x / sz, y: c.y / sz }));
+                        const closeToNeural = candidate.every((c, i) => c &&
+                            Math.hypot(c.x - q[i].x, c.y - q[i].y) <= 0.18);
+                        if (closeToNeural && this._orderAndValidate(candidate) &&
+                            this._boundarySupport(candidate, rgba, sz) >= Math.max(0.7, neuralSupport + 0.25)) {
+                            q = candidate;
+                            engine += ' + edge verification';
+                        }
+                    }
+                }
             }
             const tl = { x: Math.round(q[0].x * srcW), y: Math.round(q[0].y * srcH) };
             const tr = { x: Math.round(q[1].x * srcW), y: Math.round(q[1].y * srcH) };
@@ -253,7 +279,7 @@ class AiDocDetector {
             return {
                 detected: true,
                 confidence: winner.confidence,
-                engine: winner.engine,
+                engine,
                 corners: [
                     { x: tl.x, y: tl.y, id: 'tl' },
                     { x: Math.round((tl.x + tr.x) / 2), y: Math.round((tl.y + tr.y) / 2), id: 't' },
@@ -279,13 +305,12 @@ class AiDocDetector {
                 this.workCanvas320.width = sz;
                 this.workCanvas320.height = sz;
                 this.workCtx320 = this.workCanvas320.getContext('2d', { willReadFrequently: true });
-                this.inputBuf320 = new Float32Array(3 * sz * sz);
             }
             this.workCtx320.drawImage(sourceEl, 0, 0, sz, sz);
             const rgba = this.workCtx320.getImageData(0, 0, sz, sz).data;
             const plane = sz * sz;
             const inv255 = 1.0 / 255.0;
-            const buf = this.inputBuf320;
+            const buf = new Float32Array(3 * plane);
             for (let i = 0, p = 0; i < plane; i++, p += 4) {
                 const r = rgba[p] * inv255, g = rgba[p + 1] * inv255, b = rgba[p + 2] * inv255;
                 buf[i] = (r - 0.485) / 0.229;
@@ -349,6 +374,37 @@ class AiDocDetector {
         } catch (_) {
             return null;
         }
+    }
+
+    // Require continuity on every side, not just a few strong text strokes.
+    // Samples straddle the expected edge by at most 4 pixels on the 256px
+    // model input. The minimum side support flags an inward-shifted border.
+    static _boundarySupport(quad, rgba, size) {
+        const read = (x, y) => {
+            const px = Math.round(x), py = Math.round(y);
+            if (px < 0 || px >= size || py < 0 || py >= size) return -1;
+            const i = (py * size + px) * 4;
+            return (77 * rgba[i] + 150 * rgba[i + 1] + 29 * rgba[i + 2]) >> 8;
+        };
+        let support = 1;
+        for (let i = 0; i < 4; i++) {
+            const a = quad[i], b = quad[(i + 1) % 4];
+            const dx = (b.x - a.x) * size, dy = (b.y - a.y) * size;
+            const length = Math.hypot(dx, dy);
+            if (length < 12) return 0;
+            const nx = -dy / length * 4, ny = dx / length * 4;
+            let positive = 0, negative = 0;
+            for (let j = 1; j <= 11; j++) {
+                const t = 0.08 + 0.84 * j / 12;
+                const x = a.x * size + dx * t, y = a.y * size + dy * t;
+                const inner = read(x + nx, y + ny), outer = read(x - nx, y - ny);
+                if (inner < 0 || outer < 0) continue;
+                if (inner - outer >= 24) positive++;
+                else if (outer - inner >= 24) negative++;
+            }
+            support = Math.min(support, Math.max(positive, negative) / 11);
+        }
+        return support;
     }
 
     static _decodeHeatmaps(hm, hmW, hmH) {

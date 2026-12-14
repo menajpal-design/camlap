@@ -7,6 +7,12 @@ using CamLabDesktop;
 
 // The encoded-content fixture enters the same filesystem commit path as the application.
 // On Windows, also exercise the application's actual bitmap encoder/validator (no GUI required).
+if (args.Length == 4 && args[0] == "--restore-crash")
+{
+    RestoreTests.Crash(args[1], args[2], args[3]);
+    return;
+}
+
 if (args.Length == 3 && args[0] == "--crash")
 {
     var crashingStore = new DocumentStore(args[1]);
@@ -72,7 +78,8 @@ try
     var backupPath = Path.Combine(root, "existing.backup.json");
     var freshContext = new DocumentStore(success.RootDir);
     freshContext.ExportBackup(backupPath);
-    ExpectFailure(() => stale.RestoreBackup(backupPath), "A stale legacy restore must fail before writing pages");
+    // Backup parsing has its own test fixtures below; this stale fixture intentionally uses fake pages.
+    ExpectFailure(() => stale.RestoreBackupCore(backupPath, (_, _) => { }), "A malformed backup must fail before writing pages");
     Require(ReadPages(new DocumentStore(success.RootDir)).SequenceEqual(new[] { "fresh-1", "fresh-2" }),
         "A stale restore replaced committed pages");
 
@@ -118,6 +125,7 @@ try
         Require(ReadLegacyPage(test) == "legacy", "Abrupt stop deleted legacy data");
     }
 
+    RestoreTests.Run(root);
     if (OperatingSystem.IsWindows()) RunRealBitmapSave(root);
     Console.WriteLine("PASS: Windows vault committed complete generations only. Legacy bytes/identity survive disk faults and abrupt termination.");
     if (!OperatingSystem.IsWindows()) Console.WriteLine("Skipped System.Drawing bitmap codec assertions: Windows is required.");
