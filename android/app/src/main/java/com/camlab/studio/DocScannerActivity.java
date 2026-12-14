@@ -1816,10 +1816,23 @@ public class DocScannerActivity extends AppCompatActivity {
         filterPanel.setVisibility(chosen == filterPanel ? View.VISIBLE : View.GONE);
         adjustPanel.setVisibility(chosen == adjustPanel ? View.VISIBLE : View.GONE);
         moreTools.setVisibility(chosen == moreTools ? View.VISIBLE : View.GONE);
+        updatePageTrayForEditor();
         highlightEditorTool(R.id.btn_doc_filters, chosen == filterPanel);
         highlightEditorTool(R.id.btn_doc_adjust, chosen == adjustPanel);
         highlightEditorTool(R.id.btn_doc_more_tools, chosen == moreTools);
         if (chosen == filterPanel) refreshFilterPreviews();
+    }
+
+    private void updatePageTrayForEditor() {
+        int heightDp = getResources().getConfiguration().screenHeightDp;
+        boolean openPanel = filterPanel.getVisibility() == View.VISIBLE
+                || adjustPanel.getVisibility() == View.VISIBLE || moreTools.getVisibility() == View.VISIBLE;
+        // Keep all navigation available for multi-page scans. For one page,
+        // close the active tool panel to bring the add/reorder tray back.
+        boolean compact = heightDp > 0 && heightDp <= 520 && filteredPages.size() == 1 && !gridMode && openPanel;
+        findViewById(R.id.doc_page_tray).setVisibility(compact ? View.GONE : View.VISIBLE);
+        TextView caption = findViewById(R.id.tv_doc_editor_caption);
+        caption.setText(compact ? "CAM LAB · এডিটর · ১/১" : "CAM LAB · এডিটর");
     }
 
     private void highlightEditorTool(int id, boolean active) {
@@ -2073,6 +2086,7 @@ public class DocScannerActivity extends AppCompatActivity {
         btnGridToggle.setEnabled(true);
         currentPageIdx = Math.max(0, Math.min(filteredPages.size() - 1, currentPageIdx));
         tvCount.setText((currentPageIdx + 1) + "/" + filteredPages.size());
+        updatePageTrayForEditor();
         tvEmpty.setVisibility(View.GONE);
 
         viewerPanel.setVisibility(gridMode ? View.GONE : View.VISIBLE);

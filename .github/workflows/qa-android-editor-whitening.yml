@@ -1,0 +1,77 @@
+name: QA only - Android offline editor whitening
+on:
+  push:
+    branches: [camlab/qa-android-editor-whitening-compact]
+permissions:
+  contents: read
+jobs:
+  real-app-smoke:
+    name: Verify actual narrow Android editor whitening and save offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Check KVM and install the official AOSP emulator image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdkmanager"; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          fi
+          test -x "$sdkmanager"
+          echo "CAMLAB_QA_ANDROID_TOOLS=$(dirname "$sdkmanager")" >> "$GITHUB_ENV"
+          "$sdkmanager" --install 'emulator' 'platform-tools' 'platforms;android-34' 'build-tools;36.0.0' 'system-images;android-35;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$sdkmanager" --list_installed
+      - name: Set up offline QA image decoder
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/camlab-qa-python"
+          "$RUNNER_TEMP/camlab-qa-python/bin/pip" install Pillow==11.3.0
+      - name: Sign diagnostic x86_64 debug build from the existing app source
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/android-apk-smoke
+          python3 "$qa/smoke.py" --self-test
+          python3 scripts/fetch-native-ocr.py
+          CAMLAB_DISPOSABLE_EMULATOR_QA=1 gradle -I "$PWD/$qa/emulator-x86_64.init.gradle" -p android --no-daemon :app:assembleDebug
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Boot a fresh emulator and exercise the actual Cam Lab APK offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa=scripts/android-apk-smoke
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/camlab-app-smoke-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$CAMLAB_QA_ANDROID_TOOLS/avdmanager" create avd --name camlab_app_smoke --package 'system-images;android-35;default;x86_64' --force
+          "$emulator" -avd camlab_app_smoke -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/camlab-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          timeout 260 "$adb" -s emulator-5554 wait-for-device
+          for i in {1..60}; do
+            if test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1; then break; fi
+            sleep 3
+          done
+          test "$("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" = 1
+          "$adb" -s emulator-5554 shell wm dismiss-keyguard
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          evidence="$RUNNER_TEMP/camlab-apk-smoke-whitening"
+          timeout 480 "$RUNNER_TEMP/camlab-qa-python/bin/python" "$qa/smoke.py" --disposable-emulator --serial emulator-5554 --apk "$apk" --evidence "$evidence" --whitening
+      # No APK, captured views, fixtures, or other artifacts are uploaded by this job.
