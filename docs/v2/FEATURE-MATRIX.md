@@ -1,0 +1,28 @@
+# V2.0 feature matrix at the baseline
+
+“Tested subset” means a subset has fixture evidence; it does not mean the full requirement is done. “Partial” means shipped code exists but acceptance is incomplete. “Missing” means the requested workflow or kind of implementation was not found. No row is accepted on all three targets.
+
+| # | Requirement | Android | Web | Windows |
+|--:|---|---|---|---|
+| 1 | Professional camera | Partial: CameraX modes, live guide, editor; hardware usability pending | Partial: real browser camera and import; capability/accessibility validation pending | Missing live capture; files only |
+| 2 | Accurate real-time AI document edge | Partial: neural plus heuristic and tested stability gate; accuracy not measured | Partial: Web ONNX with availability/fallback constraints; no live accuracy benchmark | Partial: ONNX on stills, no live pipeline |
+| 3 | Automatic crop/perspective | Partial: detection and four-point warp, manual correction | Partial: neural/classical detector and editable corners/warp | Partial: manual quad warp; quick path uses a separate rectangle heuristic |
+| 4 | Magic Color | Tested subset: native whitening synthetic shadows, faint strokes and stamps | Partial: enhancement algorithms; equivalent color/ink fixture acceptance missing | Partial: illumination/contrast pipeline, no preservation fixture |
+| 5 | Full-resolution HD | Partial: import/processing caps; preview and original requirements not assured | Partial: canvas cap/downsampling; original pixels not assured | Partial: source downscaled, working JPG saved |
+| 6 | Shadows/fingers/manual repair | Partial: shadows and manual tools; no verified finger-aware repair | Partial: heuristic paint/repair and correction; no reliable occlusion masking | Partial: shadow/filter and erasing; no finger repair workflow |
+| 7 | Fast asynchronous batch | Partial: CameraX batch and tested gate; end-to-end memory/throughput pending | Partial: batch/pipelines; source I/O and mobile memory limits | Partial: multi-file batch; synchronous UI paths, no bounded capture queue |
+| 8 | Advanced offline Bengali/English OCR | Tested subset: actual bundled languages, native OCR path, PDF text-layer fixture | Tested subset: genuine disconnected Chromium Bengali/English recognition and searchable export after provisioning | Tested subset: bundled assets and independently validated text-layer output; Windows OCR/UI offline verification still needed |
+| 9 | Layout-preserving editable DOCX | Tested subset: native editable document; layout reconstruction not present | Tested subset: editable Unicode DOCX; layout reconstruction not present | Tested subset: editable text DOCX; no layout fidelity |
+| 10 | Table structure/editable XLSX | Tested subset: real editable cells; no verified geometry/spans | Tested subset: actual XLSX cells; no robust table structure recognition | Tested subset: real XLSX row/text; no table boundaries |
+| 11 | Multilingual AI translation | Missing | Missing AI; small fixed glossary is not translation | Missing |
+| 12 | AI document restoration | Missing learned restoration; heuristic restoration exists | Partial: heuristic restoration, no validated neural document restoration | Partial: histogram/denoise and FX, not learned restoration |
+| 13 | AI object detection/counting | Partial: actual heuristic count and hand correction, not learned detection | Partial: components/manual markers, not general ML | Partial: contours and manual centroid edit, not ML |
+| 14 | Professional PDF editor | Partial: scanner PDF and page tooling; structural fidelity not established | Partial: export and selected tools; library PDF import placeholder confirmed | Partial: scanned-bitmap editing and PDF copy/open, not PDF-native |
+| 15 | Book splitting/dewarp | Partial: split/heuristic dewarp; curved/corrected page test missing | Partial: split/heuristic dewarp; no independent quality fixture | Partial: fixed split + heuristic dewarp |
+| 16 | Accurate ID front/back | Tested subset: one/two-side exact digital layout; phone/printer pending | Partial: front/back tool; digital/physical fidelity unresolved | Partial: front/back exists; baseline slot is oversized |
+| 17 | Passport face/clothes/colors/size/DPI/file cap | Partial: local cutout and custom size/color; no configurable cap or representative portrait validation | Partial: render/change background and size tooling; full identity/cap guarantees missing | Partial: local heuristic matte and preset colors; no exact output metadata/cap verification |
+| 18 | Custom A4 and last-used settings | Tested subset: four copies and equal spacing, PDF no silent shrink; adjustable margins and physical test missing | Partial: layout options and cut lines; scale/overflow/recall verification missing | Partial: orientation and fixed marks/margins; silent shrink and no persistence |
+| 19 | Signature transparent PNG | Partial: signature drawing/composite; standalone reusable alpha PNG path not accepted | Partial: signature canvas/composite; standalone precise alpha workflow not verified | Partial: drawing/composite, no standalone alpha PNG |
+| 20 | PDF annotations | Partial: image markup; standard editable PDF annotations not verified | Partial: raster/overlay tools; standard PDF annotation persistence absent | Partial: raster markup; PDF-native annotations absent |
+
+For source file/line references, tests and exact limitations, see the platform reports linked from [Phase 1](README.md).

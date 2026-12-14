@@ -1,0 +1,12 @@
+# Cam Lab V2.0 — Phase 1
+
+This records the existing product against the 20 requested features. It is not a V2.0 release. It also separates features implemented in source from behavior demonstrated in automated tests. Tests do not imply full feature parity or validate physical devices.
+
+- [20-feature matrix](FEATURE-MATRIX.md)
+- [Implementation and acceptance checklist](CHECKLIST.md)
+- [Exact-commit baseline and regression evidence](BASELINE.md)
+- [Architecture, storage and migration constraints](ARCHITECTURE.md)
+- [Model and licensing inventory](MODELS.md)
+- Platform evidence: [Android](android.md), [Web](web.md), [Windows](desktop.md).
+
+**Highest priority:** protect existing documents before increasing batch size or allowing destructive edits. Eliminate sample/placeholder results for real imports, make failed writes visible, test immutable originals and rollback, and qualify release signing and asset provenance. Follow the requested capture → quality → recognition → tools → integration sequence, with storage safety and honest capability labels as prerequisites rather than scope to defer.

@@ -2,7 +2,7 @@ name: Verify Cam Lab offline builds
 
 on:
   push:
-    branches: [main, 'camlab/offline-parity*']
+    branches: [main, 'camlab/offline-parity*', 'camlab/v2-upgrade']
   pull_request:
     branches: [main]
     paths:
