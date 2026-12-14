@@ -6,6 +6,8 @@
   <ItemGroup>
     <Compile Include="../../PdfStickyNote.cs" Link="PdfStickyNote.cs" />
     <Compile Include="../../PdfRegionHighlight.cs" Link="PdfRegionHighlight.cs" />
+    <Compile Include="../../PdfHighlightSnapshot.cs" Link="PdfHighlightSnapshot.cs" />
+    <Compile Include="../../PdfPreviewGeometry.cs" Link="PdfPreviewGeometry.cs" />
     <PackageReference Include="PDFsharp" Version="[6.2.4]" />
   </ItemGroup>
 </Project>

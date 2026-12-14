@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <!-- The SDK projection is compile-time only. The optional raster view has a separate runtime gate. -->
+    <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
+    <DefineConstants Condition="'$(PdfPreviewSmoke)' == 'true'">$(DefineConstants);PDF_PREVIEW_SMOKE</DefineConstants>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

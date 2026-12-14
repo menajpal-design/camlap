@@ -3,6 +3,46 @@ using PdfSharp.Pdf.IO;
 using System.Security.Cryptography;
 
 static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+if (args[0] == "--preview-policy")
+{
+    string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf");
+    byte[] bytes = File.ReadAllBytes(sourcePath);
+    string outside = Path.Combine(folder, "snapshot-mutation.pdf");
+    File.Copy(sourcePath, outside);
+    var snapshot = PdfHighlightSnapshot.Capture(outside, PdfStickyNote.MaxBytes);
+    File.WriteAllText(outside, "Changed after snapshot, not a PDF.");
+    using var initial = snapshot.OpenRead();
+    using var document = PdfStickyNote.OpenForCopy(initial);
+    if (document.PageCount != 2 || !PdfStickyNote.IsSelfContainedForPreview(document))
+        throw new Exception("Valid captured PDF could not be vetted for preview.");
+    using (var again = snapshot.OpenRead())
+    {
+        byte[] loaded = new byte[bytes.Length];
+        again.ReadExactly(loaded);
+        if (again.CanWrite || !loaded.SequenceEqual(bytes)) throw new Exception("Preview and validated bytes were not the same unmodifiable snapshot.");
+    }
+    var geometry = PdfStickyNote.GetHighlightPageGeometry(document, 2);
+    var shape = PdfPreviewGeometry.Size(geometry.Width, geometry.Height);
+    if (shape != (817, 960)) throw new Exception("Unexpected crop fit shape.");
+    byte[] header = new byte[24];
+    new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(header, 0);
+    "IHDR"u8.CopyTo(header.AsSpan(12));
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(16), (uint)shape.Width);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(20), (uint)shape.Height);
+    PdfPreviewGeometry.ValidatePngHeader(header, shape.Width, shape.Height);
+    try { PdfPreviewGeometry.ValidatePngHeader(header, 1, 1); throw new Exception("Wrong PNG viewport was accepted."); }
+    catch (InvalidDataException) { }
+    try { PdfPreviewGeometry.Size(3500, 200); throw new Exception("Excessive page geometry was accepted."); }
+    catch (NotSupportedException) { }
+    try { PdfHighlightSnapshot.Capture(sourcePath, bytes.Length - 1); throw new Exception("Oversize input accepted."); }
+    catch (InvalidDataException) { }
+    using (var external = File.OpenRead(Path.Combine(folder, "preview-external.pdf")))
+    using (var externalDoc = PdfStickyNote.OpenForCopy(external))
+        if (PdfStickyNote.IsSelfContainedForPreview(externalDoc)) throw new Exception("External reference did not fall back to schematic.");
+    if (!File.ReadAllBytes(sourcePath).SequenceEqual(bytes)) throw new Exception("Source changed during preview preparation.");
+    Console.WriteLine("Immutable same-bytes snapshot, PNG bounds, crop fit, and external-reference fallback passed.");
+    return;
+}
 if (args[0] == "--highlight")
 {
     string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf"),
