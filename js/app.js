@@ -3723,6 +3723,13 @@ function setupPassportStudio() {
         applyBgCutoutWithColor(requestedBgColor || passportStudio.state.bgColor, true);
     });
 
+    document.getElementById('btn-passport-compare-bg')?.addEventListener('click', event => {
+        const button = event.currentTarget;
+        if (!passportStudio.rawImage || !passportStudio.bgCutoutEnabled) return;
+        button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+        updatePassportCanvasView({ refreshPrint: false });
+    });
+
     document.getElementById('btn-reset-bg')?.addEventListener('click', () => {
         if (!passportStudio.rawImage) return;
         passportStudio.resetOriginalBackground();
@@ -3873,30 +3880,34 @@ function setupPassportStudio() {
     document.getElementById('btn-download-sheet-img')?.addEventListener('click', () => exportOrPrintPassportSheet('jpg'));
 }
 
-function updatePassportCanvasView() {
+function updatePassportCanvasView({ refreshPrint = true } = {}) {
     const previewCanvas = document.getElementById('passport-canvas');
     if (!previewCanvas) return;
+    const compare = document.getElementById('btn-passport-compare-bg');
+    const compareStatus = document.getElementById('passport-compare-status');
+    if (compare) {
+        compare.disabled = !passportStudio.rawImage || !passportStudio.bgCutoutEnabled;
+        if (compare.disabled) compare.setAttribute('aria-pressed', 'false');
+    }
+    const originalBackground = compare?.getAttribute('aria-pressed') === 'true';
+    if (compareStatus) {
+        compareStatus.textContent = originalBackground ? 'প্রিভিউতে আসল পটভূমি। ডাউনলোড ও প্রিন্টে বদলানো পটভূমি থাকবে।' : '';
+    }
     if (!passportStudio.rawImage) {
-        renderInlineA4SheetPreview();
+        if (refreshPrint) renderInlineA4SheetPreview();
         return;
     }
 
-    const cropped = passportStudio.renderCroppedPhoto();
+    const cropped = passportStudio.renderCroppedPhoto({ target: previewCanvas, originalBackground });
     if (!cropped) return;
-
-    previewCanvas.width = cropped.width;
-    previewCanvas.height = cropped.height;
-    const ctx = previewCanvas.getContext('2d');
-    ctx.drawImage(cropped, 0, 0);
-
-    passportStudio.drawBiometricGuidelines(ctx, previewCanvas.width, previewCanvas.height);
+    passportStudio.drawBiometricGuidelines(previewCanvas.getContext('2d'), cropped.width, cropped.height);
 
     const dimBadge = document.getElementById('passport-dimensions-badge');
     if (dimBadge) {
         dimBadge.textContent = `${passportStudio.currentPreset.widthMm} × ${passportStudio.currentPreset.heightMm} mm | ${cropped.width} × ${cropped.height} px (300 DPI)`;
     }
 
-    renderInlineA4SheetPreview();
+    if (refreshPrint) renderInlineA4SheetPreview();
 }
 
 function renderSuitSelector() {

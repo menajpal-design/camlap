@@ -894,6 +894,10 @@ assert ws['B3'].value == 'Phone'
                 document.getElementById('passport-bg-status').textContent === '', portraits[kind]);
         };
         await uploadPortrait('portrait');
+        const compareBg = page.locator('#btn-passport-compare-bg');
+        assert.equal(await compareBg.isDisabled(), true);
+        await page.locator('#toggle-guidelines').uncheck();
+        const previewPassport = () => page.locator('#passport-canvas').evaluate(c => c.toDataURL());
         assert.equal(await page.locator('#passport-smooth').inputValue(), '0');
         const rendered = () => page.evaluate(() => passportStudio.renderCroppedPhoto().toDataURL());
         const baselinePortrait = await rendered();
@@ -904,6 +908,18 @@ assert ws['B3'].value == 'Phone'
             return [[8, 8], [145, 150], [140, 270], [221, 294]].map(([x,y]) => [...ctx.getImageData(x,y,1,1).data]);
         });
         assert.deepEqual(alpha, [[0,0,0,0], [189,118,85,255], [40,59,101,255], [217,229,210,255]]);
+        const modifiedPassport = await previewPassport();
+        assert.notEqual(modifiedPassport, baselinePortrait);
+        const sheetSnapshot = () => page.locator('#passport-inline-sheet-canvas').evaluate(c => c.toDataURL());
+        const beforeCompareSheet = await sheetSnapshot();
+        assert.equal(await compareBg.isEnabled(), true);
+        await compareBg.focus();
+        await compareBg.press('Space');
+        assert.equal(await compareBg.getAttribute('aria-pressed'), 'true');
+        assert.equal(await previewPassport(), baselinePortrait, 'Compare must display the unchanged backdrop in the identical crop');
+        assert.equal(await sheetSnapshot(), beforeCompareSheet, 'Comparing must not change the print preview');
+        assert.equal(await rendered(), modifiedPassport, 'Comparing must not change the selected export version');
+        assert.match(await page.locator('#passport-compare-status').textContent(), /ডাউনলোড ও প্রিন্টে বদলানো/);
         const [passportPNG] = await Promise.all([
             page.waitForEvent('download'), page.locator('#btn-download-single').click()
         ]);
@@ -943,7 +959,14 @@ assert ws['B3'].value == 'Phone'
         assert.equal(rgbProof.changed, 0, 'Solid foreground output pixels must be unchanged.');
         assert.equal(rgbProof.opaque, true);
         assert.equal(rgbProof.source, portraits.portrait);
+        assert.equal(await previewPassport(), baselinePortrait, 'Download must not interrupt the comparison view');
+        await compareBg.click();
+        assert.equal(await compareBg.getAttribute('aria-pressed'), 'false');
+        assert.equal(await previewPassport(), modifiedPassport);
+        await compareBg.click();
         await page.locator('#btn-reset-bg').click();
+        assert.equal(await compareBg.isDisabled(), true);
+        assert.equal(await compareBg.getAttribute('aria-pressed'), 'false');
         assert.equal(await rendered(), baselinePortrait);
         for (const kind of ['uniform','camouflage']) {
             await uploadPortrait(kind);
@@ -957,7 +980,7 @@ assert ws['B3'].value == 'Phone'
             assert.equal(await page.evaluate(() => passportStudio.bgCutoutEnabled), false);
         }
         assert.deepEqual(maskRequests, []);
-        console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, original reset, uniform/camouflage refusal, and no remote segmenter.');
+        console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, keyboard compare without changing export/print preview, original reset, uniform/camouflage refusal, and no remote segmenter.');
         await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
         await page.locator('[data-action="tool-count"]').click();
         const counter = page.locator('#cs-count-modal');

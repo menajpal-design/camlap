@@ -738,20 +738,21 @@ class PassportStudio {
         return Math.round((this.currentPreset.heightMm / 25.4) * this.currentPreset.dpi);
     }
 
-    renderCroppedPhoto() {
+    renderCroppedPhoto({ target = this.cropCanvas, originalBackground = false } = {}) {
         if (!this.rawImage) return null;
 
         const w = this.getPixelWidth();
         const h = this.getPixelHeight();
 
-        this.cropCanvas.width = w;
-        this.cropCanvas.height = h;
-        const ctx = this.cropCanvas.getContext('2d');
+        target.width = w;
+        target.height = h;
+        const ctx = target.getContext('2d');
 
-        ctx.fillStyle = this.bgCutoutEnabled ? this.state.bgColor : '#FFFFFF';
+        const useCutout = this.bgCutoutEnabled && !originalBackground;
+        ctx.fillStyle = useCutout ? this.state.bgColor : '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
 
-        const sourceDrawable = (this.bgCutoutEnabled && this.cutoutCanvas) ? this.cutoutCanvas : this.rawImage;
+        const sourceDrawable = (useCutout && this.cutoutCanvas) ? this.cutoutCanvas : this.rawImage;
 
         // Render foreground on transparent buffer so adjustments never tint the studio background
         const fgCanvas = document.createElement('canvas');
@@ -785,7 +786,7 @@ class PassportStudio {
             this.drawSuitOverlay(ctx, w, h);
         }
 
-        return this.cropCanvas;
+        return target;
     }
 
     applyAdjustments(imgData) {
