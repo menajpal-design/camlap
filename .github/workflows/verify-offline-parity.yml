@@ -55,6 +55,7 @@ jobs:
           node js/tests/searchable-pdf.cjs
           node js/tests/office-files.cjs
           node js/tests/offline-pack.cjs
+          node js/tests/mobile-editor.cjs
           node js/tests/storage-preservation.cjs
           node js/tests/live-document-boundary.cjs
           export CAMLAB_TEST_CAMERA_FIXTURE="$RUNNER_TEMP/camlab-fake-camera.y4m"

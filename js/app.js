@@ -1515,8 +1515,7 @@ function setupPageViewer() {
                 csEngine.baseCroppedCanvas.height = c.height;
                 csEngine.baseCroppedCanvas.getContext('2d').drawImage(c, 0, 0);
                 csEngine.processedCanvas = c;
-                csEngine.brightness = 0;
-                csEngine.contrast = 0;
+                for (const key of ['brightness','contrast','exposure','saturation','sharpness']) csEngine[key] = 0;
                 csEngine.currentFilter = 'original';
                 closePageViewer();
                 openFilterScreen(c);
@@ -3034,6 +3033,7 @@ function openCropScreen(imageSrc, target = null) {
     done.disabled = true;
     document.getElementById('cs-crop-canvas').style.pointerEvents = 'none';
     screen.classList.add('active');
+    document.getElementById('cs-btn-crop-close').focus({preventScroll:true});
     document.getElementById('cs-crop-canvas').getContext('2d').clearRect(
         0, 0, document.getElementById('cs-crop-canvas').width, document.getElementById('cs-crop-canvas').height);
     const controller = new AbortController();
@@ -3093,13 +3093,18 @@ function renderFilterLiveThumbnails() {
     });
 }
 
+let filterBeforePreview = false;
+
 function setupFilterScreen() {
     const filterCards = document.querySelectorAll('.cs-filter-thumb-card');
 
     filterCards.forEach(card => {
         card.addEventListener('click', () => {
-            filterCards.forEach(c => c.classList.remove('active'));
-            card.classList.add('active');
+            filterCards.forEach(c => {
+                const active = c === card;
+                c.classList.toggle('active', active);
+                c.setAttribute('aria-pressed', String(active));
+            });
 
             const filterName = card.dataset.filter;
             csEngine.applyFilter(filterName);
@@ -3139,37 +3144,32 @@ function setupFilterScreen() {
         renderFilterCanvasPreview();
     });
 
-    // Non-destructive Before / After comparison toggle
-    let showingBeforeOriginal = false;
-    const compareBtn = document.getElementById('cs-btn-filter-compare');
-    if (compareBtn) {
-        compareBtn.addEventListener('click', () => {
-            if (!csEngine.baseCroppedCanvas || !csEngine.processedCanvas) return;
-            showingBeforeOriginal = !showingBeforeOriginal;
-            compareBtn.textContent = showingBeforeOriginal ? '✨ এডিট দেখুন' : '👁️ আগে/পরে';
-            const wrap = document.getElementById('cs-filter-viewport-wrap');
-            if (!wrap) return;
-            wrap.innerHTML = '';
-            const preview = document.createElement('canvas');
-            const src = showingBeforeOriginal ? csEngine.baseCroppedCanvas : csEngine.processedCanvas;
-            preview.width = src.width;
-            preview.height = src.height;
-            preview.style.maxWidth = '100%';
-            preview.style.maxHeight = '100%';
-            preview.style.objectFit = 'contain';
-            preview.getContext('2d').drawImage(src, 0, 0);
-            wrap.appendChild(preview);
-            showComfortToast(showingBeforeOriginal ? 'আসল (Before) প্রিভিউ দেখাচ্ছে' : 'এডিটেড (After) প্রিভিউ দেখাচ্ছে', '👁️');
-        });
-    }
-
-    // Apply current filter & adjustments to ALL pages in the active document
-    document.getElementById('cs-btn-filter-apply-all')?.addEventListener('click', async () => {
-        const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId);
-        if (!doc || !doc.pages || doc.pages.length === 0) {
-            showComfortToast('আগে একটি মাল্টি-পেজ ডকুমেন্ট খুলুন', 'ℹ️');
-            return;
+    // One keyboard-focus boundary for the crop and filter stages.
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Tab') return;
+        const stage = document.querySelector('#cs-filter-screen.active') || document.querySelector('#cs-crop-screen.active');
+        if (!stage) return;
+        const controls = [...stage.querySelectorAll('button:not(:disabled), input:not(:disabled), summary')]
+            .filter(control => control.getClientRects().length > 0 &&
+                (!control.closest('details:not([open])') || control.tagName === 'SUMMARY'));
+        const first = controls[0], last = controls.at(-1);
+        if (!first) return;
+        if ((!stage.contains(document.activeElement)) || (event.shiftKey && document.activeElement === first) ||
+            (!event.shiftKey && document.activeElement === last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
         }
+    });
+
+    document.getElementById('cs-btn-filter-compare').addEventListener('click', () => {
+        if (!csEngine.baseCroppedCanvas || !csEngine.processedCanvas) return;
+        renderFilterCanvasPreview(!filterBeforePreview);
+    });
+
+    document.getElementById('cs-btn-filter-apply-all')?.addEventListener('click', async () => {
+        const doc = pageEditTarget?.doc;
+        if (!doc || doc.locked || !csEngine.documents.includes(doc) || doc.pages.length < 2) return;
+        if (!confirm(`“${doc.title}” ডকুমেন্টের সব ${doc.pages.length}টি পেজে ফিল্টার প্রয়োগ করবেন?`)) return;
         const opts = {
             brightness: csEngine.brightness || 0,
             contrast: csEngine.contrast || 0,
@@ -3178,26 +3178,52 @@ function setupFilterScreen() {
             sharpness: csEngine.sharpness || 0
         };
         const filterKey = csEngine.currentFilter || 'magic';
-        const srcList = (Array.isArray(doc.originalPages) && doc.originalPages.length === doc.pages.length)
-            ? doc.originalPages : doc.pages;
-        for (let i = 0; i < srcList.length; i++) {
-            const img = await loadImageAsync(srcList[i]);
-            if (!img) continue;
+        const epoch = mediaEpoch;
+        const prior = doc.pages.slice();
+        const stillCurrent = () => mediaEpoch === epoch && pageEditTarget?.doc === doc && !doc.locked &&
+            csEngine.documents.includes(doc) && doc.pages.length === prior.length &&
+            doc.pages.every((page,i) => page === prior[i]);
+        const srcList = prior.map((source, i) => doc.originalPages?.[i] || source);
+        const next = [];
+        let outputChars = 0;
+        for (const source of srcList) {
+            const img = await loadImageAsync(source);
+            if (!stillCurrent() || !img) {
+                showComfortToast('পেজ বা ডকুমেন্ট বদলেছে অথবা খোলা যায়নি। কোনো পেজ লেখা হয়নি।', '⚠️');
+                return;
+            }
             const c = document.createElement('canvas');
             c.width = img.naturalWidth || img.width;
             c.height = img.naturalHeight || img.height;
             const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0);
+            ctx.drawImage(img, 0, 0, c.width, c.height);
             const imgData = ctx.getImageData(0, 0, c.width, c.height);
             ImageProcessor.applyFilter(imgData, filterKey, opts);
             ctx.putImageData(imgData, 0, 0);
-            doc.pages[i] = c.toDataURL('image/jpeg', 0.90);
-            if (doc.pageOcr?.[i]) csEngine.savePageOcrText(doc.id, i, '', false);
+            const output = c.toDataURL('image/jpeg', 0.90);
+            c.width = c.height = 0;
+            if (!output.startsWith('data:image/jpeg;base64,')) {
+                showComfortToast('ফিল্টারের ছবি তৈরি হয়নি। কোনো পেজ লেখা হয়নি।', '⚠️');
+                return;
+            }
+            outputChars += output.length;
+            if (outputChars > CAMLAB_BATCH_OUTPUT_CHARS) {
+                showComfortToast('পেজগুলোর আকার বেশি। কোনো পেজ লেখা হয়নি।', '⚠️');
+                return;
+            }
+            next.push(output);
         }
+        if (!stillCurrent()) return;
+        doc.originalPages = srcList;
+        doc.pages = next;
+        // A tone-only batch filter must not erase recognized or manually corrected text.
         doc.thumbnail = doc.pages[0];
         doc.updatedAt = Date.now();
         csEngine.saveToStorage();
-        showComfortToast(`✅ সব ${doc.pages.length}টি পেজে ফিল্টার প্রয়োগ সম্পন্ন!`, '📑');
+        showAfterLibrarySave(`সব ${doc.pages.length}টি পেজে ফিল্টার সেভ হয়েছে।`, '📑');
+        pageEditTarget = null;
+        closeFilterScreen();
+        openDocumentDetail(doc.id, true);
     });
 
     // Rotate 90° on Enhance screen (Spec §6)
@@ -3290,33 +3316,33 @@ function openFilterScreen(canvas) {
         }
     }
 
-    // Reset sliders
-    const bSl = document.getElementById('cs-filter-brightness');
-    const cSl = document.getElementById('cs-filter-contrast');
-    if (bSl) bSl.value = csEngine.brightness || 0;
-    if (cSl) cSl.value = csEngine.contrast || 0;
-
-    // Highlight active filter
-    document.querySelectorAll('.cs-filter-thumb-card').forEach(c => {
-        c.classList.toggle('active', c.dataset.filter === csEngine.currentFilter);
+    for (const key of ['brightness','contrast','exposure','saturation','sharpness']) {
+        const slider = document.getElementById('cs-filter-' + key);
+        if (slider) slider.value = csEngine[key] || 0;
+    }
+    document.querySelectorAll('.cs-filter-thumb-card').forEach(card => {
+        const active = card.dataset.filter === csEngine.currentFilter;
+        card.classList.toggle('active', active);
+        card.setAttribute('aria-pressed', String(active));
     });
-
+    document.getElementById('cs-filter-adjustments').open = false;
+    const target = pageEditTarget?.doc;
+    document.getElementById('cs-btn-filter-apply-all').hidden = !target || target.locked || target.pages.length < 2;
     screen.classList.add('active');
+    screen.querySelector('.cs-filter-carousel').scrollLeft = 0;
     renderFilterCanvasPreview();
     renderFilterLiveThumbnails();
+    document.getElementById('cs-btn-filter-back').focus({preventScroll:true});
 }
 
-function renderFilterCanvasPreview() {
+function renderFilterCanvasPreview(showBefore = false) {
     const container = document.getElementById('cs-filter-viewport-wrap');
     if (!container || !csEngine.processedCanvas) return;
-
-    container.innerHTML = '';
-    const canvas = csEngine.processedCanvas;
-    canvas.style.maxWidth = '95%';
-    canvas.style.maxHeight = '95%';
-    canvas.style.boxShadow = '0 10px 30px rgba(0,0,0,0.5)';
-    canvas.style.borderRadius = '4px';
-    container.appendChild(canvas);
+    filterBeforePreview = showBefore && Boolean(csEngine.baseCroppedCanvas);
+    const canvas = filterBeforePreview ? csEngine.baseCroppedCanvas : csEngine.processedCanvas;
+    container.replaceChildren(canvas);
+    document.getElementById('cs-btn-filter-compare').setAttribute('aria-pressed', String(filterBeforePreview));
+    document.getElementById('cs-filter-preview-status').textContent = filterBeforePreview ? 'আসল প্রিভিউ' : 'সম্পাদিত প্রিভিউ';
 }
 
 function closeFilterScreen() {

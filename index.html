@@ -1268,10 +1268,10 @@
     <!-- ============================================================= -->
     <!-- MODAL 2: 8-POINT INTELLIGENT CROP VIEW & LOUPE (SPEC §5) -->
     <!-- ============================================================= -->
-    <div id="cs-crop-screen" class="cs-crop-screen">
+    <div id="cs-crop-screen" class="cs-crop-screen" role="dialog" aria-modal="true" aria-labelledby="cs-crop-label">
         <div class="cs-crop-topbar">
             <button id="cs-btn-crop-close" class="cs-camera-top-btn" title="বন্ধ করুন" aria-label="বন্ধ করুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-            <span style="font-size:0.95rem; font-weight:700;">ক্রপ ও সীমানা নির্ধারণ</span>
+            <span id="cs-crop-label" style="font-size:0.95rem; font-weight:700;">ক্রপ ও সীমানা নির্ধারণ</span>
             <div id="cs-crop-batch-nav" class="cs-crop-batch-nav" style="display:none;">
                 <button type="button" id="cs-btn-crop-prev" class="cs-crop-batch-btn" aria-label="আগের পেজ"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
                 <span id="cs-crop-batch-indicator" style="font-size:0.82rem; font-weight:700; color:var(--cs-teal);">1 / 1</span>
@@ -1306,92 +1306,101 @@
     <!-- ============================================================= -->
     <!-- MODAL 3: ENHANCE / FILTER SCREEN (SPEC §6) -->
     <!-- ============================================================= -->
-    <div id="cs-filter-screen" class="cs-filter-screen">
+    <div id="cs-filter-screen" class="cs-filter-screen" role="dialog" aria-modal="true" aria-label="পেজের ফিল্টার ও সম্পাদনা">
         <div class="cs-filter-topbar">
             <button id="cs-btn-filter-back" class="cs-camera-top-btn" title="পেছনে" aria-label="পেছনে"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m11 5-7 7 7 7m-7-7h16"/></svg></button>
-            <input type="text" id="cs-doc-title-input" value="camlab Document" class="cs-filter-title-input">
+            <input type="text" id="cs-doc-title-input" aria-label="ডকুমেন্টের নাম" value="camlab Document" class="cs-filter-title-input">
             <button id="cs-btn-filter-done" class="cs-icon-btn cs-btn-teal-solid"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4 10-9"/></svg> সংরক্ষণ</button>
         </div>
 
-        <div class="cs-filter-viewport" id="cs-filter-viewport-wrap"></div>
+        <div class="cs-filter-viewport" id="cs-filter-viewport-wrap" aria-label="স্ক্যান পেজের প্রিভিউ"></div>
 
         <!-- 7-Filter Carousel Tray with Live Thumbnails (Spec §6) -->
-        <div class="cs-filter-carousel">
-            <div class="cs-filter-thumb-card" data-filter="original">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="original" width="56" height="72"></canvas></div>
+        <div class="cs-filter-carousel" aria-label="পেজ ফিল্টার" role="group">
+            <button type="button" class="cs-filter-thumb-card" data-filter="original" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="original" width="56" height="72"></canvas></span>
                 <span>আসল</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="auto">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="auto" width="56" height="72"></canvas></div>
-                <span>অটো</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="document">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="document" width="56" height="72"></canvas></div>
-                <span>ডকুমেন্ট</span>
-            </div>
-            <div class="cs-filter-thumb-card active" data-filter="magic">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="magic" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card active" data-filter="magic" aria-pressed="true">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="magic" width="56" height="72"></canvas></span>
                 <span>ম্যাজিক কালার</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="paper_soft">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="paper_soft" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="paper_soft" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="paper_soft" width="56" height="72"></canvas></span>
                 <span>নরম সাদা</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="ai_super">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="ai_super" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="auto" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="auto" width="56" height="72"></canvas></span>
+                <span>অটো</span>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="document" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="document" width="56" height="72"></canvas></span>
+                <span>ডকুমেন্ট</span>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="ai_super" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="ai_super" width="56" height="72"></canvas></span>
                 <span>AI সুপার</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="grayscale">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="grayscale" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="grayscale" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="grayscale" width="56" height="72"></canvas></span>
                 <span>গ্রে</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="bw">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="bw" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="bw" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="bw" width="56" height="72"></canvas></span>
                 <span>B&amp;W</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="bw2">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="bw2" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="bw2" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="bw2" width="56" height="72"></canvas></span>
                 <span>B&amp;W 2</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="lighten">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="lighten" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="lighten" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="lighten" width="56" height="72"></canvas></span>
                 <span>উজ্জ্বল</span>
-            </div>
-            <div class="cs-filter-thumb-card" data-filter="dark">
-                <div class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" data-filter-thumb="dark" width="56" height="72"></canvas></div>
+            </button>
+            <button type="button" class="cs-filter-thumb-card" data-filter="dark" aria-pressed="false">
+                <span class="cs-filter-thumb-box"><canvas class="cs-filter-thumb-canvas" aria-hidden="true" data-filter-thumb="dark" width="56" height="72"></canvas></span>
                 <span>ডার্ক</span>
-            </div>
+            </button>
         </div>
 
+        <div class="cs-filter-compare-row">
+            <span id="cs-filter-preview-status" role="status">সম্পাদিত প্রিভিউ</span>
+            <button type="button" id="cs-btn-filter-compare" class="cs-filter-mini-btn" aria-pressed="false" title="আসল বনাম এডিট তুলনা"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v18M9 6H4v12h5m6-12h5v12h-5m-10-3 4-4m6 4 4-4"/></svg> আসল দেখুন</button>
+        </div>
+
+        <details class="cs-filter-adjustments" id="cs-filter-adjustments">
+            <summary>আরও সম্পাদনা টুল</summary>
         <!-- Brightness, Contrast & Rotate Controls -->
         <div class="cs-filter-adjust-bar">
             <div class="cs-filter-slider-item">
                 <span>☀️ উজ্জ্বলতা</span>
-                <input type="range" id="cs-filter-brightness" min="-60" max="60" value="0">
+                <input type="range" id="cs-filter-brightness" aria-label="উজ্জ্বলতা" min="-60" max="60" value="0">
             </div>
             <div class="cs-filter-slider-item">
                 <span>◐ কনট্রাস্ট</span>
-                <input type="range" id="cs-filter-contrast" min="-60" max="60" value="0">
+                <input type="range" id="cs-filter-contrast" aria-label="কনট্রাস্ট" min="-60" max="60" value="0">
             </div>
             <div class="cs-filter-slider-item">
                 <span>🔆 এক্সপোজার</span>
-                <input type="range" id="cs-filter-exposure" min="-60" max="60" value="0">
+                <input type="range" id="cs-filter-exposure" aria-label="এক্সপোজার" min="-60" max="60" value="0">
             </div>
             <div class="cs-filter-slider-item">
                 <span>🎨 স্যাচুরেশন</span>
-                <input type="range" id="cs-filter-saturation" min="-60" max="60" value="0">
+                <input type="range" id="cs-filter-saturation" aria-label="স্যাচুরেশন" min="-60" max="60" value="0">
             </div>
             <div class="cs-filter-slider-item">
                 <span>🔪 শার্পনেস</span>
-                <input type="range" id="cs-filter-sharpness" min="0" max="100" value="0">
+                <input type="range" id="cs-filter-sharpness" aria-label="শার্পনেস" min="0" max="100" value="0">
             </div>
-            <button type="button" id="cs-btn-filter-compare" class="cs-filter-mini-btn" title="আসল বনাম এডিট তুলনা"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v18M9 6H4v12h5m6-12h5v12h-5m-10-3 4-4m6 4 4-4"/></svg> আগে/পরে</button>
+
             <button type="button" id="cs-btn-filter-apply-all" class="cs-filter-mini-btn" title="ডকুমেন্টের সব পেজে এই ফিল্টার প্রয়োগ করুন"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3h11v14M5 6h11v14H5zM8 10h5m-5 4h5"/></svg> সব পেজে</button>
             <button type="button" id="cs-btn-filter-rotate" class="cs-filter-mini-btn"><svg class="cs-line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9a8 8 0 0 1 13-3l3 3m0-5v5h-5"/><rect x="4" y="13" width="14" height="7" rx="1"/></svg> ঘোরান</button>
             <button type="button" id="cs-btn-filter-erase-hw" class="cs-filter-mini-btn" title="প্রশ্নপত্রের হাতের লেখা মুছুন">📝 লেখা মোছা</button>
             <button type="button" id="cs-btn-filter-demoire" class="cs-filter-mini-btn" title="স্ক্রিন মোয়ারে রিমুভ">📺 মোয়ারে</button>
             <button type="button" id="cs-btn-filter-hd" class="cs-filter-mini-btn" title="HD শার্পেন রিস্টোর">✨ HD শার্প</button>
         </div>
+
+        </details>
 
         <!-- Filter Bottom Action Bar -->
         <div class="cs-filter-bottom-actions">

@@ -700,8 +700,7 @@ class CamLabEngine {
         this.baseCroppedCanvas.getContext('2d').drawImage(warped, 0, 0);
 
         this.processedCanvas = warped;
-        this.brightness = 0;
-        this.contrast = 0;
+        for (const key of ['brightness','contrast','exposure','saturation','sharpness']) this[key] = 0;
 
         // Apply default filter
         const defFilter = localStorage.getItem('camlab_default_filter') || 'magic';
