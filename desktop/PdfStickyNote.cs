@@ -21,22 +21,41 @@ internal static class PdfStickyNote
         source.Position = 0;
         source.ReadExactly(bytes);
         source.Position = 0;
-        if (ContainsEncryptName(bytes)) throw new NotSupportedException("Encrypted PDFs cannot be annotated.");
+        if (ContainsEncryptName(bytes)) throw new NotSupportedException("Encrypted PDFs cannot be edited.");
         var document = PdfReader.Open(source, PdfDocumentOpenMode.Modify);
         try
         {
             if (document.SecuritySettings.IsEncrypted)
-                throw new NotSupportedException("Encrypted PDFs cannot be annotated.");
+                throw new NotSupportedException("Encrypted PDFs cannot be edited.");
             if (document.PageCount is < 1 or > MaxPages)
                 throw new NotSupportedException("Only PDFs with 1–500 pages are supported.");
-            foreach (var value in document.Internals.GetAllObjects())
+            // References are covered by GetAllObjects; visit direct nested dictionaries and arrays as well.
+            var pending = new Stack<PdfItem>(document.Internals.GetAllObjects());
+            var visited = new HashSet<PdfItem>(ReferenceEqualityComparer.Instance);
+            while (pending.TryPop(out var node))
             {
-                if (value is not PdfDictionary d) continue;
+                if (node is not (PdfDictionary or PdfArray) || !visited.Add(node)) continue;
+                if (visited.Count > 200_000) throw new NotSupportedException("The PDF structure is too large to edit safely.");
+                if (node is PdfArray items)
+                {
+                    foreach (var child in items.Elements.Items)
+                        if (child is PdfDictionary or PdfArray) pending.Push(child);
+                    continue;
+                }
+                var d = (PdfDictionary)node;
                 if (d.Elements.ContainsKey("/AcroForm") || d.Elements.ContainsKey("/Perms") ||
                     d.Elements.ContainsKey("/DSS") || d.Elements.ContainsKey("/ByteRange") ||
                     d.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp" ||
                     d.Elements.GetName("/FT") == "/Sig")
-                    throw new NotSupportedException("Signed, certified and interactive form PDFs cannot be annotated.");
+                    throw new NotSupportedException("Signed, certified and interactive form PDFs cannot be edited.");
+                if (d.Elements.ContainsKey("/OpenAction") || d.Elements.ContainsKey("/AA") ||
+                    d.Elements.ContainsKey("/JavaScript") || d.Elements.ContainsKey("/JS") ||
+                    d.Elements.ContainsKey("/XFA") ||
+                    d.Elements.GetName("/Subtype") is "/Widget" or "/RichMedia" or "/Movie" or "/Sound" or "/Screen" or "/3D" ||
+                    d.Elements.GetName("/S") is "/JavaScript" or "/Launch" or "/Rendition" or "/SubmitForm" or "/ImportData")
+                    throw new NotSupportedException("PDFs with automatic actions, scripts, or interactive media cannot be edited.");
+                foreach (var child in d.Elements.Values)
+                    if (child is PdfDictionary or PdfArray) pending.Push(child);
             }
             return document;
         }
@@ -95,20 +114,57 @@ internal static class PdfStickyNote
             Color = XColors.Gold,
             Rectangle = new PdfRectangle(new XPoint(x, y), new XPoint(x + size, y + size))
         };
+        WriteSeparateCopy(document, destination, () => page.Annotations.Add(note));
+    }
+
+    internal static void SaveRotatedCopy(PdfDocument document, int pageNumber, bool clockwise, string destination)
+    {
+        if (pageNumber < 1 || pageNumber > document.PageCount)
+            throw new ArgumentOutOfRangeException(nameof(pageNumber));
+        // PDFsharp flattens the page tree when opening. An explicit null may mask
+        // inherited rotation during that read, so refuse instead of guessing orientation.
+        foreach (PdfPage target in document.Pages)
+            if (target.Elements["/Rotate"] is PdfNull)
+                throw new NotSupportedException("PDF pages with ambiguous explicit null rotation are not supported.");
+        var page = document.Pages[pageNumber - 1];
+        int current = page.Rotate;
+        if (current % 90 != 0)
+            throw new NotSupportedException("The source page has an unsupported rotation value.");
+        // PDF /Rotate is measured clockwise. The contents, boxes, fonts and annotations
+        // retain their original coordinates; readers apply the page rotation natively.
+        int normalized = ((current % 360) + 360) % 360;
+        int rotation = (normalized + (clockwise ? 90 : 270)) % 360;
+        WriteSeparateCopy(document, destination, () => page.Rotate = rotation);
+    }
+
+    private static void WriteSeparateCopy(PdfDocument document, string destination, Action edit)
+    {
         // Never open an existing destination for writing, including aliases of the source.
         string path = Path.GetFullPath(destination);
+        if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Use a .pdf filename.");
         if (File.Exists(path)) throw new IOException("Choose a new filename. Existing files are never replaced.");
-        page.Annotations.Add(note);
-        string temp = Path.Combine(Path.GetDirectoryName(path)!, ".camlab-note-" + Guid.NewGuid().ToString("N") + ".tmp");
+        string temp = Path.Combine(Path.GetDirectoryName(path)!, ".camlab-pdf-" + Guid.NewGuid().ToString("N") + ".tmp");
+        bool ownsTemp = false;
         try
         {
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
+                ownsTemp = true;
+                edit();
                 document.Save(stream, closeStream: false);
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temp, path, overwrite: false);
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally
+        {
+            if (ownsTemp)
+            {
+                try { File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 }

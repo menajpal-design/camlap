@@ -6278,7 +6278,7 @@ function isLocalPdf(file) {
 }
 
 function _releaseReaderPdf() {
-    cancelReaderPdfNote();
+    cancelReaderPdfEdit();
     _readerState.pdfSource = null;
     if (_readerState.pdfUrl) URL.revokeObjectURL(_readerState.pdfUrl);
     _readerState.pdfUrl = null;
@@ -6366,7 +6366,7 @@ function _renderReaderContent() {
     const download = document.getElementById('reader-pdf-download');
     if (note) note.hidden = !pdf;
     if (noteText && pdf) noteText.textContent =
-        'মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে। চাইলে আলাদা কপিতে নোট দিন।'
+        'মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে। চাইলে আলাদা কপিতে পেজ ঘোরান বা নোট দিন।'
         + (_readerState.pdfSelectionCount > 1 ? ' প্রথম PDFটি খোলা হয়েছে; বাকি PDF আলাদা করে খুলুন।' : '');
     if (download) {
         if (pdf) {
@@ -6409,48 +6409,53 @@ function _renderReaderContent() {
     }
 }
 
-let readerPdfNote = null;
-function cancelReaderPdfNote() {
-    if (readerPdfNote) {
-        clearTimeout(readerPdfNote.timer);
-        readerPdfNote.worker.terminate();
-        readerPdfNote = null;
+let readerPdfEdit = null;
+function cancelReaderPdfEdit() {
+    if (readerPdfEdit) {
+        clearTimeout(readerPdfEdit.timer);
+        readerPdfEdit.worker.terminate();
+        readerPdfEdit = null;
     }
     document.getElementById('reader-pdf-note-save').disabled = false;
+    document.getElementById('reader-pdf-rotate-save').disabled = false;
     document.getElementById('reader-pdf-note-page').value = '1';
     document.getElementById('reader-pdf-note-text').value = '';
     document.getElementById('reader-pdf-note-status').textContent = '';
     document.getElementById('reader-pdf-notes').open = false;
 }
 
-function exportReaderPdfNote() {
+function exportReaderPdfEdit(operation) {
+    const rotating = operation === 'rotate';
     const source = _readerState.mode === 'pdf' && _readerState.pdfSource;
-    if (!source || readerPdfNote) return;
+    if (!source || readerPdfEdit) return;
     const pageNumber = document.getElementById('reader-pdf-note-page').valueAsNumber;
     const note = document.getElementById('reader-pdf-note-text').value.trim();
     const status = document.getElementById('reader-pdf-note-status');
-    const button = document.getElementById('reader-pdf-note-save');
+    const buttons = ['reader-pdf-note-save', 'reader-pdf-rotate-save'].map(id => document.getElementById(id));
+    const setBusy = busy => buttons.forEach(button => { button.disabled = busy; });
     const errors = {
-        LIMIT: 'নোটের জন্য সর্বোচ্চ ১২ MiB ও ২০০ পেজের PDF ব্যবহার করুন।',
-        PAGE: 'এই পেজে নোট যোগ করা যায়নি। সঠিক পেজ নম্বর দিন।',
+        LIMIT: 'সম্পাদনার জন্য সর্বোচ্চ ১২ MiB ও ২০০ পেজের PDF ব্যবহার করুন।',
+        PAGE: 'এই পেজে কাজ করা যায়নি। সঠিক পেজ নম্বর দিন।',
         NOTE: '১–১০০০ অক্ষরের নোট লিখুন।',
-        SIGNED: 'ডিজিটাল স্বাক্ষর থাকা PDF-এ নোট যোগ করা হয়নি।',
+        SIGNED: 'ডিজিটাল স্বাক্ষর থাকা PDF সম্পাদনা করা হয়নি।',
+        FORM: 'ফর্মযুক্ত PDF ঘোরানো সমর্থিত নয়। মূল ফাইল বদলায়নি।',
+        UNSUPPORTED: 'এই PDF-এর কাঠামো বা পেজের মাপ সমর্থিত নয়। কোনো কপি তৈরি হয়নি।',
         UNREADABLE: 'PDF পড়া যায়নি। নষ্ট বা পাসওয়ার্ড দেওয়া ফাইলের কপি তৈরি হয়নি।',
-        RUNTIME: 'নোট টুল চালু হয়নি। কোনো কপি তৈরি হয়নি।'
+        RUNTIME: 'PDF সম্পাদনা টুল কাজ শেষ করতে পারেনি। কোনো কপি তৈরি হয়নি।'
     };
     if (source.size > 12 * 1024 * 1024) { status.textContent = errors.LIMIT; return; }
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 200) { status.textContent = errors.PAGE; return; }
-    if (!note || note.length > 1000) { status.textContent = errors.NOTE; return; }
+    if (!rotating && (!note || note.length > 1000)) { status.textContent = errors.NOTE; return; }
     try {
         const worker = new Worker('js/pdf_note_worker.js');
-        const filename = (_readerState.pdfName.replace(/\.pdf$/i, '') || 'CamLab') + '-note.pdf';
+        const filename = (_readerState.pdfName.replace(/\.pdf$/i, '') || 'CamLab') + (rotating ? '-rotated.pdf' : '-note.pdf');
         const job = { worker, timer: 0 };
         const finish = ({ bytes, error }) => {
-            if (readerPdfNote !== job || _readerState.pdfSource !== source) return;
+            if (readerPdfEdit !== job || _readerState.pdfSource !== source) return;
             clearTimeout(job.timer);
             worker.terminate();
-            readerPdfNote = null;
-            button.disabled = false;
+            readerPdfEdit = null;
+            setBusy(false);
             if (!(bytes instanceof Uint8Array)) { status.textContent = errors[error] || errors.RUNTIME; return; }
             const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
             const link = document.createElement('a');
@@ -6458,15 +6463,16 @@ function exportReaderPdfNote() {
             link.download = filename;
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 15000);
-            status.textContent = 'নোটসহ আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।';
+            status.textContent = rotating ? 'পেজ ঘোরানো আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।'
+                : 'নোটসহ আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।';
         };
-        readerPdfNote = job;
+        readerPdfEdit = job;
         job.timer = setTimeout(() => finish({ error: 'RUNTIME' }), 15000);
         worker.onmessage = event => finish(event.data);
         worker.onerror = () => finish({ error: 'RUNTIME' });
-        button.disabled = true;
+        setBusy(true);
         status.textContent = 'PDF কপি তৈরি হচ্ছে…';
-        try { worker.postMessage({ file: source, pageNumber, note }); }
+        try { worker.postMessage({ file: source, pageNumber, note, operation }); }
         catch { finish({ error: 'RUNTIME' }); }
     } catch { status.textContent = errors.RUNTIME; }
 }
@@ -6474,7 +6480,8 @@ function exportReaderPdfNote() {
 function _wireDocumentReaderOnce() {
     if (_readerState.wired) return;
     _readerState.wired = true;
-    document.getElementById('reader-pdf-note-save')?.addEventListener('click', exportReaderPdfNote);
+    document.getElementById('reader-pdf-note-save')?.addEventListener('click', () => exportReaderPdfEdit('note'));
+    document.getElementById('reader-pdf-rotate-save')?.addEventListener('click', () => exportReaderPdfEdit('rotate'));
 
     document.getElementById('btn-reader-close')?.addEventListener('click', () => {
         _stopReaderTts();

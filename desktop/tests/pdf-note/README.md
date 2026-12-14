@@ -12,3 +12,14 @@ From the repository root, with .NET 8 and Python/PyMuPDF:
     python desktop/tests/pdf-note/fixtures.py check /tmp/camlab-note-fixtures
 
 The certification fixture tests structural refusal, not cryptographic signature validation.
+
+## Rotate one PDF page 90°
+Use **PDF Tools → PDF পৃষ্ঠা ৯০° ঘোরান • নতুন কপি**, pick a page number, and choose clockwise or counterclockwise. The new copy updates that page's effective `/Rotate` relative to its current orientation; it does not rasterize or rotate page content itself. Unselected page rotation and the original file are untouched. PDFsharp reserializes the copy, so binary identity (or renderer-level pixel identity) is not promised for the new file. The same encrypted, signature/certification and form restrictions apply, and automatic actions, script and active-media dictionaries also cause refusal. The rotation tool refuses pages with explicit null rotation when inheritance would be ambiguous to this parser. No in-app thumbnail preview or batch rotation is included.
+
+With a fresh fixture directory:
+
+    python desktop/tests/pdf-note/fixtures.py make /tmp/camlab-rotate-fixtures
+    dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj -- --rotation /tmp/camlab-rotate-fixtures
+    python desktop/tests/pdf-note/fixtures.py check-rotation /tmp/camlab-rotate-fixtures
+
+The independent parser compares two directions on a page with an inherited 180° rotation, no-image searchable page text, byte-identical decoded page streams, crop/media boxes and existing annotations. On the unselected page rendering, only up to 1/255 channel rounding is allowed.

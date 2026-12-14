@@ -455,10 +455,72 @@ assert b'/Name /Comment' in note
 raw = bytes.fromhex(re.search(rb'/Contents <([A-Fa-f0-9]+)>', note)[1].decode())
 assert raw.decode('utf-16') == sys.argv[2]
 `, notePath, noteText], { stdio: 'inherit' });
+        const rotateButton = page.locator('#reader-pdf-rotate-save');
+        const pdfStatusIncludes = expected => page.waitForFunction(text =>
+            document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
+        await page.locator('#reader-pdf-note-page').fill('3');
+        await rotateButton.click();
+        await pdfStatusIncludes('সঠিক পেজ নম্বর');
+        await page.locator('#reader-pdf-note-page').fill('2');
+        const [rotated] = await Promise.all([page.waitForEvent('download'), rotateButton.click()]);
+        assert.equal(rotated.suggestedFilename(), 'original-rotated.pdf');
+        const rotationPath = path.join(tempDir, 'rotated.pdf');
+        await rotated.saveAs(rotationPath);
+        const rotations = filename => {
+            const info = execFileSync('pdfinfo', ['-f','1','-l','2',filename], { encoding: 'utf8' });
+            return Array.from(info.matchAll(/^Page\s+(\d+)\s+rot:\s+(\d+)$/gm), match => Number(match[2]));
+        };
+        assert.deepEqual(rotations(originalPath), [0, 0]);
+        assert.deepEqual(rotations(rotationPath), [0, 90]);
+        // Poppler can wrap words vertically after a native page rotation. Check
+        // the same words in the same pages independently, as well as exact
+        // unchanged PDF content stream bytes below.
+        const pageText = file => execFileSync('pdftotext', ['-raw', file, '-'], { encoding: 'utf8' })
+            .split('\f').map(page => page.trim().replace(/\s+/g, ' '));
+        assert.deepEqual(pageText(originalPath), ['First original page', 'Second original page', '']);
+        assert.deepEqual(pageText(rotationPath), pageText(originalPath));
+        const [afterRotateOriginal] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#reader-pdf-download').click()
+        ]);
+        const originalAfterPath = path.join(tempDir, 'original-after-rotate.pdf');
+        await afterRotateOriginal.saveAs(originalAfterPath);
+        assert.deepEqual(fs.readFileSync(originalAfterPath), pdfOriginal);
+        await choosePDF(fs.readFileSync(rotationPath), 'reopen-rotated.pdf');
+        await page.locator('#reader-pdf-note-page').fill('2');
+        const [again] = await Promise.all([page.waitForEvent('download'), rotateButton.click()]);
+        const againPath = path.join(tempDir, 'rotated-twice.pdf');
+        await again.saveAs(againPath);
+        assert.deepEqual(rotations(againPath), [0, 180]);
+        assert.deepEqual(pageText(againPath), pageText(originalPath));
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys, re
+from pathlib import Path
+def streams(filename):
+    pdf = Path(filename).read_bytes()
+    objects = dict(re.findall(rb'(?ms)^(\\d+) 0 obj\\s*(.*?)\\s*^endobj', pdf))
+    pages = re.search(rb'/Kids\\s*\\[\\s*(\\d+) 0 R\\s+(\\d+) 0 R', pdf)
+    out = []
+    for page in pages.groups():
+        ref = re.search(rb'/Contents\\s+(\\d+) 0 R', objects[page])[1]
+        stream = objects[ref]
+        size = int(re.search(rb'/Length\\s+(\\d+)', stream)[1])
+        start = re.search(rb'\\bstream\\r?\\n', stream).end()
+        payload = stream[start:start+size]
+        assert len(payload) == size
+        out.append(payload)
+    return out
+baseline = streams(sys.argv[1])
+assert b'First original page' in baseline[0] and b'Second original page' in baseline[1]
+for file in sys.argv[2:]:
+    assert streams(file) == baseline, 'Native rotation changed source content streams'
+`, originalPath, rotationPath, againPath], { stdio: 'inherit' });
         await choosePDF(Buffer.from('%PDF-1.7\nnot a valid PDF\n%%EOF'), 'broken.pdf');
         await page.locator('#reader-pdf-note-text').fill('Not a substitute PDF');
         await page.locator('#reader-pdf-note-save').click();
         await page.waitForFunction(() => document.getElementById('reader-pdf-note-status').textContent.includes('PDF পড়া যায়নি'));
+        await rotateButton.click();
+        await pdfStatusIncludes('PDF পড়া যায়নি');
         for (const [name, expected] of [['encrypted.pdf', 'PDF পড়া যায়নি'], ['signed-marker.pdf', 'ডিজিটাল স্বাক্ষর']]) {
             const protectedBytes = Buffer.from(await page.evaluate(name => {
                 const encryption = name === 'encrypted.pdf'
@@ -474,7 +536,28 @@ assert raw.decode('utf-16') == sys.argv[2]
             await page.locator('#reader-pdf-note-text').fill(noteText);
             await page.locator('#reader-pdf-note-save').click();
             await page.waitForFunction(text => document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
+            await rotateButton.click();
+            await pdfStatusIncludes(expected);
         }
+        for (const [name, expected] of [['form.pdf','ফর্মযুক্ত PDF'], ['portfolio.pdf','কাঠামো বা পেজের মাপ']]) {
+            const original = Buffer.from(await page.evaluate(name => {
+                const pdf = new window.jspdf.jsPDF();
+                if (name === 'form.pdf') {
+                    const field = new window.jspdf.AcroFormTextField();
+                    field.Rect = [12, 12, 70, 10];
+                    field.value = 'Synthetic form field';
+                    pdf.addField(field);
+                } else {
+                    pdf.internal.events.subscribe('putCatalog', () => pdf.internal.write('/Collection << /Type /Collection >>'));
+                }
+                pdf.text('Synthetic unsupported document', 15, 30);
+                return Array.from(new Uint8Array(pdf.output('arraybuffer')));
+            }, name));
+            await choosePDF(original, name);
+            await rotateButton.click();
+            await pdfStatusIncludes(expected);
+        }
+        console.log('Cold offline PDF rotation: only selected page rotated +90° per copy, text/order and original bytes preserved, unsupported inputs refused.');
         console.log('Cold offline PDF notes: native Unicode annotation on selected page, unchanged source and extractable text, invalid page, malformed, encrypted and signed-marker files refused.');
         // Real review dialog: selection, shade-only changes, PNG copy, undo and refusal.
         await page.locator('#btn-reader-close').click();

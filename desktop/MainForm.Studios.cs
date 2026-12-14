@@ -1404,8 +1404,12 @@ public sealed partial class MainForm
         var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
 
         var note = CreateAccentButton("PDF স্টিকি নোট • নতুন কপি", 340);
-        note.Click += async (_, _) => { note.Enabled = false; try { await OpenPdfStickyNote(); } finally { if (!note.IsDisposed) note.Enabled = true; } };
+        note.Click += async (_, _) => { note.Enabled = false; try { await OpenPdfCopyTool(rotate: false); } finally { if (!note.IsDisposed) note.Enabled = true; } };
         flow.Controls.Add(note);
+
+        var rotate = CreateOutlineButton("PDF পৃষ্ঠা ৯০° ঘোরান • নতুন কপি", 340);
+        rotate.Click += async (_, _) => { rotate.Enabled = false; try { await OpenPdfCopyTool(rotate: true); } finally { if (!rotate.IsDisposed) rotate.Enabled = true; } };
+        flow.Controls.Add(rotate);
 
         var btnAddImgs = CreateAccentButton("📂 একাধিক ছবি নির্বাচন করুন (Add Pages)", 340);
         btnAddImgs.Click += (s, e) =>

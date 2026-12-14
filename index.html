@@ -1991,14 +1991,15 @@
                 <input type="text" id="reader-search-input" placeholder="🔍 খুঁজুন..." style="width:120px; padding:4px 8px; border-radius:6px; border:1px solid #475569; background:#0F172A; color:#FFF; font-size:0.78rem;">
             </div>
             <div id="reader-pdf-notice" hidden style="padding:8px 12px; background:#fef3c7; color:#422006;">
-                <span id="reader-pdf-notice-text">মূল PDF শুধু দেখার জন্য খোলা হয়েছে। লাইব্রেরিতে সেভ হয়নি; সম্পাদনাও করা যাবে না।</span>
+                <span id="reader-pdf-notice-text">মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে।</span>
                 <a id="reader-pdf-download" class="cs-icon-btn" download>আসল PDF ডাউনলোড</a>
                 <details id="reader-pdf-notes">
-                    <summary>PDF কপিতে পেজ নোট দিন</summary>
-                    <small>নোট দেখতে PDF-এর মন্তব্য সমর্থন করে এমন রিডার ব্যবহার করুন। এই কপি একবারে একটি নোট যোগ করে।</small>
+                    <summary>PDF সম্পাদনা (আলাদা কপি)</summary>
+                    <small>একবারে একটি পেজে ৯০° ঘোরান বা একটি নোট যোগ করুন। নোট দেখতে মন্তব্য সমর্থন করে এমন PDF রিডার ব্যবহার করুন।</small>
                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                         <label>পেজ <input type="number" id="reader-pdf-note-page" value="1" min="1" max="200" step="1" style="width:65px;"></label>
                         <label>নোট <textarea id="reader-pdf-note-text" maxlength="1000" rows="2" style="vertical-align:middle;"></textarea></label>
+                        <button type="button" id="reader-pdf-rotate-save" class="cs-icon-btn">পেজ ডানে ৯০° ঘুরিয়ে PDF নামান</button>
                         <button type="button" id="reader-pdf-note-save" class="cs-icon-btn">নোটসহ PDF ডাউনলোড</button>
                     </div>
                     <div id="reader-pdf-note-status" role="status"></div>
