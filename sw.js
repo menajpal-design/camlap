@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-source-resolution-1';
+const SHELL_VERSION = 'v2-ocr-word-layout-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;

@@ -118,7 +118,18 @@ public final class BengaliOcrEngine {
 
     /** Local Bengali/English lines with bounds normalized to the source image. */
     static List<SearchableScanPdf.Line> recognizeLines(Context ctx, Bitmap src) throws IOException {
-        if (src == null || ctx == null) throw new IOException("Missing scan or OCR context");
+        return recognizeStructure(ctx, src, null);
+    }
+
+    static List<List<String>> recognizeParagraphs(Context ctx, Bitmap src) throws IOException {
+        List<List<String>> paragraphs = new ArrayList<>();
+        recognizeStructure(ctx, src, paragraphs);
+        return paragraphs;
+    }
+
+    private static List<SearchableScanPdf.Line> recognizeStructure(
+            Context ctx, Bitmap src, List<List<String>> paragraphs) throws IOException {
+        if (src == null || src.isRecycled() || ctx == null) throw new IOException("Missing scan or OCR context");
         if (!ensureInitialized(ctx) || !bilingualReady) {
             throw new IOException("Offline Bengali and English OCR models are missing");
         }
@@ -146,8 +157,24 @@ public final class BengaliOcrEngine {
                 if (it == null) throw new IOException("OCR did not return line coordinates");
                 int level = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE;
                 it.begin();
+                List<String> paragraph = null;
+                boolean newParagraph = true;
                 do {
+                    if (paragraphs != null &&
+                            it.isAtBeginningOf(TessBaseAPI.PageIteratorLevel.RIL_PARA)) newParagraph = true;
                     String text = it.getUTF8Text(level);
+                    if (paragraphs != null) {
+                        if (text == null || text.trim().isEmpty()) continue;
+                        if (newParagraph) {
+                            paragraph = new ArrayList<>();
+                            paragraphs.add(paragraph);
+                            newParagraph = false;
+                        }
+                        for (String line : text.split("\\r\\n|\\r|\\n")) {
+                            if (!line.trim().isEmpty()) paragraph.add(line.trim());
+                        }
+                        continue;
+                    }
                     Rect box = it.getBoundingRect(level);
                     if (text == null || text.trim().isEmpty() || box == null) continue;
                     int imageW = work.getWidth(), imageH = work.getHeight();

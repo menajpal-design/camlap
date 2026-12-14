@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TableNativeTests Condition="'$(TableNativeTests)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">true</TableNativeTests>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(TableNativeTests)' == 'true'">net8.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(TableNativeTests)' == 'true'">true</UseWindowsForms>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../RuledTableGrid.cs" Link="RuledTableGrid.cs" />
+    <Compile Include="../../OcrOfficeExporter.cs" Link="OcrOfficeExporter.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TableNativeTests)' == 'true'">
+    <Compile Include="../../OfflineTableOcr.cs" Link="OfflineTableOcr.cs" />
+    <Compile Include="../../OriginalImageHeader.cs" Link="OriginalImageHeader.cs" />
+    <Compile Include="../../OriginalResolutionImageExport.cs" Link="OriginalResolutionImageExport.cs" />
+    <Compile Include="../../DocumentWhitening.cs" Link="DocumentWhitening.cs" />
+    <Compile Include="../../DocumentWhiteningBitmap.cs" Link="DocumentWhiteningBitmap.cs" />
+    <Compile Include="../../NativeEngine.cs" Link="NativeEngine.cs" />
+    <Compile Include="../../AiDocDetector.cs" Link="AiDocDetector.cs" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.19.2" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+</Project>

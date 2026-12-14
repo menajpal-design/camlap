@@ -96,7 +96,7 @@ jobs:
         run: sh android/tests/host/test-passport-sheet.sh
       - name: Verify searchable Android PDF output
         run: |
-          sudo apt-get update && sudo apt-get install -y poppler-utils
+          sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr fonts-noto-core fonts-dejavu-core fontconfig python3-venv
           sh android/tests/host/test-searchable-scan-pdf.sh
       - name: Bundle local OCR languages for test install
         run: |
@@ -104,6 +104,12 @@ jobs:
           for lang in ben eng; do
             curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
           done
+      - name: Verify bilingual OCR and editable Android Word page structure
+        run: |
+          python3 -m venv "$RUNNER_TEMP/camlab-android-python"
+          "$RUNNER_TEMP/camlab-android-python/bin/pip" install python-docx==1.2.0 Pillow==11.3.0
+          export PATH="$RUNNER_TEMP/camlab-android-python/bin:$PATH"
+          TESSDATA_DIR=models/tessdata sh android/tests/host/test-structured-scan-docx.sh
       - name: Prepare Android SDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -146,6 +152,8 @@ jobs:
           done
       - name: Verify Windows Magic Color and Soft White native pipeline
         run: dotnet run --project desktop/tests/whitening/WhiteningSmoke.csproj --configuration Release
+      - name: Verify ruled table geometry and native bilingual Excel export
+        run: dotnet run --project desktop/tests/table-ocr/TableOcrSmoke.csproj --configuration Release -- --tessdata models/tessdata
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

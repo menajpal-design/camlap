@@ -181,6 +181,40 @@ public final class NativePdfUtils {
         return out;
     }
 
+    static final class ScanWordExport {
+        final File file;
+        final int blankPages;
+
+        ScanWordExport(File file, int blankPages) {
+            this.file = file;
+            this.blankPages = blankPages;
+        }
+    }
+
+    static ScanWordExport exportScanWordDocx(Context ctx, List<Bitmap> pages, String name,
+                                              boolean letter) throws IOException {
+        File dir = getExportsDir(ctx);
+        File temporary = File.createTempFile("ocr_pages_", ".tmp", dir);
+        try {
+            int blank;
+            try (FileOutputStream stream = new FileOutputStream(temporary)) {
+                blank = NativeOfficeWriter.writeStructuredDocx(stream, pages.size(), letter, index -> {
+                    try {
+                        return BengaliOcrEngine.recognizeParagraphs(ctx, pages.get(index));
+                    } catch (IOException ex) {
+                        throw new IOException("পৃষ্ঠা " + (index + 1) + ": " + ex.getMessage(), ex);
+                    }
+                });
+            }
+            File out = new File(dir, name);
+            if (!temporary.renameTo(out)) throw new IOException("Could not finish saving the Word document");
+            copyToPublicDownloads(ctx, out, name, NativeOfficeWriter.DOCX);
+            return new ScanWordExport(out, blank);
+        } finally {
+            temporary.delete();
+        }
+    }
+
     /** Exports OCR lines and detected text columns as Excel .xlsx. */
     public static File exportToExcelXlsx(Context ctx, String text, String fileName) throws Exception {
         File out = new File(getExportsDir(ctx), fileName);

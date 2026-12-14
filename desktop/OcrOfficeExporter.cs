@@ -80,6 +80,67 @@ internal static class OcrOfficeExporter
         });
     }
 
+    /// <summary>Writes actual recognized grid positions, without synthetic row numbers or formula cells.</summary>
+    internal static void SaveTableXlsx(string outputPath, IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        if (rows.Count < 2 || rows.Count > 24 || rows[0].Count < 2 || rows[0].Count > 16 ||
+            rows.Count * rows[0].Count > RuledTableGrid.MaxCells ||
+            rows.Any(row => row.Count != rows[0].Count))
+            throw new ArgumentException("টেবিলের সারি ও কলাম একই গ্রিডে থাকতে হবে।");
+
+        int columns = rows[0].Count;
+        var strings = new List<string>();
+        var cache = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool anyText = false;
+        var xmlRows = new List<XElement>();
+        for (int r = 0; r < rows.Count; r++)
+        {
+            string rowNumber = (r + 1).ToString(CultureInfo.InvariantCulture);
+            var xmlRow = new XElement(Excel + "row", new XAttribute("r", rowNumber));
+            for (int c = 0; c < columns; c++)
+            {
+                string value = string.Join("\n", GetLines(rows[r][c] ?? ""));
+                if (value.Length > 32_767) throw new ArgumentException("একটি Excel সেলের লেখা ৩২,৭৬৭ অক্ষরের বেশি হতে পারবে না।");
+                anyText |= !string.IsNullOrWhiteSpace(value);
+                if (!cache.TryGetValue(value, out int index))
+                {
+                    index = strings.Count;
+                    cache.Add(value, index);
+                    strings.Add(value);
+                }
+                xmlRow.Add(new XElement(Excel + "c", new XAttribute("r", $"{(char)('A' + c)}{rowNumber}"),
+                    new XAttribute("t", "s"), new XElement(Excel + "v", index)));
+            }
+            xmlRows.Add(xmlRow);
+        }
+        if (!anyText) throw new ArgumentException("খালি স্বীকৃতি থেকে টেবিল এক্সপোর্ট করা যাবে না।");
+
+        SavePackage(outputPath, archive =>
+        {
+            AddManifest(archive,
+                ("/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+                ("/xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),
+                ("/xl/sharedStrings.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"));
+            AddRelationships(archive, "_rels/.rels", ("rId1", "officeDocument", "xl/workbook.xml"));
+            AddRelationships(archive, "xl/_rels/workbook.xml.rels", ("rId1", "worksheet", "worksheets/sheet1.xml"),
+                ("rId2", "sharedStrings", "sharedStrings.xml"));
+            AddPart(archive, "xl/sharedStrings.xml", new XElement(Excel + "sst",
+                new XAttribute("count", rows.Count * columns), new XAttribute("uniqueCount", strings.Count),
+                strings.Select(value => new XElement(Excel + "si", PreservedText(Excel + "t", EscapeSpreadsheetText(value))))));
+            AddPart(archive, "xl/workbook.xml", new XElement(Excel + "workbook",
+                new XElement(Excel + "sheets", new XElement(Excel + "sheet",
+                    new XAttribute("name", "OCR Table"), new XAttribute("sheetId", 1),
+                    new XAttribute(XNamespace.Get(OfficeRel.TrimEnd('/')) + "id", "rId1")))));
+            string corner = ((char)('A' + columns - 1)).ToString() + rows.Count.ToString(CultureInfo.InvariantCulture);
+            AddPart(archive, "xl/worksheets/sheet1.xml", new XElement(Excel + "worksheet",
+                new XElement(Excel + "dimension", new XAttribute("ref", "A1:" + corner)),
+                new XElement(Excel + "cols", new XElement(Excel + "col",
+                    new XAttribute("min", 1), new XAttribute("max", columns),
+                    new XAttribute("width", 24), new XAttribute("customWidth", 1))),
+                new XElement(Excel + "sheetData", xmlRows)));
+        }, overwrite: false);
+    }
+
     // SpreadsheetML reserves _xHHHH_ (including the encoded underscore) even inside plain strings.
     private static string EscapeSpreadsheetText(string value) =>
         System.Text.RegularExpressions.Regex.Replace(value, "_(?=x[0-9a-fA-F]{4}_)", "_x005F_");
@@ -116,20 +177,28 @@ internal static class OcrOfficeExporter
         document.Save(stream, SaveOptions.DisableFormatting);
     }
 
-    private static void SavePackage(string outputPath, Action<ZipArchive> write)
+    private static void SavePackage(string outputPath, Action<ZipArchive> write, bool overwrite = true)
     {
         string dest = Path.GetFullPath(outputPath);
         string tmp = Path.Combine(Path.GetDirectoryName(dest)!, $".camlab-{Guid.NewGuid():N}.tmp");
+        bool ownsTemp = false;
         try
         {
             using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
-            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
-                write(archive);
-            File.Move(tmp, dest, overwrite: true);
+            {
+                ownsTemp = true;
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+                    write(archive);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, dest, overwrite);
         }
         finally
         {
-            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (ownsTemp)
+            {
+                try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
     }
 }

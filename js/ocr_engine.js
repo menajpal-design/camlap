@@ -5,6 +5,15 @@
  */
 class OCREngine {
     async recognizePages(canvases, lang = 'ben+eng', onProgress = null) {
+        const results = await this._recognizePages(canvases, lang, onProgress, false);
+        return results.map(result => result.text);
+    }
+
+    async recognizeStructuredPages(canvases, lang = 'ben+eng', onProgress = null) {
+        return this._recognizePages(canvases, lang, onProgress, true);
+    }
+
+    async _recognizePages(canvases, lang, onProgress, layout) {
         if (!canvases.length) return [];
         if (typeof Tesseract === 'undefined') {
             throw new Error('OCR runtime unavailable');
@@ -44,13 +53,25 @@ class OCREngine {
             worker = await Promise.race([startup, startupFailed]);
             clearTimeout(startupTimer);
 
-            const texts = [];
+            // Automatic layout segmentation, not the default single text block.
+            if (layout) await worker.setParameters({ tessedit_pageseg_mode: '3' });
+            const pages = [];
             for (pageIndex = 0; pageIndex < canvases.length; pageIndex++) {
-                const result = await worker.recognize(canvases[pageIndex]);
-                texts.push((result.data.text || '').trim());
+                const entry = canvases[pageIndex];
+                const canvas = typeof entry === 'function' ? await entry() : entry;
+                try {
+                    const { data } = layout
+                        ? await worker.recognize(canvas, {}, { text: true, hocr: true })
+                        : await worker.recognize(canvas);
+                    const text = (data.text || '').trim();
+                    pages.push({ text, paragraphs: layout ? OCREngine.readParagraphs(data.hocr, text) : null });
+                } finally {
+                    // Factory-created canvases belong to this worker job; release one before decoding the next.
+                    if (typeof entry === 'function') canvas.width = canvas.height = 0;
+                }
             }
             onProgress?.({ status: 'done', progress: 1, pageIndex: canvases.length - 1 });
-            return texts;
+            return pages;
         } finally {
             clearTimeout(startupTimer);
             abandonStartup = true;
@@ -60,6 +81,24 @@ class OCREngine {
 
     async recognizeText(canvas, lang = 'ben+eng', onProgress = null) {
         return (await this.recognizePages([canvas], lang, onProgress))[0];
+    }
+
+    static readParagraphs(hocr, text) {
+        if (!text || typeof hocr !== 'string' || !hocr) return null;
+        // Parse as XML (no active HTML, no resource loads). The runtime returns a
+        // fragment, so wrap it and consume only recognized OCR lines and words.
+        const xml = new DOMParser().parseFromString('<scan>' + hocr + '</scan>', 'application/xml');
+        if (xml.querySelector('parsererror')) return null;
+        const paragraphs = Array.from(xml.querySelectorAll('.ocr_par'), paragraph =>
+            Array.from(paragraph.querySelectorAll('.ocr_line, .ocr_header, .ocr_textfloat, .ocr_caption'), line =>
+                Array.from(line.querySelectorAll('.ocrx_word'), word => word.textContent.trim())
+                    .filter(Boolean).join(' ')
+            ).filter(Boolean)
+        ).filter(lines => lines.length);
+        const normalize = value => value.replace(/\s+/gu, ' ').trim();
+        // Refuse layout if hOCR omitted any recognized words or disagrees with
+        // the engine's text order. Fall back to the complete literal OCR text.
+        return paragraphs.length && normalize(paragraphs.flat().join(' ')) === normalize(text) ? paragraphs : null;
     }
 
     static isRecognizedText(value) {

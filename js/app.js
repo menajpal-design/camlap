@@ -4240,6 +4240,7 @@ function setupOCR() {
     const progressBar = document.getElementById('ocr-progress-bar');
     const copyBtn = document.getElementById('btn-copy-ocr');
     const wordCountBadge = document.getElementById('ocr-word-count');
+    let structuredPage = null;
 
     const updateWordCount = () => {
         if (!ocrOutput || !wordCountBadge) return;
@@ -4247,7 +4248,7 @@ function setupOCR() {
         const words = txt ? txt.split(/\s+/).length : 0;
         wordCountBadge.textContent = `${words} শব্দ (${txt.length} অক্ষর)`;
     };
-    ocrOutput?.addEventListener('input', updateWordCount);
+    ocrOutput?.addEventListener('input', () => { structuredPage = null; updateWordCount(); });
 
     if (ocrBtn) {
         ocrBtn.addEventListener('click', async () => {
@@ -4268,6 +4269,7 @@ function setupOCR() {
             const pageIndex = selected?.docId === doc.id && doc.pages[selected.pageIndex] === selected.source
                 ? selected.pageIndex : 0;
             const source = doc.pages[pageIndex];
+            const originalOutput = ocrOutput.value;
             try {
                 const img = source && await loadImageAsync(source);
                 if (!img) throw new Error('Unable to read OCR page');
@@ -4275,11 +4277,18 @@ function setupOCR() {
                 c.width = img.naturalWidth;
                 c.height = img.naturalHeight;
                 c.getContext('2d').drawImage(img, 0, 0);
-                const text = await ocrEngine.recognizeText(c, langSel, (progress) => {
+                const [result] = await ocrEngine.recognizeStructuredPages([c], langSel, (progress) => {
                     progressBar.style.width = `${Math.round(progress.progress * 100)}%`;
                 });
+                const { text } = result;
+                if (doc.pages[pageIndex] !== source || !csEngine.documents.includes(doc)) {
+                    showComfortToast('ডকুমেন্ট বদলেছে। আবার OCR চালান।', '⚠️');
+                    return;
+                }
+                csEngine.savePageOcrText(doc.id, pageIndex, text);
+                if (ocrOutput.value !== originalOutput) return; // Do not overwrite text edited during recognition.
+                structuredPage = result;
                 ocrOutput.value = text;
-                if (doc.pages[pageIndex] === source) csEngine.savePageOcrText(doc.id, pageIndex, text);
                 updateWordCount();
                 if (!text) showComfortToast('এই পেজে লেখা শনাক্ত হয়নি।', '📄');
             } catch (err) {
@@ -4376,7 +4385,9 @@ function setupOCR() {
     });
 
     document.getElementById('btn-download-ocr-word')?.addEventListener('click', () => {
-        exportEditableOcr('Word', null, ocrOutput?.value ?? '');
+        const text = ocrOutput?.value ?? '';
+        exportEditableOcr('Word', null, text,
+            structuredPage?.text === text && structuredPage.paragraphs ? [structuredPage] : null);
     });
 
     document.getElementById('btn-download-ocr-excel')?.addEventListener('click', () => {
@@ -4458,16 +4469,16 @@ function drawCustomQRCodeOnCanvas(canvas, text) {
  * 18. TOOLS HUB (ALL 7 FEATURE GROUPS — 25+ TOOLS)
  * -------------------------------------------------------------------------
  */
-function exportEditableOcr(format, doc, editedText) {
+function exportEditableOcr(format, doc, editedText, structuredPages, successMessage) {
     try {
         const saved = format === 'Word'
-            ? PDFExporter.exportDocumentToWord(doc, editedText)
+            ? PDFExporter.exportDocumentToWord(doc, editedText, structuredPages)
             : PDFExporter.exportDocumentToExcel(doc, editedText);
         if (!saved) {
             showComfortToast('আগে OCR চালিয়ে লেখা বের করুন।', '⚠️');
             return;
         }
-        showComfortToast(`${format} ফাইল ডাউনলোড শুরু হয়েছে!`, '⬇️');
+        showComfortToast(successMessage || `${format} ফাইল ডাউনলোড শুরু হয়েছে!`, '⬇️');
     } catch (error) {
         console.error('Office export failed', error);
         showComfortToast('ফাইল তৈরি হয়নি। লেখার আকার ছোট করে আবার চেষ্টা করুন।', '⚠️');
@@ -4485,42 +4496,58 @@ async function exportDocumentOffice(format, doc) {
     activeOfficeExports.add(doc.id);
     const sources = doc.pages.slice();
     const pages = sources.map((_, index) => doc.pageOcr?.[index]);
+    const wordLayout = format === 'Word';
+    const currentDocument = () => sources.length === doc.pages.length
+        && sources.every((source, i) => doc.pages[i] === source) && csEngine.documents.includes(doc);
     const missing = sources.reduce((out, _, index) => {
-        if (!OCREngine.isRecognizedText(pages[index])) out.push(index);
+        // Cached OCR is plain text; refresh it only for Word layout.
+        if (wordLayout || !OCREngine.isRecognizedText(pages[index])) out.push(index);
         return out;
     }, []);
+    let structuredPages;
     try {
         if (missing.length) {
             showComfortToast('ডকুমেন্টের লেখা শনাক্ত করা হচ্ছে...', '⏳');
-            const canvases = [];
-            for (const index of missing) {
+            const canvases = missing.map(index => async () => {
                 const image = await loadImageAsync(sources[index]);
                 if (!image) throw new Error('Unable to read page ' + (index + 1));
                 const canvas = document.createElement('canvas');
                 canvas.width = image.naturalWidth;
                 canvas.height = image.naturalHeight;
                 canvas.getContext('2d').drawImage(image, 0, 0);
-                canvases.push(canvas);
-            }
-            const results = await ocrEngine.recognizePages(canvases, 'ben+eng');
-            if (sources.length !== doc.pages.length || sources.some((source, i) => doc.pages[i] !== source)
-                || !csEngine.documents.includes(doc)) {
+                return canvas;
+            });
+            if (wordLayout) structuredPages = await ocrEngine.recognizeStructuredPages(canvases, 'ben+eng');
+            const results = structuredPages ? structuredPages.map(page => page.text)
+                : await ocrEngine.recognizePages(canvases, 'ben+eng');
+            if (!currentDocument()) {
                 showComfortToast('ডকুমেন্ট বদলেছে। আবার এক্সপোর্ট করুন।', '⚠️');
                 return;
             }
             let changed = false;
             missing.forEach((index, i) => {
-                pages[index] = results[i];
-                if (OCREngine.isRecognizedText(results[i])) {
-                    changed = csEngine.savePageOcrText(doc.id, index, results[i], false) || changed;
+                const fresh = results[i];
+                if (OCREngine.isRecognizedText(fresh)) {
+                    pages[index] = fresh;
+                    if (!OCREngine.isRecognizedText(doc.pageOcr?.[index])) {
+                        changed = csEngine.savePageOcrText(doc.id, index, fresh, false) || changed;
+                    }
+                } else if (structuredPages && OCREngine.isRecognizedText(pages[index])) {
+                    structuredPages[index] = { text: pages[index], paragraphs: null };
                 }
             });
             if (changed) csEngine.saveToStorage();
         }
-        exportEditableOcr(format, doc, pages.map(text => OCREngine.isRecognizedText(text) ? text : '').join('\n\n'));
+        exportEditableOcr(format, doc, pages.map(text => OCREngine.isRecognizedText(text) ? text : '').join('\n\n'),
+            structuredPages);
     } catch (error) {
         console.warn('Document OCR unavailable for Office export', error);
-        showComfortToast('লেখা শনাক্ত করা যায়নি। পেজ ও OCR ভাষার প্যাক পরীক্ষা করুন।', '⚠️');
+        if (wordLayout && currentDocument() && pages.every(text => OCREngine.isRecognizedText(text))) {
+            exportEditableOcr('Word', doc, pages.join('\n\n'), pages.map(text => ({ text, paragraphs: null })),
+                'নতুন OCR বিন্যাস পাওয়া যায়নি। আগে শনাক্ত লেখা দিয়ে Word ডাউনলোড শুরু হয়েছে।');
+        } else {
+            showComfortToast('লেখা শনাক্ত করা যায়নি। পেজ ও OCR ভাষার প্যাক পরীক্ষা করুন।', '⚠️');
+        }
     } finally {
         activeOfficeExports.delete(doc.id);
     }

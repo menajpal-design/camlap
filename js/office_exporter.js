@@ -52,10 +52,19 @@
         .replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD')
         .replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
     const linesOf = text => String(text).replace(/\r\n?/g, '\n').split('\n');
+    const wordParagraph = lines => '<w:p><w:r>' + lines.map(line =>
+        line.split('\t').map(part => `<w:t xml:space="preserve">${escapeXml(part)}</w:t>`).join('<w:tab/>')
+    ).join('<w:br/>') + '</w:r></w:p>';
     function word(text) {
-        const body = linesOf(text).map(line => '<w:p><w:r>' +
-            line.split('\t').map(part => `<w:t xml:space="preserve">${escapeXml(part)}</w:t>`).join('<w:tab/>') +
-            '</w:r></w:p>').join('');
+        return wordBody(linesOf(text).map(line => wordParagraph([line])).join(''));
+    }
+    function wordPages(pages) {
+        return wordBody(pages.map(page => {
+            const paragraphs = page.paragraphs || linesOf(page.text).map(line => [line]);
+            return paragraphs.map(wordParagraph).join('');
+        }).join('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'));
+    }
+    function wordBody(body) {
         return storeZip({
             '[Content_Types].xml': overrides({ 'word/document.xml': 'wordprocessingml.document.main' }),
             '_rels/.rels': relationship('officeDocument', 'word/document.xml'),
@@ -93,7 +102,7 @@
         });
     }
     const api = {
-        word,
+        word, wordPages,
         excel: text => sheet(linesOf(text).map(line => line.split('\t'))),
         mime: {
             docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

@@ -40,3 +40,4 @@ complete across platforms.
 | 6 | Web and Windows hard-shadow fixtures now exercise the actual revised filter. | Reliable finger detection, manually correctable masks, and conservative preservation of source pixels and legible text. |
 | 7 | Web fake-camera and picker tests verify order, cancellation and failed input handling; Android host queue checks reject stale results. | Android hardware throughput, physical camera/permission verification and Windows async capture/scan pipeline. |
 | 14 | Web opens/downloads original PDF bytes offline as read-only instead of saving a placeholder. | Durable PDF import, PDF-native editing and annotations. |
+| 8–10 | [Android/Web preserve recognized text structure in editable Word](PHASE-4.md); Windows derives cells for clear rectangular ruled tables with editable review and XLSX. | Exact layout fidelity, columns and complex tables on all platforms, plus representative handset/browser/native OCR coverage. |

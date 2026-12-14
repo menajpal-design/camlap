@@ -3,6 +3,7 @@ package com.camlab.studio;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -30,6 +31,58 @@ final class NativeOfficeWriter {
                     + "w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
             entry(out, "word/document.xml", body.toString());
         }
+    }
+
+    interface PageReader {
+        List<List<String>> read(int page) throws IOException;
+    }
+
+    /** Reflows editable text; physical source page boundaries become explicit Word page breaks. */
+    static int writeStructuredDocx(OutputStream target, int pageCount, boolean letter, PageReader reader)
+            throws IOException {
+        if (pageCount < 1 || pageCount > 50) throw new IOException("Expected 1–50 scan pages");
+        int empty = 0;
+        try (ZipOutputStream out = new ZipOutputStream(target)) {
+            entry(out, "[Content_Types].xml", types(
+                    override("/word/document.xml", "wordprocessingml.document.main")));
+            entry(out, "_rels/.rels", relationships("officeDocument", "word/document.xml"));
+            out.putNextEntry(new ZipEntry("word/document.xml"));
+            write(out, XML +
+                    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+            for (int page = 0; page < pageCount; page++) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("OCR cancelled");
+                List<List<String>> paragraphs = reader.read(page);
+                if (paragraphs == null) throw new IOException("No OCR result for page " + (page + 1));
+                boolean firstParagraph = true;
+                for (List<String> paragraph : paragraphs) {
+                    if (paragraph == null) throw new IOException("Invalid OCR result for page " + (page + 1));
+                    StringBuilder body = new StringBuilder();
+                    boolean firstLine = true;
+                    for (String line : paragraph) {
+                        if (line == null || line.trim().isEmpty()) continue;
+                        if (!firstLine) body.append("<w:br/>");
+                        appendRunText(body, line);
+                        firstLine = false;
+                    }
+                    if (firstLine) continue;
+                    write(out, (firstParagraph && page > 0
+                            ? "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r>"
+                            : "<w:p><w:r>") + body + "</w:r></w:p>");
+                    firstParagraph = false;
+                }
+                if (firstParagraph) {
+                    empty++;
+                    write(out, page > 0 ? "<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>" : "<w:p/>");
+                }
+            }
+            if (empty == pageCount) throw new IOException("No text recognized in this scan");
+            write(out, "<w:sectPr><w:pgSz w:w=\"" + (letter ? "12240" : "11906")
+                    + "\" w:h=\"" + (letter ? "15840" : "16838") + "\"/>"
+                    + "<w:pgMar w:top=\"1080\" w:right=\"1080\" w:bottom=\"1080\" w:left=\"1080\" "
+                    + "w:header=\"360\" w:footer=\"360\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
+            out.closeEntry();
+        }
+        return empty;
     }
 
     static void writeXlsx(OutputStream target, String text) throws IOException {
@@ -70,12 +123,16 @@ final class NativeOfficeWriter {
     private static void appendParagraph(StringBuilder doc, String text, boolean heading) {
         doc.append("<w:p><w:r>");
         if (heading) doc.append("<w:rPr><w:b/><w:sz w:val=\"32\"/><w:szCs w:val=\"32\"/></w:rPr>");
+        appendRunText(doc, text);
+        doc.append("</w:r></w:p>");
+    }
+
+    private static void appendRunText(StringBuilder doc, String text) {
         String[] field = text.split("\t", -1);
         for (int i = 0; i < field.length; i++) {
             if (i > 0) doc.append("<w:tab/>");
             doc.append("<w:t xml:space=\"preserve\">").append(xml(field[i])).append("</w:t>");
         }
-        doc.append("</w:r></w:p>");
     }
 
     private static String[] lines(String text) {

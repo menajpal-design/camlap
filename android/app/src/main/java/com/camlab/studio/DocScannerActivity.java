@@ -553,12 +553,13 @@ public class DocScannerActivity extends AppCompatActivity {
                 "📄 PDF হিসেবে শেয়ার / সেভ",
                 "🖼️ সম্পাদিত পেজ JPG হিসেবে সেভ",
                 "📜 লং ইমেজ (সব পেজ একসাথে)",
-                "📝 Word (.docx) এক্সপোর্ট (OCR)",
+                "📝 সব পৃষ্ঠা সম্পাদনাযোগ্য Word (.docx)",
                 "🖨️ সরাসরি প্রিন্ট করুন",
                 "🔎 সার্চযোগ্য PDF (বাংলা + ইংরেজি)");
         HdWhitePaperPolicy.Availability hd = hdAvailability(original, currentPageIdx);
         opts.add(hd == HdWhitePaperPolicy.Availability.READY
                 ? "মূল রেজোলিউশনে সাদা কাগজ JPG" : "মূল রেজোলিউশন JPG · কেন পাওয়া যাচ্ছে না?");
+        opts.add("বর্তমান পৃষ্ঠার OCR লেখা দেখুন");
         if (original != null) opts.add("মূল ছবি হুবহু সংরক্ষণ");
         new AlertDialog.Builder(this)
                 .setTitle("📤 শেয়ার ও এক্সপোর্ট")
@@ -566,10 +567,11 @@ public class DocScannerActivity extends AppCompatActivity {
                     if (which == 0) saveCurrentPdf();
                     else if (which == 1) saveCurrentJpg();
                     else if (which == 2) saveLongImage();
-                    else if (which == 3) runOcrOnCurrentPage();
+                    else if (which == 3) confirmStructuredWord();
                     else if (which == 4) printCurrentPage();
                     else if (which == 5) saveSearchablePdf();
                     else if (which == 6) requestHdWhitePaper(original);
+                    else if (which == 7) runOcrOnCurrentPage();
                     else if (original != null) chooseOriginalDestination(original);
                 })
                 .show();
@@ -2019,6 +2021,61 @@ public class DocScannerActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "ত্রুটি: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private boolean wordExportRunning;
+
+    private void confirmStructuredWord() {
+        if (wordExportRunning || filteredPages.isEmpty()) return;
+        if (filteredPages.size() > 50) {
+            Toast.makeText(this, "একটি Word ফাইলে সর্বোচ্চ ৫০ পৃষ্ঠা রপ্তানি করা যায়।",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("সব পৃষ্ঠা Word-এ রপ্তানি")
+                .setMessage("বাংলা ও ইংরেজি লেখা অফলাইনে শনাক্ত করে সম্পাদনাযোগ্য লাইন ও অনুচ্ছেদ তৈরি হবে। "
+                        + "প্রতিটি স্ক্যান পৃষ্ঠা নতুন Word পৃষ্ঠা থেকে শুরু হবে। আসল ছবি, টেবিল, কলাম বা পৃষ্ঠার নকশা কপি হবে না।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("রপ্তানি", (dialog, which) -> exportStructuredWord())
+                .show();
+    }
+
+    private void exportStructuredWord() {
+        if (wordExportRunning || filteredPages.isEmpty() || filteredPages.size() > 50) return;
+        final List<Bitmap> pages = new ArrayList<>(filteredPages);
+        boolean letter = "Letter".equals(getSharedPreferences("camlab_prefs", MODE_PRIVATE)
+                .getString("pdf_size", "A4"));
+        wordExportRunning = true;
+        Toast.makeText(this, "অফলাইনে পৃষ্ঠাগুলোর লেখা পড়া হচ্ছে…", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            try {
+                String name = "camlab_editable_" + System.currentTimeMillis() + ".docx";
+                NativePdfUtils.ScanWordExport result = NativePdfUtils.exportScanWordDocx(
+                        getApplicationContext(), pages, name, letter);
+                runOnUiThread(() -> {
+                    wordExportRunning = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (result.blankPages == 0) {
+                        NativePdfUtils.shareFile(this, result.file, NativeOfficeWriter.DOCX);
+                    } else {
+                        new AlertDialog.Builder(this).setTitle("Word ফাইল তৈরি হয়েছে")
+                                .setMessage(result.blankPages + " পৃষ্ঠায় লেখা শনাক্ত হয়নি। ফাইলে সেগুলো খালি রাখা হয়েছে।")
+                                .setNegativeButton("বন্ধ", null)
+                                .setPositiveButton("শেয়ার", (dialog, which) ->
+                                        NativePdfUtils.shareFile(this, result.file, NativeOfficeWriter.DOCX))
+                                .show();
+                    }
+                });
+            } catch (Exception | OutOfMemoryError ex) {
+                runOnUiThread(() -> {
+                    wordExportRunning = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    String reason = ex instanceof OutOfMemoryError ? "এই ডিভাইসে পর্যাপ্ত মেমরি নেই" : ex.getMessage();
+                    Toast.makeText(this, "Word রপ্তানি হয়নি: " + reason, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

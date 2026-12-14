@@ -201,19 +201,20 @@ class PDFExporter {
         link.click();
     }
 
-    static exportDocumentToWord(doc, extractedText) {
-        return this.exportOfficeDocument('docx', doc, extractedText);
+    static exportDocumentToWord(doc, extractedText, structuredPages) {
+        return this.exportOfficeDocument('docx', doc, extractedText, structuredPages);
     }
 
     static exportDocumentToExcel(doc, extractedText) {
         return this.exportOfficeDocument('xlsx', doc, extractedText);
     }
 
-    static exportOfficeDocument(extension, doc, extractedText) {
+    static exportOfficeDocument(extension, doc, extractedText, structuredPages) {
         const text = extractedText ?? doc?.ocrText ?? '';
         if (!text.trim()) return false;
         const office = globalThis.CamLabOfficeExporter;
-        const parts = extension === 'docx' ? office.word(text) : office.excel(text);
+        const parts = extension === 'docx'
+            ? (structuredPages ? office.wordPages(structuredPages) : office.word(text)) : office.excel(text);
         const url = URL.createObjectURL(new Blob(parts, { type: office.mime[extension] }));
         const link = document.createElement('a');
         const title = (doc?.title || 'camlab_OCR').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim() || 'camlab_OCR';

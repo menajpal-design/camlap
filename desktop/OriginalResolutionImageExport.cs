@@ -60,19 +60,8 @@ internal sealed class OriginalResolutionImageExport : IDisposable
 
             float dpiX = UsableDpi(bitmap.HorizontalResolution), dpiY = UsableDpi(bitmap.VerticalResolution);
             int orientation = ReadOrientation(bitmap);
-            var transform = orientation switch
-            {
-                2 => RotateFlipType.RotateNoneFlipX,
-                3 => RotateFlipType.Rotate180FlipNone,
-                4 => RotateFlipType.Rotate180FlipX,
-                5 => RotateFlipType.Rotate90FlipX,
-                6 => RotateFlipType.Rotate90FlipNone,
-                7 => RotateFlipType.Rotate270FlipX,
-                8 => RotateFlipType.Rotate270FlipNone,
-                _ => RotateFlipType.RotateNoneFlipNone
-            };
             // Orientation is applied only to the decoded pixels, not the input file.
-            if (orientation != 1) bitmap.RotateFlip(transform);
+            if (orientation != 1) bitmap.RotateFlip(OrientationTransform(orientation));
             bool swapAxes = orientation is >= 5 and <= 8;
             if (bitmap.Width != (swapAxes ? Header.Height : Header.Width) ||
                 bitmap.Height != (swapAxes ? Header.Width : Header.Height))
@@ -119,7 +108,19 @@ internal sealed class OriginalResolutionImageExport : IDisposable
 
     private static float UsableDpi(float dpi) => float.IsFinite(dpi) && dpi is >= 1f and <= 9600f ? dpi : 96f;
 
-    private static int ReadOrientation(Image bitmap)
+    internal static RotateFlipType OrientationTransform(int orientation) => orientation switch
+    {
+        2 => RotateFlipType.RotateNoneFlipX,
+        3 => RotateFlipType.Rotate180FlipNone,
+        4 => RotateFlipType.Rotate180FlipX,
+        5 => RotateFlipType.Rotate90FlipX,
+        6 => RotateFlipType.Rotate90FlipNone,
+        7 => RotateFlipType.Rotate270FlipX,
+        8 => RotateFlipType.Rotate270FlipNone,
+        _ => RotateFlipType.RotateNoneFlipNone
+    };
+
+    internal static int ReadOrientation(Image bitmap)
     {
         try
         {

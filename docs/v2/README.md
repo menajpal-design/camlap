@@ -16,3 +16,5 @@ This records the existing product against the 20 requested features. It is not a
 - [Phase 2 capture, offline detection, and preservation](PHASE-2.md)
 - [Phase 3 whitening and original-source slice](PHASE-3.md)
 - [Web real-camera SmartDoc benchmark](SMARTDOC.md)
+- [Phase 4 offline translation model shortlist](TRANSLATION-EVALUATION.md)
+- [Phase 4 editable structure and grid OCR](PHASE-4.md)

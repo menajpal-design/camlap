@@ -185,8 +185,82 @@ for slide, dimensions in zip(deck.slides, ((1300, 440), (120, 360))):
     assert pic.left + pic.width <= deck.slide_width
     assert pic.top + pic.height <= deck.slide_height
 `, slidePath], { stdio: 'inherit' });
+        await page.evaluate(() => {
+            const makePage = rows => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 1450;
+                canvas.height = 900;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = 'white';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'black';
+                ctx.font = '64px "Noto Sans Bengali", sans-serif';
+                rows.forEach(([text, y]) => ctx.fillText(text, 130, y));
+                return canvas.toDataURL('image/png');
+            };
+            csEngine.documents = [{ id: 'structured', title: 'Structured OCR', pageOcr: [],
+                pages: [
+                    makePage([['বাংলা লেখা', 145], ['বাংলা ভাষা', 230],
+                        ['Cam Lab scanner', 575], ['Keep this editable', 660]]),
+                    makePage([['Second scanned page', 140]])
+                ] }];
+            csEngine.currentDocId = 'structured';
+        });
+        await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
+        const [structuredWord] = await Promise.all([
+            page.waitForEvent('download', { timeout: 90000 }),
+            page.locator('[data-action="tool-to-word"]').click()
+        ]);
+        const structuredPath = path.join(tempDir, 'structured.docx');
+        await structuredWord.saveAs(structuredPath);
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys, zipfile
+import xml.etree.ElementTree as ET
+with zipfile.ZipFile(sys.argv[1]) as docx:
+    assert docx.testzip() is None
+    xml = ET.fromstring(docx.read('word/document.xml'))
+ns = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
+paras = xml.findall('./w:body/w:p', ns)
+contents = [[run.text for run in para.findall('.//w:t', ns)] for para in paras]
+assert contents == [
+    ['বাংলা লেখা', 'বাংলা ভাষা'], ['Cam Lab scanner', 'Keep this editable'], [], ['Second scanned page']
+], contents
+assert [len(para.findall('.//w:br', ns)) for para in paras] == [1, 1, 1, 0]
+assert paras[2].find('.//w:br', ns).get('{' + ns['w'] + '}type') == 'page'
+`, structuredPath], { stdio: 'inherit' });
+        await page.evaluate(() => navigateToScreen('screen-ocr'));
+        await page.locator('#btn-run-ocr').click();
+        await page.waitForFunction(() => document.getElementById('ocr-output').value.includes('Keep this editable'));
+        const [studioWord] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#btn-download-ocr-word').click()
+        ]);
+        const studioPath = path.join(tempDir, 'studio.docx');
+        await studioWord.saveAs(studioPath);
+        await page.locator('#ocr-output').fill('বাংলা সংশোধন\nEdited text');
+        const [editedWord] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#btn-download-ocr-word').click()
+        ]);
+        const editedPath = path.join(tempDir, 'edited.docx');
+        await editedWord.saveAs(editedPath);
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys, zipfile
+import xml.etree.ElementTree as ET
+ns = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
+def paragraphs(filename):
+    with zipfile.ZipFile(filename) as z:
+        xml = ET.fromstring(z.read('word/document.xml'))
+    return [[run.text for run in p.findall('.//w:t', ns)] for p in xml.findall('./w:body/w:p', ns)]
+assert paragraphs(sys.argv[1]) == [['বাংলা লেখা', 'বাংলা ভাষা'], ['Cam Lab scanner', 'Keep this editable']]
+assert paragraphs(sys.argv[2]) == [['বাংলা সংশোধন'], ['Edited text']]
+`, studioPath, editedPath], { stdio: 'inherit' });
+        assert.equal(await page.evaluate(() => OCREngine.readParagraphs(
+            '<div class="ocr_par"><span class="ocr_line"><span class="ocrx_word">only</span></span></div>',
+            'only with missing words'
+        )), null, 'Incomplete hOCR must not overwrite recognized text');
         assert.equal(outgoingWhileOffline, 0);
-        console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and selected-document Word and PowerPoint exports verified.');
+        console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {
         await browser.close();
         fs.rmSync(tempDir, { recursive: true, force: true });

@@ -1269,6 +1269,9 @@ public sealed partial class MainForm
         var btnOcrExcel = CreateOutlineButton("📊 Excel", 82);
         btnOcrExcel.Click += (s, e) => SaveOcrOfficeFile(spreadsheet: true);
 
+        var btnTable = CreateOutlineButton("টেবিল XLSX", 105);
+        btnTable.Click += (s, e) => OpenRuledTableExport();
+
         var btnOcrQr = CreateOutlineButton("🏁 QR তৈরি", 90);
         btnOcrQr.Click += (s, e) =>
         {
@@ -1305,7 +1308,7 @@ public sealed partial class MainForm
 
         _lblOcrStatus = new Label { Text = "অফলাইন OCR, Word, Excel ও QR", AutoSize = true, Padding = new Padding(6, 8, 0, 0), ForeColor = _teal };
 
-        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrExcel, btnOcrQr, btnQrHistory, _txtOcrSearch, btnFind, _lblOcrStatus });
+        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrExcel, btnTable, btnOcrQr, btnQrHistory, _txtOcrSearch, btnFind, _lblOcrStatus });
 
         var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));

@@ -2033,6 +2033,7 @@ public sealed partial class MainForm : Form
         {
             ("📝", "ডকুমেন্ট → Word", () => NavigateTo("studio_ocr", "🔤 OCR → Word (.doc)", showBack: true)),
             ("📊", "ছবি → Excel (.csv)", () => NavigateTo("studio_ocr", "🔤 OCR → Excel (.csv)", showBack: true)),
+            ("🧮", "রেখাযুক্ত টেবিল → XLSX", () => OpenRuledTableExport()),
             ("🌐", "টেক্সট → PDF", () => OpenTextToPdfDialog()),
             ("📽️", "PPT স্লাইড ডেক", () => NavigateTo("studio_pdftools", "📑 PDF টুলস ও PPT স্লাইড", showBack: true)),
             ("🖼️", "লং ইমেজ স্টিচ", () => NavigateTo("studio_pdftools", "📑 লং ইমেজ স্টিচ", showBack: true))
