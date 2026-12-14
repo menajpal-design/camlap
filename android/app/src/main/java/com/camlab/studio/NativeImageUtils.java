@@ -2386,7 +2386,7 @@ public final class NativeImageUtils {
     public static Bitmap dewarpCurvedDocument(Bitmap src) {
         if (src == null) return null;
         int w = src.getWidth(), h = src.getHeight();
-        if (w < 64 || h < 64) return src;
+        if (w < 64 || h < 64 || (long) w * h > 4_000_000 || Math.max(w,h) > 4000) return src;
         try {
             // 1) Estimate paper top/bottom arch profile on downscaled grayscale copy
             int sw = 160;
@@ -2401,7 +2401,7 @@ public final class NativeImageUtils {
             float[] botY = new float[cols];
             for (int c = 0; c < cols; c++) {
                 int x = Math.min(sw - 1, Math.round((c + 0.5f) * sw / cols));
-                int tFound = 0, bFound = sh - 1;
+                int tFound = -1, bFound = -1;
                 for (int y = 1; y < sh / 3; y++) {
                     int col = px[y * sw + x];
                     int lum = (((col >> 16) & 0xFF) * 299 + ((col >> 8) & 0xFF) * 587 + (col & 0xFF) * 114) / 1000;
@@ -2412,6 +2412,7 @@ public final class NativeImageUtils {
                     int lum = (((col >> 16) & 0xFF) * 299 + ((col >> 8) & 0xFF) * 587 + (col & 0xFF) * 114) / 1000;
                     if (lum > 115) { bFound = y; break; }
                 }
+                if (tFound < 0 || bFound < 0) return src;
                 topY[c] = tFound / (float) sh;
                 botY[c] = bFound / (float) sh;
             }
@@ -2424,11 +2425,7 @@ public final class NativeImageUtils {
 
             float archTop = Math.max(-0.07f, Math.min(0.07f, midTop - edgeTop));
             float archBot = Math.max(-0.07f, Math.min(0.07f, midBot - edgeBot));
-            // If page is already nearly flat, apply gentle book-curve correction
-            if (Math.abs(archTop) < 0.008f && Math.abs(archBot) < 0.008f) {
-                archTop = 0.022f;
-                archBot = -0.022f;
-            }
+            if (!BookDewarpEvidence.hasArch(midTop - edgeTop, midBot - edgeBot)) return src;
 
             if (ensureOpenCV()) {
                 Mat rgba = new Mat();
@@ -2444,8 +2441,8 @@ public final class NativeImageUtils {
                     for (int x = 0; x < w; x++) {
                         float nx = (x / (float) (w - 1)) * 2f - 1f; // -1..1
                         float parabola = 1f - nx * nx; // 1 at center, 0 at edges
-                        // Cylindrical horizontal unwrap near center spine
-                        float sxNorm = nx + 0.035f * nx * parabola;
+                        // Preserve horizontal geometry; only the vertical arch is measured.
+                        float sxNorm = nx;
                         float srcX = ((sxNorm + 1f) * 0.5f) * (w - 1);
                         // Quadratic vertical arch flatten
                         float yShift = ((1f - ny) * archTop + ny * archBot) * parabola * h;
@@ -2473,8 +2470,8 @@ public final class NativeImageUtils {
                 rgb.release(); flat.release(); outRgba.release();
                 return out;
             }
-            return src.copy(Bitmap.Config.ARGB_8888, true);
-        } catch (Exception e) {
+            return src;
+        } catch (Exception | OutOfMemoryError e) {
             return src;
         }
     }

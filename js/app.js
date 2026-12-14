@@ -2865,6 +2865,29 @@ function closeCameraViewfinder(hideModal = true) {
     }
 }
 
+function openBookSpreadReview(source = null, targetId = null) {
+    const target = targetId ? csEngine.documents.find(doc => doc.id === targetId) : null;
+    if (targetId && !target) {
+        showComfortToast('নির্বাচিত ডকুমেন্ট নেই। কোনো পেজ যোগ হয়নি।', '⚠️');
+        return;
+    }
+    const epoch = ++mediaEpoch;
+    CamLabBookReview.open(source, {
+        camera: () => openCameraViewfinder('book', null, targetId),
+        save(pages) {
+            if (epoch !== mediaEpoch) return false;
+            const committed = commitMediaPages(pages, target, 'Book');
+            if (!committed) return false;
+            openDocumentDetail(committed.doc.id, true);
+            const activeEpoch = mediaEpoch;
+            committed.saved.then(saved => {
+                if (saved && activeEpoch === mediaEpoch) showComfortToast('বাম ও ডান পাতা এই ক্রমে সেভ হয়েছে।', '📄');
+            });
+            return true;
+        }
+    });
+}
+
 function handleCapturedImage(dataUrl, mode = csEngine.activeCameraMode, targetId = null) {
     if (mode === 'id_photo') {
         navigateToScreen('screen-passport');
@@ -2875,31 +2898,7 @@ function handleCapturedImage(dataUrl, mode = csEngine.activeCameraMode, targetId
         navigateToScreen('screen-idcard');
         idCardScanner.loadSide(idCardScanner.currentStep === 1 ? 'front' : 'back', dataUrl, handleIDSideLoaded);
     } else if (mode === 'book') {
-        const epoch = mediaEpoch;
-        csEngine.splitBookPages(dataUrl, (leftCanvas, rightCanvas) => {
-            if (epoch !== mediaEpoch) return;
-            const pages = [];
-            if (leftCanvas) pages.push(leftCanvas.toDataURL('image/jpeg', 0.92));
-            if (rightCanvas) pages.push(rightCanvas.toDataURL('image/jpeg', 0.92));
-            if (pages.length !== 2) {
-                showComfortToast('বইয়ের ছবি প্রসেস করা যায়নি। কোনো পেজ যোগ হয়নি।', '⚠️');
-                return;
-            }
-            const newDoc = {
-                id: 'doc_' + Date.now(),
-                title: csEngine.generateDefaultDocTitle('Book'),
-                date: new Date().toLocaleDateString('bn-BD', { month: 'short', day: 'numeric', year: 'numeric' }),
-                category: 'Book',
-                locked: false,
-                pages: pages,
-                pageCount: pages.length,
-                thumbnail: pages[0]
-            };
-            csEngine.documents.unshift(newDoc);
-            csEngine.currentDocId = newDoc.id;
-            csEngine.saveToStorage();
-            openDocumentDetail(newDoc.id, true);
-        });
+        openBookSpreadReview(dataUrl, targetId);
     } else if (mode === 'ocr' || mode === 'to_word' || mode === 'to_excel') {
         const modeTag = mode === 'to_word' ? 'Word' : (mode === 'to_excel' ? 'Excel' : 'OCR');
         const tempDoc = {
@@ -4621,7 +4620,7 @@ function setupToolsHub() {
                     openCameraViewfinder('docs');
                     break;
                 case 'tool-book':
-                    openCameraViewfinder('book');
+                    openBookSpreadReview();
                     break;
                 case 'tool-whiteboard':
                     openCameraViewfinder('whiteboard');

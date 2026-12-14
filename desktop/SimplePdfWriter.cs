@@ -16,6 +16,14 @@ public static class SimplePdfWriter
 {
     public static void SaveBitmapsAsPdf(IReadOnlyList<Bitmap> pages, string outputPath, double pageWidthMm, double pageHeightMm, long jpegQuality = 95L)
     {
+        using var buffer = new MemoryStream();
+        WriteBitmapsAsPdf(pages, buffer, pageWidthMm, pageHeightMm, jpegQuality);
+        using var output = File.Create(outputPath);
+        buffer.WriteTo(output);
+    }
+
+    internal static void WriteBitmapsAsPdf(IReadOnlyList<Bitmap> pages, Stream output, double pageWidthMm, double pageHeightMm, long jpegQuality = 95L)
+    {
         if (pages == null || pages.Count == 0)
             throw new ArgumentException("No pages to export.");
 
@@ -42,7 +50,7 @@ public static class SimplePdfWriter
         offsets.Add(ms.Position);
         WriteAscii(ms, $"2 0 obj\n<< /Type /Pages /Kids [ {kidRefs}] /Count {pageCount} >>\nendobj\n");
 
-        EncoderParameters jpgParams = new(1);
+        using EncoderParameters jpgParams = new(1);
         jpgParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, Math.Clamp(jpegQuality, 10L, 100L));
         ImageCodecInfo jpgCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
 
@@ -104,7 +112,7 @@ public static class SimplePdfWriter
         }
 
         WriteAscii(ms, $"trailer\n<< /Size {totalObjs} /Root 1 0 R >>\nstartxref\n{xrefPos}\n%%EOF\n");
-        File.WriteAllBytes(outputPath, ms.ToArray());
+        ms.WriteTo(output);
     }
 
     private static void WriteAscii(Stream s, string text)

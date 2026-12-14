@@ -1428,27 +1428,7 @@ public sealed partial class MainForm : Form
     private void SplitBookCurrentDoc()
     {
         if (_docRawPages.Count == 0) { MessageBox.Show("আগে একটি বইয়ের পেজ যোগ করুন!"); return; }
-        var halves = NativeEngine.SplitBookPages(_docRawPages[_docCurrentIndex]);
-        if (halves.Length == 2)
-        {
-            int fm = _docPageFilters[_docCurrentIndex];
-            int br = _docPageBrightness[_docCurrentIndex];
-            int ct = _docPageContrast[_docCurrentIndex];
-
-            _docRawPages[_docCurrentIndex].Dispose();
-            _docFilteredPages[_docCurrentIndex].Dispose();
-            _docRawPages[_docCurrentIndex] = halves[0];
-            _docFilteredPages[_docCurrentIndex] = NativeEngine.ApplyDocFilterWithAdjust(halves[0], fm, br, ct);
-
-            _docRawPages.Insert(_docCurrentIndex + 1, halves[1]);
-            _docPageFilters.Insert(_docCurrentIndex + 1, fm);
-            _docPageBrightness.Insert(_docCurrentIndex + 1, br);
-            _docPageContrast.Insert(_docCurrentIndex + 1, ct);
-            _docFilteredPages.Insert(_docCurrentIndex + 1, NativeEngine.ApplyDocFilterWithAdjust(halves[1], fm, br, ct));
-
-            RefreshDocEditorUi();
-            MessageBox.Show("📖 বইয়ের বাম ও ডান পেজ ২ ভাগে আলাদা করা হয়েছে!", "camlab");
-        }
+        PreviewBookSplit(_docRawPages[_docCurrentIndex], _docCurrentIndex);
     }
 
     private void SmartEraseCurrentDoc()
@@ -2004,7 +1984,7 @@ public sealed partial class MainForm : Form
             ("📷", "স্মার্ট স্ক্যান", () => StartSmartScanFlow()),
             ("💳", "আইডি কার্ড (২-সাইড)", () => NavigateTo("studio_idcard", "💳 আইডি কার্ড (২-সাইড A4)", showBack: true)),
             ("🪪", "আইডি / পাসপোর্ট ফটো", () => NavigateTo("studio_passport", "🪪 পাসপোর্ট ও আইডি ফটো স্টুডিও", showBack: true)),
-            ("📖", "বই স্ক্যান (স্প্লিট)", () => StartSmartScanFlow()),
+            ("📖", "বই স্ক্যান (স্প্লিট)", OpenBookSpread),
             ("🧑‍🏫", "হোয়াইটবোর্ড", () => ImportImagesToNewDoc(openCropFirst: true)),
             ("🏁", "QR কোড তৈরি", () => NavigateTo("studio_ocr", "🔤 OCR ও QR স্টুডিও", showBack: true))
         });

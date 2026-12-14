@@ -2027,7 +2027,26 @@
     <script src="js/image_processor.js"></script>
     <script src="js/paper_cleanup.js"></script>
     <script src="js/library_storage.js"></script>
+    <dialog id="camlab-book-review" style="box-sizing:border-box; width:min(680px,94vw); max-height:92dvh; background:var(--cs-bg-card,#16202e); color:var(--cs-text-white,#fff); padding:16px; border:1px solid #64748b; border-radius:12px;">
+        <h2>বইয়ের দুই পাতা আলাদা করুন</h2>
+        <p>সমতল করে তোলা ছবির জন্য। মাঝের রেখা ও বাদ দেওয়ার অংশ ঠিক করুন। এটি বাঁকা পাতা সোজা করে না। ক্যামেরায় হাতে রেখা ঠিক করতে একক মোড নিন।</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <label>ছবি বাছুন <input type="file" id="book-review-file" accept="image/*"></label>
+            <button type="button" id="book-review-camera" class="cs-icon-btn">ক্যামেরা / ব্যাচ</button>
+        </div>
+        <div id="book-review-status" role="status"></div>
+        <canvas id="book-review-preview" width="0" height="0" style="display:block;max-width:100%;max-height:45dvh;object-fit:contain;margin:8px auto;"></canvas>
+        <label style="display:block;">মাঝের রেখা: <output id="book-review-split-value" for="book-review-split">50%</output>
+            <input type="range" id="book-review-split" min="15" max="85" step="0.1" value="50"></label>
+        <label style="display:block;">মাঝ থেকে মোট বাদ: <output id="book-review-gutter-value" for="book-review-gutter">0%</output>
+            <input type="range" id="book-review-gutter" min="0" max="12" step="0.1" value="0"></label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="cs-icon-btn" id="book-review-cancel">বাতিল</button>
+            <button type="button" class="cs-icon-btn" id="book-review-save" disabled>বাম, তারপর ডান পাতা সেভ</button>
+        </div>
+    </dialog>
     <script src="js/media_queue.js"></script>
+    <script src="js/book_review.js"></script>
     <script src="js/camlab_engine.js"></script>
     <script src="js/crop_view.js"></script>
     <script src="js/passport_studio.js"></script>

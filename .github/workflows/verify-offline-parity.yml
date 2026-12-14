@@ -95,6 +95,10 @@ jobs:
         run: sh android/tests/host/test-document-whitening.sh
       - name: Verify physical passport and ID-card sheet geometry
         run: sh android/tests/host/test-passport-sheet.sh
+      - name: Verify ordered book split and conservative dewarp refusal
+        run: |
+          sh android/tests/host/test-book-gutter.sh
+          sh android/tests/host/test-book-dewarp-evidence.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr fonts-noto-core fonts-dejavu-core fontconfig python3-venv
@@ -161,6 +165,8 @@ jobs:
       - name: Verify both exact-size ID-card A4 PDF layouts
         shell: pwsh
         run: dotnet run --project desktop/tests/id-card-print/IdCardPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP id-card-stacked.pdf) (Join-Path $env:RUNNER_TEMP id-card-side-by-side.pdf)
+      - name: Verify Windows book gutter geometry and pixel preservation
+        run: dotnet run --project desktop/tests/book-split/BookSplitSmoke.csproj --configuration Release
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

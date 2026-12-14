@@ -335,6 +335,58 @@ for i, f in enumerate(sys.argv[1:]):
         near(b[2] - a[2], 85.6 + 12)
 `, ...pdfPaths], { stdio: 'inherit' });
         console.log('Cold offline ID scanner: original corner pixels and filter reversibility, aligned front/back ID-1 PDF placement verified.');
+        // Offline Book tool, genuine file chooser and manual split/gutter.
+        const fixture = await page.evaluate(() => {
+            const c = document.createElement('canvas');
+            c.width = 1000; c.height = 500;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#d21c27'; ctx.fillRect(0, 0, 560, 500);
+            ctx.fillStyle = '#111111'; ctx.fillRect(560, 0, 80, 500);
+            ctx.fillStyle = '#195ae2'; ctx.fillRect(640, 0, 360, 500);
+            const image = c.toDataURL();
+            csEngine.documents = [{ id: 'unrelated-book-test', title: 'Unrelated', pages: [image], pageCount: 1 }];
+            csEngine.currentDocId = csEngine.documents[0].id;
+            return image;
+        });
+        const chooseSpread = async () => {
+            await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
+            await page.locator('[data-action="tool-book"]').click();
+            await page.locator('#book-review-file').setInputFiles({ name: 'synthetic-spread.png',
+                buffer: Buffer.from(fixture.split(',')[1], 'base64'), mimeType: 'image/png' });
+            await page.locator('#book-review-save:enabled').waitFor();
+        };
+        await chooseSpread();
+        await page.locator('#book-review-cancel').click();
+        assert.equal(await page.evaluate(() => csEngine.documents.length), 1);
+        await chooseSpread();
+        for (const [control, value] of [['split', '60'], ['gutter', '8']]) {
+            await page.locator('#book-review-' + control).fill(value);
+        }
+        assert.match(await page.locator('#book-review-status').innerText(), /560 px.*360 px/);
+        await page.locator('#book-review-save').click();
+        await page.waitForFunction(() => document.getElementById('cs-comfort-toast-msg').textContent.includes('বাম ও ডান পাতা'));
+        await page.reload();
+        await page.waitForFunction(() => csEngine.documents.some(doc => doc.category === 'Book'));
+        const splitBook = await page.evaluate(async () => {
+            const book = csEngine.documents.find(doc => doc.category === 'Book');
+            const info = [];
+            for (const src of book.pages) {
+                const im = await loadImageAsync(src);
+                const canvas = document.createElement('canvas');
+                canvas.width = im.width; canvas.height = im.height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(im, 0, 0);
+                const x = Math.floor(im.width / 2);
+                info.push([im.width, im.height, [...ctx.getImageData(x, 100, 1, 1).data]]);
+            }
+            return { info, restored: csEngine.documents.find(doc => doc.id === 'unrelated-book-test')?.pages[0],
+                originals: book.pages.every((page, i) => book.originalPages[i] === page) };
+        });
+        assert.deepEqual(splitBook.info.map(row => row.slice(0, 2)), [[560, 500], [360, 500]]);
+        assert.ok(splitBook.info[0][2][0] > 180 && splitBook.info[1][2][2] > 180);
+        assert.equal(splitBook.restored, fixture);
+        assert.equal(splitBook.originals, true);
+        console.log('Cold offline Book Scanner: cancel, 60% split + 8% gutter, ordered durable pages and unrelated document preserved.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

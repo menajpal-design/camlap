@@ -972,34 +972,132 @@ public class DocScannerActivity extends AppCompatActivity {
         Toast.makeText(this, "🗑️ পেজ মুছে ফেলা হয়েছে", Toast.LENGTH_SHORT).show();
     }
 
+    private boolean bookSplitRunning;
+
     private void splitCurrentBookPage() {
+        if (bookSplitRunning) return;
         if (rawPages.isEmpty()) {
             Toast.makeText(this, "আগে একটি বইয়ের পেজ স্ক্যান করুন!", Toast.LENGTH_SHORT).show();
             return;
         }
         final int pageIndex = currentPageIdx;
         final Bitmap src = rawPages.get(pageIndex);
+        final Bitmap rendered = filteredPages.get(pageIndex);
+        if (src.getWidth() < 2 || src.getHeight() < 2
+                || (long) src.getWidth() * src.getHeight() > BookGutter.MAX_PIXELS) {
+            Toast.makeText(this, "এই ছবির মাপে বই ভাগ করা যায় না (সর্বোচ্চ ৪ মেগাপিক্সেল)।",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(12 * getResources().getDisplayMetrics().density);
+        controls.setPadding(pad, pad, pad, pad);
+        android.widget.CheckBox horizontal = new android.widget.CheckBox(this);
+        horizontal.setText("উপর-নিচে ভাগ করুন");
+        horizontal.setChecked(src.getHeight() > src.getWidth());
+        android.widget.CheckBox reverse = new android.widget.CheckBox(this);
+        reverse.setText("পড়ার ক্রম উল্টান");
+        SeekBar gutter = new SeekBar(this);
+        gutter.setMax(BookGutter.MAX_PERCENT - BookGutter.MIN_PERCENT);
+        gutter.setProgress(50 - BookGutter.MIN_PERCENT);
+        TextView label = new TextView(this);
+        gutter.setContentDescription("বইয়ের মাঝের ভাগের অবস্থান");
+        View preview = new View(this) {
+            private final android.graphics.Paint photo = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            private final android.graphics.Paint line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                float scale = Math.min((float) getWidth() / src.getWidth(), (float) getHeight() / src.getHeight());
+                float w = src.getWidth() * scale, h = src.getHeight() * scale;
+                float x = (getWidth() - w) / 2f, y = (getHeight() - h) / 2f;
+                canvas.drawBitmap(src, null, new android.graphics.RectF(x, y, x + w, y + h), photo);
+                boolean vertical = !horizontal.isChecked();
+                BookGutter.Part part = BookGutter.split(src.getWidth(), src.getHeight(), vertical,
+                        BookGutter.MIN_PERCENT + gutter.getProgress(), false)[0];
+                float a = x + part.width * scale, b = y + part.height * scale;
+                line.setColor(Color.BLACK);
+                line.setStrokeWidth(pad / 4f);
+                canvas.drawLine(vertical ? a : x, vertical ? y : b, vertical ? a : x + w, vertical ? y + h : b, line);
+                line.setColor(Color.YELLOW);
+                line.setStrokeWidth(pad / 7f);
+                canvas.drawLine(vertical ? a : x, vertical ? y : b, vertical ? a : x + w, vertical ? y + h : b, line);
+            }
+        };
+        Runnable refresh = () -> {
+            label.setText("ভাগ: " + (BookGutter.MIN_PERCENT + gutter.getProgress()) + "% · "
+                    + (horizontal.isChecked() ? (reverse.isChecked() ? "নিচ → উপর" : "উপর → নিচ")
+                    : (reverse.isChecked() ? "ডান → বাম" : "বাম → ডান")));
+            preview.invalidate();
+        };
+        gutter.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) { refresh.run(); }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        horizontal.setOnCheckedChangeListener((button, checked) -> refresh.run());
+        reverse.setOnCheckedChangeListener((button, checked) -> refresh.run());
+        controls.addView(preview, new LinearLayout.LayoutParams(-1, Math.round(180 * getResources().getDisplayMetrics().density)));
+        controls.addView(label);
+        controls.addView(gutter);
+        controls.addView(horizontal);
+        controls.addView(reverse);
+        TextView note = new TextView(this);
+        note.setText("মূল স্প্রেড রেখে তার পরে দুই পৃষ্ঠা যোগ হবে। এই টুল সোজা ভাগ করে, বইয়ের বাঁক সমান করে না।");
+        controls.addView(note);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(controls);
+        refresh.run();
+        new AlertDialog.Builder(this).setTitle("বইয়ের পৃষ্ঠা ভাগ করুন").setView(scroll)
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("দুই পৃষ্ঠা যোগ করুন", (dialog, which) -> appendBookPages(pageIndex,
+                        src, rendered, !horizontal.isChecked(), BookGutter.MIN_PERCENT + gutter.getProgress(),
+                        reverse.isChecked())).show();
+    }
+
+    private void appendBookPages(int pageIndex, Bitmap src, Bitmap rendered, boolean vertical, int percent,
+                                 boolean reverse) {
+        if (bookSplitRunning) return;
+        bookSplitRunning = true;
         executor.execute(() -> {
-            Bitmap[] halves = NativeImageUtils.splitBookPages(src);
-            if (halves.length == 2) {
-                Bitmap leftProc = processBitmap(halves[0]);
-                Bitmap rightProc = processBitmap(halves[1]);
+            try {
+                BookGutter.Part[] parts = BookGutter.split(src.getWidth(), src.getHeight(), vertical, percent, reverse);
+                Bitmap[] pages = new Bitmap[2];
+                Bitmap[] adjusted = new Bitmap[2];
+                if (rendered.getWidth() != src.getWidth() || rendered.getHeight() != src.getHeight()) {
+                    throw new IllegalArgumentException("Edited spread geometry differs");
+                }
+                for (int i = 0; i < pages.length; i++) {
+                    BookGutter.Part p = parts[i];
+                    pages[i] = Bitmap.createBitmap(src, p.x, p.y, p.width, p.height);
+                    adjusted[i] = rendered != src
+                            ? Bitmap.createBitmap(rendered, p.x, p.y, p.width, p.height) : pages[i];
+                }
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || pageIndex >= rawPages.size()
-                            || rawPages.get(pageIndex) != src) return;
-                    uncroppedPages.set(pageIndex, halves[0]);
-                    uncroppedPages.add(pageIndex + 1, halves[1]);
-                    rawPages.set(pageIndex, halves[0]);
-                    filteredPages.set(pageIndex, leftProc);
-                    rawPages.add(pageIndex + 1, halves[1]);
-                    filteredPages.add(pageIndex + 1, rightProc);
-                    StagedOriginal source = originalSources.get(pageIndex);
-                    if (source != null) source.book = true;
-                    originalSources.add(pageIndex + 1, source);
-                    if (currentPageIdx > pageIndex) currentPageIdx++;
+                    bookSplitRunning = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (pageIndex >= rawPages.size() || rawPages.get(pageIndex) != src
+                            || filteredPages.get(pageIndex) != rendered) {
+                        Toast.makeText(this, "স্প্রেড বদলেছে। আবার ভাগ করুন।", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    for (int i = 0; i < pages.length; i++) {
+                        int at = pageIndex + 1 + i;
+                        uncroppedPages.add(at, pages[i]);
+                        rawPages.add(at, pages[i]);
+                        filteredPages.add(at, adjusted[i]);
+                        // The untouched spread retains its source and export rights.
+                        originalSources.add(at, null);
+                    }
+                    currentPageIdx = pageIndex + 1;
                     dirty = true;
                     refreshPreview();
-                    Toast.makeText(this, "📖 বইয়ের বাম ও ডান পেজ আলাদা হয়েছে!", Toast.LENGTH_SHORT).show();
+                });
+            } catch (RuntimeException | OutOfMemoryError error) {
+                runOnUiThread(() -> {
+                    bookSplitRunning = false;
+                    if (!isFinishing() && !isDestroyed()) Toast.makeText(this,
+                            "বইয়ের পৃষ্ঠা ভাগ করা যায়নি। মূল পৃষ্ঠা অক্ষত আছে।", Toast.LENGTH_LONG).show();
                 });
             }
         });
@@ -1139,15 +1237,23 @@ public class DocScannerActivity extends AppCompatActivity {
         Toast.makeText(this, "📐 বাঁকা পেজ ফ্ল্যাটেন হচ্ছে...", Toast.LENGTH_SHORT).show();
         final int idx = currentPageIdx;
         final Bitmap src = rawPages.get(idx);
+        final Bitmap before = filteredPages.get(idx);
         executor.execute(() -> {
             Bitmap flattened = NativeImageUtils.dewarpCurvedDocument(src);
             runOnUiThread(() -> {
-                if (idx < filteredPages.size()) {
+                if (isFinishing() || isDestroyed() || idx >= rawPages.size()
+                        || rawPages.get(idx) != src || filteredPages.get(idx) != before) return;
+                if (flattened == null || flattened == src) {
+                    Toast.makeText(this, "নির্ভরযোগ্যভাবে বাঁক ঠিক করা যায়নি। পৃষ্ঠা বদলায়নি।",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                {
                     rawPages.set(idx, flattened);
                     filteredPages.set(idx, flattened);
                     dirty = true;
                     refreshPreview();
-                    Toast.makeText(this, "📐 কার্ভ ফ্ল্যাটেন সম্পন্ন!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "📐 পৃষ্ঠার বাঁক আংশিক সমান করা হয়েছে।", Toast.LENGTH_SHORT).show();
                 }
             });
         });
