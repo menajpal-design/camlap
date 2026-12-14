@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CamLabPassportExportSmoke</AssemblyName>
+    <TargetFramework Condition="'$(PassportNativeTests)' != 'true'">net8.0</TargetFramework>
+    <TargetFramework Condition="'$(PassportNativeTests)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms Condition="'$(PassportNativeTests)' == 'true'">true</UseWindowsForms>
+    <DefineConstants Condition="'$(PassportNativeTests)' == 'true'">$(DefineConstants);NATIVE_PASSPORT_EXPORT</DefineConstants>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PassportNativeTests)' != 'true'">
+    <Compile Include="../../PassportSingleDensity.cs" Link="PassportSingleDensity.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PassportNativeTests)' == 'true'">
+    <ProjectReference Include="../../CamLabDesktop.csproj" />
+  </ItemGroup>
+</Project>

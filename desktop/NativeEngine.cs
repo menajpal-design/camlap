@@ -439,6 +439,13 @@ public static class NativeEngine
         return outBmp;
     }
 
+    internal static float PassportFrameScale(int sourceWidth, PortraitAnalysis info, int targetW, int targetH, float zoom)
+    {
+        float headH = Math.Max(40f, info.ChinY - info.CrownY);
+        float headRatio = targetW > targetH ? 0.58f : 0.54f;
+        return Math.Max(targetH * headRatio / headH, targetW / (float)sourceWidth) * zoom;
+    }
+
     public static Bitmap RenderPassportPhoto(
         Bitmap src,
         PortraitAnalysis info,
@@ -461,12 +468,7 @@ public static class NativeEngine
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.Clear(doReplaceBg ? bgColor : working.GetPixel(Math.Min(working.Width - 1, 4), Math.Min(working.Height - 1, 4)));
 
-        float headH = Math.Max(40f, info.ChinY - info.CrownY);
-        float headRatio = targetW > targetH ? 0.58f : 0.54f;
-        float fitScale = (targetH * headRatio) / headH;
-        float minCoverW = (float)targetW / working.Width;
-        float baseScale = Math.Max(fitScale, minCoverW);
-        float finalScale = baseScale * userZoom;
+        float finalScale = PassportFrameScale(working.Width, info, targetW, targetH, userZoom);
 
         float offX = (targetW * 0.5f) - (info.CenterX * finalScale) + panX;
         float offY = (targetH * (targetW > targetH ? 0.08f : 0.11f)) - (info.CrownY * finalScale) + panY;

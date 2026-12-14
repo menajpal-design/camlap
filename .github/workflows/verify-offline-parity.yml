@@ -186,6 +186,16 @@ jobs:
         run: dotnet run --project desktop/tests/table-ocr/TableOcrSmoke.csproj --configuration Release -- --tessdata models/tessdata
       - name: Verify native Windows protected passport background preview
         run: dotnet run --project desktop/tests/passport-backdrop/PassportBackdropSmoke.csproj --configuration Release -p:PortraitNativeTests=true
+      - name: Verify Windows single passport PNG and capped JPEG density
+        shell: pwsh
+        run: |
+          python -m pip install Pillow==11.3.0
+          $dir = Join-Path $env:RUNNER_TEMP passport-single-export
+          python desktop/tests/passport-export/verify.py make $dir
+          dotnet build desktop/tests/passport-export/PassportExportSmoke.csproj --configuration Release -p:PassportNativeTests=true
+          dotnet desktop/tests/passport-export/bin/Release/net8.0-windows10.0.19041.0/CamLabPassportExportSmoke.dll $dir
+          python desktop/tests/passport-export/verify.py metadata $dir
+          python desktop/tests/passport-export/verify.py native $dir
       - name: Verify exact-size A4 passport PDF
         shell: pwsh
         run: dotnet run --project desktop/tests/passport-print/PassportPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP passport-print-smoke.pdf)

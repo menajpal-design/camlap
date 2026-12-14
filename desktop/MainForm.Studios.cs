@@ -16,6 +16,8 @@ public sealed partial class MainForm
 {
     // === 1. Passport Studio State ===
     private Bitmap? _rawPassportBmp;
+    private PassportOriginalSource? _originalPassport;
+    private int _passportQuarterTurns;
     private Bitmap? _cutoutPassportBmp;
     private PortraitAnalysis? _analysis;
     private Bitmap? _singlePassportBmp;
@@ -440,8 +442,8 @@ public sealed partial class MainForm
         btnPdf.Click += (s, e) => SavePassportPdf();
         var btnJpg = CreateOutlineButton("🖼️ JPG", 96);
         btnJpg.Click += (s, e) => SaveImageFile(_a4SheetBmp, "camlab_Passport_Sheet.jpg", ImageFormat.Jpeg);
-        var btnPng = CreateOutlineButton("💾 PNG", 96);
-        btnPng.Click += (s, e) => SaveImageFile(_singlePassportBmp, "camlab_Passport_Single.png", ImageFormat.Png);
+        var btnPng = CreateOutlineButton("একক ছবি", 96);
+        btnPng.Click += (_, _) => ExportSinglePassport();
         exportRow.Controls.AddRange(new Control[] { btnPdf, btnJpg, btnPng });
         flow.Controls.Add(exportRow);
 
@@ -501,6 +503,7 @@ public sealed partial class MainForm
     {
         if (_rawPassportBmp == null) return;
         _rawPassportBmp.RotateFlip(RotateFlipType.Rotate90FlipNone);
+        _passportQuarterTurns = (_passportQuarterTurns + 1) % 4;
         _analysis = NativeEngine.AnalyzePortrait(_rawPassportBmp);
         ClearPassportBackdrop();
         _panX = 0; _panY = 0;
@@ -515,22 +518,19 @@ public sealed partial class MainForm
         Bitmap? loaded = null;
         try
         {
-            using (var input = File.OpenRead(ofd.FileName))
-            {
-                if (input.Length > OriginalImageHeader.MaxFileBytes)
-                    throw new IOException("সর্বোচ্চ ৩২ MiB ছবি বেছে নিন।");
-                OriginalImageHeader.Read(input);
-            }
-            loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, ProtectedPassportBackdrop.MaxEdge);
+            var source = PassportOriginalSource.Capture(ofd.FileName);
+            loaded = source.Decode(0, ProtectedPassportBackdrop.MaxEdge);
             var analysis = NativeEngine.AnalyzePortrait(loaded);
             var previous = _rawPassportBmp;
             _rawPassportBmp = loaded;
+            _originalPassport = source;
+            _passportQuarterTurns = 0;
             loaded = null;
             _analysis = analysis;
             ClearPassportBackdrop();
             previous?.Dispose();
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
         { MessageBox.Show(this, ex.Message, "camlab"); return; }
         finally { loaded?.Dispose(); }
         _panX = 0; _panY = 0; _userZoom = 1.0f; _tbZoom.Value = 100;
