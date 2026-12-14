@@ -706,13 +706,13 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- SCREEN 6: OCR TEXT EXTRACTOR, TRANSLATOR & CONVERTER -->
+        <!-- SCREEN 6: OCR TEXT EXTRACTOR & CONVERTER -->
         <!-- ============================================================= -->
         <section id="screen-ocr" class="cs-screen">
             <div class="cs-ocr-layout">
                 <div class="cs-card-panel">
                     <h3 class="cs-panel-heading">📄 স্ক্যান করা ডকুমেন্ট (OCR ও কনভার্টার)</h3>
-                    <p style="font-size:0.85rem; color:var(--cs-text-dim); margin-bottom:10px; line-height:1.5;">লাইব্রেরির স্ক্যান থেকে স্বয়ংক্রিয়ভাবে বাংলা ও ইংরেজি টেক্সট রিকগনিশন, অনুবাদ এবং Word/Excel ফাইলে রূপান্তর করুন।</p>
+                    <p style="font-size:0.85rem; color:var(--cs-text-dim); margin-bottom:10px; line-height:1.5;">লাইব্রেরির স্ক্যান থেকে স্বয়ংক্রিয়ভাবে বাংলা ও ইংরেজি টেক্সট রিকগনিশন এবং Word/Excel ফাইলে রূপান্তর করুন।</p>
                     <div style="display:flex; gap:8px; margin-bottom:10px;">
                         <select id="ocr-lang-select" class="cs-select-clean" style="flex:1;">
                             <option value="eng+ben" selected>🌐 বাংলা + English (Auto)</option>
@@ -762,7 +762,11 @@
                     <div style="display:flex; gap:6px; margin-bottom:8px;">
                         <input type="text" id="ocr-search-input" placeholder="🔎 টেক্সটের ভেতর শব্দ খুঁজুন..." class="cs-input-clean" style="flex:1; padding:6px 10px; font-size:0.8rem;">
                         <button type="button" id="btn-ocr-clean" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 8px;" title="অতিরিক্ত ফাঁকা লাইন পরিষ্কার করুন">✨ ফরম্যাট</button>
-                        <button type="button" id="btn-ocr-translate" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 8px;" title="বাংলা/ইংরেজি অফলাইন শব্দার্থ ও ট্রান্সলেশন নোট">🌐 অনুবাদ হেল্পার</button>
+                        <button type="button" id="btn-ocr-glossary" class="cs-icon-btn" style="font-size:0.75rem; padding:4px 8px;" aria-controls="ocr-glossary-preview" aria-expanded="false">শব্দার্থ</button>
+                    </div>
+                    <div id="ocr-glossary-preview" hidden style="white-space:pre-line; margin-bottom:8px;">
+                        <small>নির্বাচিত ইংরেজি শব্দের বাংলা অর্থ। এটি পূর্ণ অনুবাদ নয়; OCR ও এক্সপোর্টের লেখা বদলায় না।</small>
+                        <p id="ocr-glossary-result" role="status"></p>
                     </div>
                     <textarea id="ocr-output" class="cs-ocr-textarea" placeholder="OCR টেক্সট এখানে প্রদর্শিত হবে..."></textarea>
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;">

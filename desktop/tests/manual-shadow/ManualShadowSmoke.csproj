@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(ShadowNativeTests)' != 'true'">net8.0</TargetFramework>
+    <TargetFramework Condition="'$(ShadowNativeTests)' == 'true'">net8.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(ShadowNativeTests)' == 'true'">true</UseWindowsForms>
+    <DefineConstants Condition="'$(ShadowNativeTests)' == 'true'">$(DefineConstants);NATIVE_SHADOW</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ManualPaperShadow.cs" Link="ManualPaperShadow.cs" />
+    <Compile Include="../../ManualPaperShadowBitmap.cs" Link="ManualPaperShadowBitmap.cs" Condition="'$(ShadowNativeTests)' == 'true'" />
+  </ItemGroup>
+</Project>

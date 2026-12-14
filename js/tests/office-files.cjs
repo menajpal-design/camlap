@@ -18,12 +18,19 @@ async function main() {
             ? route.continue() : route.abort());
         const page = await context.newPage();
         await page.goto(base);
-        const fixture = '  বাংলা যুক্তাক্ষর & <test> 😀\n0012\t\t=2+2\nA, B';
+        const fixture = '  বাংলা যুক্তাক্ষর & <test> 😀\n0012\t\t=2+2\nInvoice, B';
         await page.evaluate(value => {
             const output = document.getElementById('ocr-output');
             output.value = value;
             output.dispatchEvent(new Event('input'));
         }, fixture);
+        const glossary = page.locator('#btn-ocr-glossary');
+        await glossary.evaluate(button => button.click());
+        assert.equal(await glossary.getAttribute('aria-expanded'), 'true');
+        assert.equal(await page.locator('#ocr-glossary-result').textContent(), 'invoice = চালান / বিল');
+        assert.equal(await page.locator('#ocr-output').inputValue(), fixture, 'Preview must preserve raw OCR including whitespace');
+        await glossary.evaluate(button => button.click());
+        assert.equal(await glossary.getAttribute('aria-expanded'), 'false');
         for (const [name, ext] of [['word', 'docx'], ['excel', 'xlsx']]) {
             const [download] = await Promise.all([
                 page.waitForEvent('download'),
@@ -48,7 +55,7 @@ assert ws['A1'].value == fixture[0]
 assert ws['A2'].value == '0012'
 assert ws['B2'].value in (None, '')
 assert ws['C2'].value == '=2+2' and ws['C2'].data_type == 's'
-assert ws['A3'].value == 'A, B'
+assert ws['A3'].value == 'Invoice, B'
 `, temp, fixture], { stdio: 'inherit' });
         assert.equal(await page.evaluate(() => PDFExporter.exportDocumentToWord({ ocrText: 'cached' }, '')), false,
             'Explicitly empty OCR text must not use another document’s cached text');

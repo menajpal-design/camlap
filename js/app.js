@@ -4281,7 +4281,7 @@ function setupWatermarkAndSignature() {
 
 /**
  * -------------------------------------------------------------------------
- * 17. OCR TEXT EXTRACTION, TRANSLATION, WORD/EXCEL & QR GENERATOR
+ * 17. OCR TEXT EXTRACTION, WORD/EXCEL & QR GENERATOR
  * -------------------------------------------------------------------------
  */
 function setupOCR() {
@@ -4290,6 +4290,9 @@ function setupOCR() {
     const progressBar = document.getElementById('ocr-progress-bar');
     const copyBtn = document.getElementById('btn-copy-ocr');
     const wordCountBadge = document.getElementById('ocr-word-count');
+    const glossaryButton = document.getElementById('btn-ocr-glossary');
+    const glossaryPreview = document.getElementById('ocr-glossary-preview');
+    const glossaryResult = document.getElementById('ocr-glossary-result');
     let structuredPage = null;
 
     const updateWordCount = () => {
@@ -4297,6 +4300,7 @@ function setupOCR() {
         const txt = ocrOutput.value.trim();
         const words = txt ? txt.split(/\s+/).length : 0;
         wordCountBadge.textContent = `${words} শব্দ (${txt.length} অক্ষর)`;
+        refreshGlossary();
     };
     ocrOutput?.addEventListener('input', () => { structuredPage = null; updateWordCount(); });
 
@@ -4373,12 +4377,9 @@ function setupOCR() {
         showComfortToast('টেক্সট লাইন ও স্পেসিং সুন্দরভাবে ফরম্যাট করা হয়েছে!', '✨');
     });
 
-    // Offline Translation & Summary Helper
-    document.getElementById('btn-ocr-translate')?.addEventListener('click', () => {
-        if (!ocrOutput || !ocrOutput.value.trim()) {
-            alert('প্রথমে OCR রান করুন অথবা টেক্সট বক্সে কিছু লিখুন!');
-            return;
-        }
+    // Separate, read-only glossary; never append generated text to OCR.
+    function refreshGlossary() {
+        if (!glossaryPreview || glossaryPreview.hidden || !glossaryResult) return;
         const dict = {
             document: 'ডকুমেন্ট / দলিল',
             passport: 'পাসপোর্ট',
@@ -4396,20 +4397,18 @@ function setupOCR() {
             address: 'ঠিকানা',
             phone: 'ফোন নম্বর'
         };
-        const raw = ocrOutput.value;
-        const foundPairs = [];
-        Object.keys(dict).forEach(k => {
-            if (new RegExp(`\\b${k}\\b`, 'i').test(raw)) {
-                foundPairs.push(`• ${k.toUpperCase()} = ${dict[k]}`);
-            }
-        });
-        const lines = raw.split(/\r?\n/).filter(l => l.trim().length > 0);
-        const summaryNote = `\n\n--- [camlab অফলাইন অনুবাদ ও সারসংক্ষেপ] ---\n` +
-            `• মোট লাইন: ${lines.length} টি\n` +
-            (foundPairs.length ? `• শনাক্তকৃত মূল শব্দার্থ:\n${foundPairs.join('\n')}\n` : `• টেক্সটটি বাংলা ও ইংরেজি ইউনিকোড ফরম্যাটে প্রস্তুত।\n`);
-        ocrOutput.value = raw.trim() + summaryNote;
-        updateWordCount();
-        showComfortToast('অফলাইন অনুবাদ ও সারসংক্ষেপ যুক্ত হয়েছে!', '🌐');
+        const raw = ocrOutput?.value ?? '';
+        const pairs = Object.entries(dict)
+            .filter(([term]) => new RegExp(`\\b${term}\\b`, 'i').test(raw))
+            .map(([term, meaning]) => `${term} = ${meaning}`);
+        glossaryResult.textContent = pairs.join('\n') || 'পরিচিত শব্দ পাওয়া যায়নি।';
+    }
+
+    glossaryButton?.addEventListener('click', () => {
+        if (!glossaryPreview) return;
+        glossaryPreview.hidden = !glossaryPreview.hidden;
+        glossaryButton.setAttribute('aria-expanded', String(!glossaryPreview.hidden));
+        refreshGlossary();
     });
 
     if (copyBtn) {

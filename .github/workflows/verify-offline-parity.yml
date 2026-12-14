@@ -101,6 +101,8 @@ jobs:
           sh android/tests/host/test-book-dewarp-evidence.sh
       - name: Verify bounded Android page rotation undo and redo
         run: sh android/tests/host/test-page-rotation-history.sh
+      - name: Verify Android editor control inventory and accessibility labels
+        run: python3 android/tests/host/test-editor-layout.py
       - name: Verify Android transparent signature crop and stroke history
         run: sh android/tests/host/test-signature-ink.sh
       - name: Verify original OCR text is unchanged by formatting preview
@@ -163,6 +165,9 @@ jobs:
           done
       - name: Verify Windows Magic Color and Soft White native pipeline
         run: dotnet run --project desktop/tests/whitening/WhiteningSmoke.csproj --configuration Release
+      - name: Verify Windows paper-shadow correction and native PNG preservation
+        shell: pwsh
+        run: dotnet run --project desktop/tests/manual-shadow/ManualShadowSmoke.csproj --configuration Release -p:ShadowNativeTests=true -- (Join-Path $env:RUNNER_TEMP shadow-result.png)
       - name: Verify ruled table geometry and native bilingual Excel export
         run: dotnet run --project desktop/tests/table-ocr/TableOcrSmoke.csproj --configuration Release -- --tessdata models/tessdata
       - name: Verify exact-size A4 passport PDF

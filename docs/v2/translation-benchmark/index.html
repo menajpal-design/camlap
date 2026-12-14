@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Local Bengali translation research only</title>
+<script>
+window.prepare = async () => {
+    await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once:true}));
+};
+window.startInference = async () => {
+    const { env, pipeline } = await import('/transformers.min.mjs');
+    env.allowRemoteModels = false;
+    env.allowLocalModels = true;
+    env.localModelPath = '/models/';
+    env.useBrowserCache = false;
+    env.backends.onnx.wasm.wasmPaths = { mjs:'/wasm/ort-wasm-simd-threaded.jsep.mjs', wasm:'/wasm/ort-wasm-simd-threaded.jsep.wasm' };
+    env.backends.onnx.wasm.numThreads = 1;
+    env.backends.onnx.wasm.proxy = false;
+    const started = performance.now();
+    window.engine = await pipeline('translation', 'fintutto/opus-mt-bn-en', { device: 'wasm', dtype: 'q8' });
+    return performance.now() - started;
+};
+</script>

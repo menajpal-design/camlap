@@ -1,0 +1,9 @@
+9ddf490fd822fc1fa7680e5d69154ce24268c0db47ace62e085e3d358c8df5d3  models/fintutto/opus-mt-bn-en/config.json
+febcd3eb97f592efa7a15985e315518796c964b3eb3b3d51b8fac46e27efba4a  models/fintutto/opus-mt-bn-en/generation_config.json
+ce8054e776141e736b6917a1f94a6ffb5743842f8486553d6972106db45bad6c  models/fintutto/opus-mt-bn-en/onnx/decoder_model_merged_quantized.onnx
+571a2225174b782b0fa44cb6f54f4cf49d7a42f621eec474ef3f14063eb9653b  models/fintutto/opus-mt-bn-en/onnx/encoder_model_quantized.onnx
+2e3af7dbff784e58a97cc2d66b677d38652fd716df89279a68d9a08727cd818e  models/fintutto/opus-mt-bn-en/tokenizer.json
+d3ef31ad1ca4bdc4e32a2c13f9ac5a2c2eeec0b3a009d6afdbcbff1afc0f9690  models/fintutto/opus-mt-bn-en/tokenizer_config.json
+495b03b846b315baab6ff2e2f048085e45684b910799e36c4d7f2b4be00cff72  transformers.min.mjs
+4af7e6357fb43c77cda750544afd8677f12ed5009fc5168d1a0ae4afb44a37b6  wasm/ort-wasm-simd-threaded.jsep.mjs
+0f6fe5c40378504d1a25a77f766133464bb15705af23e01c994f185719fb080e  wasm/ort-wasm-simd-threaded.jsep.wasm

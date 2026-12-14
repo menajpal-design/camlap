@@ -85,3 +85,7 @@ The legacy Android button named “Translate” only reformatted whitespace and
 appended explanatory text to the editable OCR field. It is now a line-format
 preview with explicit copy; it never replaces the OCR field, and no translation
 button or result is presented until a real route passes the gates.
+
+## Measured Web prototype: candidate excluded
+
+[Reproducible cold-offline benchmark](translation-benchmark/REPORT.md): real quantized Bengali→English inference ran with no network transport after provisioning. The candidate altered IDs and payment amounts and omitted or altered names in synthetic administrative sentences, so it was not integrated. Neither an experimental translation control nor the benchmark runtime/weights are included in the app shell. The existing Web vocabulary lookup displays separately, never changes OCR text and is labeled as a glossary, not machine translation.

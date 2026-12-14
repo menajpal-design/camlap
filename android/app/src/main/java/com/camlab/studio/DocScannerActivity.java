@@ -105,7 +105,6 @@ public class DocScannerActivity extends AppCompatActivity {
     private LinearLayout pageStrip;
     private View filterPanel, moreTools, previewProgress;
     private TextView editorStatus;
-    private boolean firstPageShown;
     private volatile int filterPreviewGeneration;
     private int editRequestGeneration;
     private Bitmap lastFilterPreviewSource;
@@ -1771,7 +1770,8 @@ public class DocScannerActivity extends AppCompatActivity {
 
     private void setEditorBusy(boolean busy) {
         previewProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
-        editorStatus.setText(busy ? "এডিট প্রয়োগ হচ্ছে…" : "অফলাইন এডিট");
+        editorStatus.setText(busy ? "এডিট প্রয়োগ হচ্ছে…" : "এডিট করতে টুল বেছে নিন");
+        updatePrimaryEditAvailability(!filteredPages.isEmpty(), busy);
         findViewById(R.id.btn_doc_save_store).setEnabled(!busy && !filteredPages.isEmpty());
         findViewById(R.id.btn_doc_export).setEnabled(!busy && !filteredPages.isEmpty());
         findViewById(R.id.btn_doc_share).setEnabled(!busy && !filteredPages.isEmpty());
@@ -1848,6 +1848,7 @@ public class DocScannerActivity extends AppCompatActivity {
     }
 
     private void renderPageStrip() {
+        boolean restoreKeyboardFocus = pageStrip.hasFocus();
         pageStrip.removeAllViews();
         View selected = null;
         for (int i = 0; i < filteredPages.size(); i++) {
@@ -1868,7 +1869,7 @@ public class DocScannerActivity extends AppCompatActivity {
             tile.setBackgroundResource(active ? R.drawable.bg_editor_page_thumbnail_selected
                     : R.drawable.bg_editor_page_thumbnail);
             tile.setPadding(editorDp(5), editorDp(4), editorDp(5), editorDp(4));
-            tile.setContentDescription("পৃষ্ঠা " + (i + 1));
+            tile.setContentDescription("পৃষ্ঠা " + (i + 1) + " / " + filteredPages.size());
             tile.setSelected(active);
             tile.setFocusable(true);
 
@@ -1899,6 +1900,7 @@ public class DocScannerActivity extends AppCompatActivity {
             final View activeTile = selected;
             pageStripScroll.post(() -> {
                 if (activeTile.getParent() != pageStrip) return;
+                if (restoreKeyboardFocus) activeTile.requestFocus();
                 int start = pageStripScroll.getScrollX(), end = start + pageStripScroll.getWidth();
                 if (activeTile.getLeft() < start || activeTile.getRight() > end)
                     pageStripScroll.smoothScrollTo(Math.max(0, activeTile.getLeft() - editorDp(12)), 0);
@@ -2004,6 +2006,19 @@ public class DocScannerActivity extends AppCompatActivity {
         });
     }
 
+    private void updatePrimaryEditAvailability(boolean hasPages, boolean busy) {
+        for (int id : new int[]{R.id.btn_doc_autocrop, R.id.btn_doc_rotate}) {
+            View button = findViewById(id);
+            button.setEnabled(hasPages && !busy);
+            button.setAlpha(hasPages && !busy ? 1f : .4f);
+        }
+        for (int id : new int[]{R.id.btn_doc_filters, R.id.btn_doc_adjust, R.id.btn_doc_more_tools}) {
+            View button = findViewById(id);
+            button.setEnabled(hasPages);
+            button.setAlpha(hasPages ? 1f : .4f);
+        }
+    }
+
     private void refreshPreview() {
         boolean hasPages = !filteredPages.isEmpty();
         boolean busy = previewProgress.getVisibility() == View.VISIBLE;
@@ -2014,12 +2029,7 @@ public class DocScannerActivity extends AppCompatActivity {
         findViewById(R.id.btn_doc_save_store).setEnabled(hasPages && !busy);
         findViewById(R.id.btn_doc_share).setEnabled(hasPages && !busy);
         findViewById(R.id.btn_doc_export).setEnabled(hasPages && !busy);
-        for (int id : new int[]{R.id.btn_doc_autocrop, R.id.btn_doc_rotate, R.id.btn_doc_filters,
-                R.id.btn_doc_adjust, R.id.btn_doc_more_tools}) {
-            View button = findViewById(id);
-            button.setEnabled(hasPages);
-            button.setAlpha(hasPages ? 1f : .4f);
-        }
+        updatePrimaryEditAvailability(hasPages, busy);
         if (!hasPages) {
             tvCount.setText("০/০");
             tvEmpty.setVisibility(View.VISIBLE);
@@ -2027,7 +2037,6 @@ public class DocScannerActivity extends AppCompatActivity {
             btnPrev.setVisibility(View.GONE);
             btnNext.setVisibility(View.GONE);
             gridMode = false;
-            firstPageShown = false;
             filterPreviewGeneration++;
             lastFilterPreviewSource = null;
             viewerPanel.setVisibility(View.VISIBLE);
@@ -2048,19 +2057,15 @@ public class DocScannerActivity extends AppCompatActivity {
         gridScroll.setVisibility(gridMode ? View.VISIBLE : View.GONE);
         btnGridToggle.setImageResource(gridMode ? R.drawable.ic_editor_page : R.drawable.ic_editor_grid);
         btnGridToggle.setContentDescription(gridMode ? "একটি পৃষ্ঠা দেখুন" : "পৃষ্ঠা সাজান");
+        btnPrev.setVisibility(!gridMode && currentPageIdx > 0 ? View.VISIBLE : View.GONE);
+        btnNext.setVisibility(!gridMode && currentPageIdx < filteredPages.size() - 1 ? View.VISIBLE : View.GONE);
         if (gridMode) {
             renderPageGrid();
         } else {
             ivPreview.setImageBitmap(filteredPages.get(currentPageIdx));
             ivPreview.setContentDescription("পৃষ্ঠা " + (currentPageIdx + 1) + " এর স্ক্যান প্রিভিউ");
-            btnPrev.setVisibility(currentPageIdx > 0 ? View.VISIBLE : View.GONE);
-            btnNext.setVisibility(currentPageIdx < filteredPages.size() - 1 ? View.VISIBLE : View.GONE);
         }
         renderPageStrip();
-        if (!firstPageShown) {
-            firstPageShown = true;
-            if (!gridMode) showEditorPanel(filterPanel);
-        }
         refreshFilterPreviews();
     }
 

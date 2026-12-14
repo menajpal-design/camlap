@@ -1176,6 +1176,10 @@ public sealed partial class MainForm : Form
         quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser, btnDupPage, btnApplyAll });
         enhFlow.Controls.Add(quickEditRow);
 
+        var manualShadow = CreateOutlineButton("হালকা ছায়া কমান • নতুন PNG", 252);
+        manualShadow.Click += (_, _) => OpenManualPaperShadow();
+        enhFlow.Controls.Add(manualShadow);
+
         var btnLayout = CreateOutlineButton("Word OCR • বাছাই করা পৃষ্ঠা", 252);
         btnLayout.Click += async (_, _) =>
         {
