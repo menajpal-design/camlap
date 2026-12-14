@@ -669,23 +669,23 @@
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                         <h3 class="cs-panel-heading" style="margin-bottom:0;">✍️ সিগনেচার, মার্কআপ ও মোজাইক ব্লার</h3>
                         <div class="cs-gender-toggle-group">
-                            <button type="button" id="btn-markup-tab-doc" class="cs-gender-btn active">🖼️ ডকুমেন্ট এডিট</button>
-                            <button type="button" id="btn-markup-tab-sig" class="cs-gender-btn">✍️ সিগনেচার প্যাড</button>
+                            <button type="button" id="btn-markup-tab-doc" aria-pressed="true" class="cs-gender-btn active">🖼️ ডকুমেন্ট এডিট</button>
+                            <button type="button" id="btn-markup-tab-sig" aria-pressed="false" class="cs-gender-btn">✍️ সিগনেচার প্যাড</button>
                         </div>
                     </div>
 
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                            <div class="color-dot pen-color-dot active" style="background:#000;" data-mode="pen" data-color="#000000" title="কালো কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#1e3a8a;" data-mode="pen" data-color="#1E3A8A" title="নীল কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#b91c1c;" data-mode="pen" data-color="#B91C1C" title="লাল কলম"></div>
-                            <div class="color-dot pen-color-dot" style="background:#eab308;" data-mode="highlighter" data-color="#EAB308" title="হাইলাইটার"></div>
-                            <div class="color-dot pen-color-dot" style="background:#ffffff; border:2px dashed #64748b;" data-mode="eraser" data-color="#FFFFFF" title="হোয়াইট ইরেজার ব্রাশ"></div>
-                            <button type="button" id="btn-mode-mosaic" class="cs-icon-btn cs-mosaic-mode-btn" data-mode="mosaic" title="মোজাইক ব্লার ব্রাশ (গোপন NID/ফোন/ব্যাংক নম্বর ঢাকুন)">🔲 মোজাইক ব্লার (গোপন ঢাকা)</button>
+                            <button type="button" aria-label="কালো কলম" aria-pressed="true" class="color-dot pen-color-dot active" style="background:#000;" data-mode="pen" data-color="#000000" title="কালো কলম"></button>
+                            <button type="button" aria-label="নীল কলম" aria-pressed="false" class="color-dot pen-color-dot" style="background:#1e3a8a;" data-mode="pen" data-color="#1E3A8A" title="নীল কলম"></button>
+                            <button type="button" aria-label="লাল কলম" aria-pressed="false" class="color-dot pen-color-dot" style="background:#b91c1c;" data-mode="pen" data-color="#B91C1C" title="লাল কলম"></button>
+                            <button type="button" aria-label="হাইলাইটার" aria-pressed="false" class="color-dot pen-color-dot" style="background:#eab308;" data-mode="highlighter" data-color="#EAB308" title="হাইলাইটার"></button>
+                            <button type="button" aria-label="স্বাক্ষরের কালি মুছুন / ডকুমেন্টে সাদা ব্রাশ" aria-pressed="false" class="color-dot pen-color-dot" style="background:#ffffff; border:2px dashed #64748b;" data-mode="eraser" data-color="#FFFFFF" title="হোয়াইট ইরেজার ব্রাশ"></button>
+                            <button type="button" id="btn-mode-mosaic" aria-pressed="false" class="cs-icon-btn cs-mosaic-mode-btn" data-mode="mosaic" title="মোজাইক ব্লার ব্রাশ (গোপন NID/ফোন/ব্যাংক নম্বর ঢাকুন)">🔲 মোজাইক ব্লার (গোপন ঢাকা)</button>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
                             <span style="font-size:0.75rem; color:var(--cs-text-dim);">ব্রাশ সাইজ:</span>
-                            <input type="range" id="sig-pen-size" min="1" max="24" value="6" style="width:70px; accent-color:var(--cs-teal);">
+                            <input type="range" id="sig-pen-size" aria-label="ব্রাশ সাইজ" min="1" max="24" value="6" style="width:70px; accent-color:var(--cs-teal);">
                         </div>
                     </div>
 
@@ -707,11 +707,20 @@
 
                     <!-- Signature Drawing Pad View -->
                     <div id="sig-pad-wrap" style="display:none;">
-                        <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
-                            <button id="btn-clear-sig" class="cs-icon-btn" style="padding:4px 8px; font-size:0.75rem;">মুছে ফেলুন</button>
+                        <p id="signature-help">আঙুল, মাউস বা পেন দিয়ে আঁকুন। কিবোর্ডে তির চিহ্ন দিয়ে কার্সর সরান, Enter বা Space দিয়ে আঁকা শুরু ও শেষ করুন, Escape দিয়ে চলতি আঁচড় বাতিল করুন। ডকুমেন্ট ছাড়াই স্বচ্ছ PNG নামাতে পারবেন।</p>
+                        <div class="cs-signature-stage">
+                            <canvas id="signature-pad" width="900" height="400" class="cs-signature-canvas" tabindex="0"
+                                role="group" aria-label="স্বাক্ষর আঁকার জায়গা" aria-describedby="signature-help"></canvas>
+                            <span id="signature-cursor" aria-hidden="true" hidden></span>
                         </div>
-                        <canvas id="signature-pad" width="450" height="200" class="cs-signature-canvas"></canvas>
-                        <button id="btn-stamp-signature" class="cs-icon-btn" style="background:#2563eb; color:#fff; border-color:#2563eb; width:100%; justify-content:center; padding:10px; font-weight:700; margin-top:14px;">🖋️ ডকুমেন্টে স্বাক্ষর / মার্কআপ স্ট্যাম্প করুন</button>
+                        <div class="cs-signature-actions">
+                            <button type="button" id="btn-undo-sig" class="cs-icon-btn" disabled>আগের ধাপ</button>
+                            <button type="button" id="btn-redo-sig" class="cs-icon-btn" disabled>পরের ধাপ</button>
+                            <button type="button" id="btn-clear-sig" class="cs-icon-btn" disabled>সব মুছুন</button>
+                            <button type="button" id="btn-download-sig" class="cs-icon-btn" disabled>স্বচ্ছ PNG নামান</button>
+                        </div>
+                        <p id="signature-status" role="status">প্রথমে স্বাক্ষর আঁকুন।</p>
+                        <button type="button" id="btn-stamp-signature" disabled class="cs-icon-btn" style="background:#2563eb; color:#fff; border-color:#2563eb; width:100%; justify-content:center; padding:10px; font-weight:700; margin-top:14px;">🖋️ ডকুমেন্টে স্বাক্ষর / মার্কআপ স্ট্যাম্প করুন</button>
                     </div>
                 </div>
             </div>
@@ -907,10 +916,10 @@
                             <div class="cs-tool-icon q-rose">🔐</div>
                             <span class="cs-tool-name">পাসওয়ার্ড</span>
                         </div>
-                        <div class="cs-tool-item" data-action="tool-stamp">
-                            <div class="cs-tool-icon q-teal">✍️</div>
+                        <button type="button" class="cs-tool-item cs-signature-tool" data-action="tool-stamp">
+                            <span class="cs-tool-icon q-teal" aria-hidden="true">✍️</span>
                             <span class="cs-tool-name">সিগনেচার</span>
-                        </div>
+                        </button>
                         <div class="cs-tool-item" data-action="tool-watermark">
                             <div class="cs-tool-icon q-slate">🛡️</div>
                             <span class="cs-tool-name">ওয়াটারমার্ক</span>

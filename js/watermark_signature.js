@@ -7,9 +7,6 @@ class WatermarkSignatureStudio {
     constructor() {
         this.signatureCanvas = document.createElement('canvas');
         this.signatureCtx = this.signatureCanvas.getContext('2d');
-        this.isDrawing = false;
-        this.lastX = 0;
-        this.lastY = 0;
         this.penColor = '#000000';
         this.penSize = 3;
         this.drawMode = 'pen'; // 'pen' | 'highlighter' | 'eraser' | 'mosaic'
@@ -132,54 +129,139 @@ class WatermarkSignatureStudio {
         ctx.restore();
     }
 
-    initSignaturePad(canvasElement) {
-        this.signatureCanvas = canvasElement;
-        this.signatureCtx = this.signatureCanvas.getContext('2d');
-        this.signatureCtx.lineCap = 'round';
-        this.signatureCtx.lineJoin = 'round';
-
-        const getPos = (e) => {
-            const rect = canvasElement.getBoundingClientRect();
-            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-            return {
-                x: (clientX - rect.left) * (canvasElement.width / rect.width),
-                y: (clientY - rect.top) * (canvasElement.height / rect.height)
-            };
+    initSignaturePad(canvas, { onChange, onCursor } = {}) {
+        this.signatureCanvas = canvas;
+        this.signatureCtx = canvas.getContext('2d', {willReadFrequently:true});
+        this.signatureUndo = [];
+        this.signatureRedo = [];
+        this.signatureActive = null;
+        this.signatureBounds = null;
+        this.signatureChanged = onChange || (() => {});
+        const point = (x,y) => ({
+            x: Math.max(0, Math.min(canvas.width, x)),
+            y: Math.max(0, Math.min(canvas.height, y))
+        });
+        const getPos = e => {
+            const b=canvas.getBoundingClientRect();
+            return point((e.clientX-b.left)*canvas.width/Math.max(1,b.width),
+                (e.clientY-b.top)*canvas.height/Math.max(1,b.height));
         };
-
-        const start = (e) => {
-            e.preventDefault();
-            this.isDrawing = true;
-            const pos = getPos(e);
-            this.lastX = pos.x;
-            this.lastY = pos.y;
-            if (this.drawMode === 'mosaic') {
-                this._drawSegment(this.signatureCanvas, this.signatureCtx, pos.x, pos.y, pos.x, pos.y, 1);
+        let cursor=point(canvas.width/2,canvas.height/2);
+        const showCursor=visible=>onCursor?.(visible ? {x:cursor.x/canvas.width,y:cursor.y/canvas.height} : null);
+        const begin=(id,p)=>{
+            if(this.signatureActive)return;
+            const mode=this.drawMode==='mosaic'?'pen':this.drawMode;
+            if(mode==='eraser'&&!this.signatureBounds)return;
+            this.signatureActive={id,p,mode,color:this.penColor,size:this.penSize,before:this.signatureSnapshot()};
+            this.drawSignatureSegment(p,p,this.signatureActive);
+            this.signatureChanged();
+        };
+        const move=(id,p)=>{
+            const edit=this.signatureActive;
+            if(!edit||edit.id!==id)return;
+            if(edit.p.x!==p.x||edit.p.y!==p.y)this.drawSignatureSegment(edit.p,p,edit);
+            edit.p=p;
+        };
+        const end=(id,cancel=false)=>{
+            const edit=this.signatureActive;
+            if(!edit||edit.id!==id)return;
+            this.signatureActive=null;
+            if(cancel)this.signatureCtx.putImageData(edit.before,0,0);
+            else {
+                this.signatureUndo.push(edit.before);
+                if(this.signatureUndo.length>12)this.signatureUndo.shift();
+                this.signatureRedo=[];
             }
+            this.signatureRefresh();
         };
-
-        const move = (e) => {
-            if (!this.isDrawing) return;
+        canvas.addEventListener('pointerdown',e=>{
+            if(!e.isPrimary||e.button!==0||this.signatureActive)return;
             e.preventDefault();
-            const pos = getPos(e);
-            this._drawSegment(this.signatureCanvas, this.signatureCtx, this.lastX, this.lastY, pos.x, pos.y, 1);
-            this.lastX = pos.x;
-            this.lastY = pos.y;
-        };
-
-        const stop = () => {
-            this.isDrawing = false;
-        };
-
-        canvasElement.addEventListener('mousedown', start);
-        canvasElement.addEventListener('mousemove', move);
-        window.addEventListener('mouseup', stop);
-
-        canvasElement.addEventListener('touchstart', start, { passive: false });
-        canvasElement.addEventListener('touchmove', move, { passive: false });
-        window.addEventListener('touchend', stop);
+            canvas.focus({preventScroll:true});
+            showCursor(false);
+            begin(e.pointerId,getPos(e));
+            if(this.signatureActive)canvas.setPointerCapture(e.pointerId);
+        });
+        canvas.addEventListener('pointermove',e=>move(e.pointerId,getPos(e)));
+        canvas.addEventListener('pointerup',e=>{move(e.pointerId,getPos(e));end(e.pointerId);});
+        for(const type of ['pointercancel','lostpointercapture'])
+            canvas.addEventListener(type,e=>end(e.pointerId,true));
+        canvas.addEventListener('blur',()=>{end('keyboard');showCursor(false);});
+        canvas.addEventListener('keydown',e=>{
+            const dirs=new Map([['ArrowUp',[0,-1]],['ArrowDown',[0,1]],['ArrowLeft',[-1,0]],['ArrowRight',[1,0]]]);
+            const dir=dirs.get(e.key);
+            const toggle=e.key==='Enter'||e.key===' ';
+            if(!dir&&!toggle&&!(e.key==='Escape'&&this.signatureActive?.id==='keyboard'))return;
+            if(this.signatureActive&&this.signatureActive.id!=='keyboard')return;
+            e.preventDefault();
+            if(dir){
+                const step=e.shiftKey?2:10;
+                cursor=point(cursor.x+dir[0]*step,cursor.y+dir[1]*step);
+                move('keyboard',cursor);
+                showCursor(true);
+            }else if(e.key==='Escape')end('keyboard',true);
+            else if(!e.repeat){
+                showCursor(true);
+                if(this.signatureActive)end('keyboard');
+                else begin('keyboard',cursor);
+            }
+        });
+        this.signatureRefresh();
     }
+
+    drawSignatureSegment(a,b,{mode,color,size}) {
+        const ctx=this.signatureCtx, scale=this.signatureCanvas.width/450;
+        const width=(mode==='highlighter'? Math.max(14,size*3.2)
+            : mode==='eraser'? Math.max(10,size*2.4) : Math.max(2,size))*scale;
+        ctx.save();
+        ctx.lineWidth=width;
+        ctx.lineCap='round';
+        ctx.lineJoin='round';
+        if(mode==='eraser')ctx.globalCompositeOperation='destination-out';
+        ctx.strokeStyle=ctx.fillStyle=mode==='highlighter'?'rgba(250,204,21,.34)':color;
+        ctx.beginPath();
+        if(a.x===b.x&&a.y===b.y){
+            ctx.arc(a.x,a.y,width/2,0,Math.PI*2);ctx.fill();
+        }else{
+            ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    signatureSnapshot() {
+        return this.signatureCtx.getImageData(0,0,this.signatureCanvas.width,this.signatureCanvas.height);
+    }
+
+    signatureRefresh() {
+        const {width:w,height:h}=this.signatureCanvas, {data}=this.signatureSnapshot();
+        let left=w,top=h,right=-1,bottom=-1;
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4+3]){
+            left=Math.min(left,x);right=Math.max(right,x);
+            top=Math.min(top,y);bottom=Math.max(bottom,y);
+        }
+        this.signatureBounds=right<0?null:{left,top,width:right-left+1,height:bottom-top+1};
+        this.signatureChanged();
+    }
+
+    signatureHistory(redo=false) {
+        if(this.signatureActive)return;
+        const from=redo?this.signatureRedo:this.signatureUndo, to=redo?this.signatureUndo:this.signatureRedo;
+        if(!from.length)return;
+        to.push(this.signatureSnapshot());
+        this.signatureCtx.putImageData(from.pop(),0,0);
+        this.signatureRefresh();
+    }
+
+    trimmedSignature() {
+        const bounds=this.signatureBounds;
+        if(!bounds||this.signatureActive)return null;
+        const {left,top,width,height}=bounds, margin=8;
+        const c=document.createElement('canvas');
+        c.width=width+2*margin;c.height=height+2*margin;
+        c.getContext('2d').putImageData(this.signatureCtx.getImageData(left,top,width,height),margin,margin);
+        return c;
+    }
+
 
     /**
      * Initialize Direct Document Markup & Mosaic Redaction Canvas
@@ -279,8 +361,12 @@ class WatermarkSignatureStudio {
     }
 
     clearSignature() {
-        if (!this.signatureCanvas) return;
-        this.signatureCtx.clearRect(0, 0, this.signatureCanvas.width, this.signatureCanvas.height);
+        if (!this.signatureBounds || this.signatureActive) return;
+        this.signatureUndo.push(this.signatureSnapshot());
+        if (this.signatureUndo.length>12)this.signatureUndo.shift();
+        this.signatureRedo=[];
+        this.signatureCtx.clearRect(0,0,this.signatureCanvas.width,this.signatureCanvas.height);
+        this.signatureRefresh();
     }
 
     /**

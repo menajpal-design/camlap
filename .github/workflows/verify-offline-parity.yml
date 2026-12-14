@@ -56,6 +56,7 @@ jobs:
           node js/tests/searchable-pdf.cjs
           node js/tests/office-files.cjs
           node js/tests/offline-pack.cjs
+          node js/tests/signature-png.cjs
           node js/tests/mobile-editor.cjs
           node js/tests/storage-preservation.cjs
           node js/tests/live-document-boundary.cjs

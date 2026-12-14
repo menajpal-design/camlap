@@ -1464,14 +1464,48 @@ body {
     cursor: pointer;
 }
 
+.cs-signature-stage {
+    position: relative;
+    max-width: 450px;
+    margin: 8px auto;
+}
+
 .cs-signature-canvas {
+    display: block;
     background: #ffffff;
     width: 100%;
-    height: 200px;
+    height: auto;
     border-radius: var(--cs-radius-sm);
     cursor: crosshair;
     touch-action: none;
 }
+
+.cs-signature-canvas:focus-visible {
+    outline: 2px solid var(--cs-teal, #0f766e);
+    outline-offset: 2px;
+}
+
+#signature-cursor {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 2px #111827;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.cs-signature-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.cs-signature-actions button { min-height: 44px; }
+button.cs-signature-tool { font: inherit; color: inherit; }
+
 
 .cs-ocr-textarea {
     width: 100%;

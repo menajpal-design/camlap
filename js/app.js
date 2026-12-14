@@ -4062,7 +4062,36 @@ function setupCanvasInteractions(canvas) {
 function setupWatermarkAndSignature() {
     const sigPad = document.getElementById('signature-pad');
     if (sigPad) {
-        watermarkStudio.initSignaturePad(sigPad);
+        const undo = document.getElementById('btn-undo-sig');
+        const redo = document.getElementById('btn-redo-sig');
+        const clear = document.getElementById('btn-clear-sig');
+        const download = document.getElementById('btn-download-sig');
+        const stamp = document.getElementById('btn-stamp-signature');
+        const status = document.getElementById('signature-status');
+        const cursor = document.getElementById('signature-cursor');
+        watermarkStudio.initSignaturePad(sigPad, {
+            onChange: () => {
+                const active = !!watermarkStudio.signatureActive;
+                const ink = watermarkStudio.signatureBounds;
+                undo.disabled = active || !watermarkStudio.signatureUndo.length;
+                redo.disabled = active || !watermarkStudio.signatureRedo.length;
+                clear.disabled = download.disabled = stamp.disabled = active || !ink;
+                status.textContent = active ? 'আঁকা চলছে।' : ink ? 'স্বচ্ছ PNG নামাতে পারবেন।' : 'প্রথমে স্বাক্ষর আঁকুন।';
+            },
+            onCursor: p => {
+                cursor.hidden = !p;
+                if (p) {
+                    cursor.style.left = p.x * 100 + '%';
+                    cursor.style.top = p.y * 100 + '%';
+                }
+            }
+        });
+        undo.addEventListener('click', () => watermarkStudio.signatureHistory());
+        redo.addEventListener('click', () => watermarkStudio.signatureHistory(true));
+        download.addEventListener('click', () => {
+            const copy = watermarkStudio.trimmedSignature();
+            if (copy) PDFExporter.downloadCanvasImage(copy, 'camlab-signature.png', 'image/png');
+        });
     }
 
     const docMarkupCanvas = document.getElementById('doc-markup-canvas');
@@ -4082,14 +4111,23 @@ function setupWatermarkAndSignature() {
     const sigWrap = document.getElementById('sig-pad-wrap');
     const switchMarkupTab = (tab) => {
         const isDoc = tab === 'doc';
-        if (tabDocBtn) tabDocBtn.classList.toggle('active', isDoc);
-        if (tabSigBtn) tabSigBtn.classList.toggle('active', !isDoc);
+        if (tabDocBtn) {
+            tabDocBtn.classList.toggle('active', isDoc);
+            tabDocBtn.setAttribute('aria-pressed', String(isDoc));
+        }
+        if (tabSigBtn) {
+            tabSigBtn.classList.toggle('active', !isDoc);
+            tabSigBtn.setAttribute('aria-pressed', String(!isDoc));
+        }
         if (docWrap) docWrap.style.display = isDoc ? 'block' : 'none';
         if (sigWrap) sigWrap.style.display = isDoc ? 'none' : 'block';
         if (isDoc) loadActiveDocIntoMarkupCanvas();
     };
     tabDocBtn?.addEventListener('click', () => switchMarkupTab('doc'));
-    tabSigBtn?.addEventListener('click', () => switchMarkupTab('sig'));
+    tabSigBtn?.addEventListener('click', () => {
+        switchMarkupTab('sig');
+        if (watermarkStudio.drawMode === 'mosaic') document.querySelector('.pen-color-dot[data-mode="pen"]')?.click();
+    });
 
     document.getElementById('btn-clear-sig')?.addEventListener('click', () => {
         watermarkStudio.clearSignature();
@@ -4098,17 +4136,24 @@ function setupWatermarkAndSignature() {
     const mosaicBtn = document.getElementById('btn-mode-mosaic');
     document.querySelectorAll('.pen-color-dot').forEach(dot => {
         dot.addEventListener('click', () => {
-            document.querySelectorAll('.pen-color-dot').forEach(d => d.classList.remove('active'));
+            document.querySelectorAll('.pen-color-dot').forEach(d => {
+                d.classList.toggle('active', d === dot);
+                d.setAttribute('aria-pressed', String(d === dot));
+            });
             mosaicBtn?.classList.remove('active');
-            dot.classList.add('active');
+            mosaicBtn?.setAttribute('aria-pressed', 'false');
             watermarkStudio.setDrawMode(dot.dataset.mode || 'pen', dot.dataset.color);
         });
     });
 
     // Module 3: Mosaic / Blur Redaction Brush (14x14 pixel blocks)
     mosaicBtn?.addEventListener('click', () => {
-        document.querySelectorAll('.pen-color-dot').forEach(d => d.classList.remove('active'));
+        document.querySelectorAll('.pen-color-dot').forEach(d => {
+            d.classList.remove('active');
+            d.setAttribute('aria-pressed', 'false');
+        });
         mosaicBtn.classList.add('active');
+        mosaicBtn.setAttribute('aria-pressed', 'true');
         watermarkStudio.setDrawMode('mosaic');
         switchMarkupTab('doc');
         showComfortToast('🔲 মোজাইক ব্লার ব্রাশ সক্রিয় — গোপন নম্বরের ওপর ঘষুন', '🔲', 2400);
@@ -4309,6 +4354,7 @@ function setupWatermarkAndSignature() {
     });
 
     document.getElementById('btn-stamp-signature')?.addEventListener('click', () => {
+        if (!watermarkStudio.signatureBounds || watermarkStudio.signatureActive) return;
         const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
         if (!doc) {
             alert('দয়া করে প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!');
@@ -4687,8 +4733,12 @@ function setupToolsHub() {
                     navigateToScreen('screen-ocr');
                     document.getElementById('qr-custom-input')?.focus();
                     break;
-                case 'tool-watermark':
                 case 'tool-stamp':
+                    navigateToScreen('screen-watermark');
+                    document.getElementById('btn-markup-tab-sig')?.click();
+                    document.getElementById('signature-pad')?.focus();
+                    break;
+                case 'tool-watermark':
                 case 'tool-eraser':
                 case 'tool-annotate':
                     navigateToScreen('screen-watermark');
