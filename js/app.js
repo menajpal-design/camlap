@@ -6262,6 +6262,7 @@ const _readerState = {
     pages: [],
     text: '',
     pdfUrl: null,
+    pdfSource: null,
     pdfName: '',
     pdfSelectionCount: 0,
     pageIdx: 0,
@@ -6276,6 +6277,8 @@ function isLocalPdf(file) {
 }
 
 function _releaseReaderPdf() {
+    cancelReaderPdfNote();
+    _readerState.pdfSource = null;
     if (_readerState.pdfUrl) URL.revokeObjectURL(_readerState.pdfUrl);
     _readerState.pdfUrl = null;
     _readerState.pdfName = '';
@@ -6293,6 +6296,7 @@ async function openLocalPdfInReader(file, selectionCount = 1) {
         _releaseReaderPdf();
         // Change MIME when necessary, never rewrite or upload document bytes.
         const blob = file.type === 'application/pdf' ? file : file.slice(0, file.size, 'application/pdf');
+        _readerState.pdfSource = blob;
         _readerState.pdfUrl = URL.createObjectURL(blob);
         _readerState.pdfName = file.name;
         _readerState.pdfSelectionCount = selectionCount;
@@ -6361,7 +6365,7 @@ function _renderReaderContent() {
     const download = document.getElementById('reader-pdf-download');
     if (note) note.hidden = !pdf;
     if (noteText && pdf) noteText.textContent =
-        'মূল PDF শুধু দেখার জন্য খোলা হয়েছে। লাইব্রেরিতে সেভ হয়নি; সম্পাদনা করা যাবে না।'
+        'মূল PDF লাইব্রেরিতে সেভ হয়নি এবং অপরিবর্তিত থাকবে। চাইলে আলাদা কপিতে নোট দিন।'
         + (_readerState.pdfSelectionCount > 1 ? ' প্রথম PDFটি খোলা হয়েছে; বাকি PDF আলাদা করে খুলুন।' : '');
     if (download) {
         if (pdf) {
@@ -6404,9 +6408,72 @@ function _renderReaderContent() {
     }
 }
 
+let readerPdfNote = null;
+function cancelReaderPdfNote() {
+    if (readerPdfNote) {
+        clearTimeout(readerPdfNote.timer);
+        readerPdfNote.worker.terminate();
+        readerPdfNote = null;
+    }
+    document.getElementById('reader-pdf-note-save').disabled = false;
+    document.getElementById('reader-pdf-note-page').value = '1';
+    document.getElementById('reader-pdf-note-text').value = '';
+    document.getElementById('reader-pdf-note-status').textContent = '';
+    document.getElementById('reader-pdf-notes').open = false;
+}
+
+function exportReaderPdfNote() {
+    const source = _readerState.mode === 'pdf' && _readerState.pdfSource;
+    if (!source || readerPdfNote) return;
+    const pageNumber = document.getElementById('reader-pdf-note-page').valueAsNumber;
+    const note = document.getElementById('reader-pdf-note-text').value.trim();
+    const status = document.getElementById('reader-pdf-note-status');
+    const button = document.getElementById('reader-pdf-note-save');
+    const errors = {
+        LIMIT: 'নোটের জন্য সর্বোচ্চ ১২ MiB ও ২০০ পেজের PDF ব্যবহার করুন।',
+        PAGE: 'এই পেজে নোট যোগ করা যায়নি। সঠিক পেজ নম্বর দিন।',
+        NOTE: '১–১০০০ অক্ষরের নোট লিখুন।',
+        SIGNED: 'ডিজিটাল স্বাক্ষর থাকা PDF-এ নোট যোগ করা হয়নি।',
+        UNREADABLE: 'PDF পড়া যায়নি। নষ্ট বা পাসওয়ার্ড দেওয়া ফাইলের কপি তৈরি হয়নি।',
+        RUNTIME: 'নোট টুল চালু হয়নি। কোনো কপি তৈরি হয়নি।'
+    };
+    if (source.size > 12 * 1024 * 1024) { status.textContent = errors.LIMIT; return; }
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 200) { status.textContent = errors.PAGE; return; }
+    if (!note || note.length > 1000) { status.textContent = errors.NOTE; return; }
+    try {
+        const worker = new Worker('js/pdf_note_worker.js');
+        const filename = (_readerState.pdfName.replace(/\.pdf$/i, '') || 'CamLab') + '-note.pdf';
+        const job = { worker, timer: 0 };
+        const finish = ({ bytes, error }) => {
+            if (readerPdfNote !== job || _readerState.pdfSource !== source) return;
+            clearTimeout(job.timer);
+            worker.terminate();
+            readerPdfNote = null;
+            button.disabled = false;
+            if (!(bytes instanceof Uint8Array)) { status.textContent = errors[error] || errors.RUNTIME; return; }
+            const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 15000);
+            status.textContent = 'নোটসহ আলাদা PDF-এর ডাউনলোড শুরু হয়েছে।';
+        };
+        readerPdfNote = job;
+        job.timer = setTimeout(() => finish({ error: 'RUNTIME' }), 15000);
+        worker.onmessage = event => finish(event.data);
+        worker.onerror = () => finish({ error: 'RUNTIME' });
+        button.disabled = true;
+        status.textContent = 'PDF কপি তৈরি হচ্ছে…';
+        try { worker.postMessage({ file: source, pageNumber, note }); }
+        catch { finish({ error: 'RUNTIME' }); }
+    } catch { status.textContent = errors.RUNTIME; }
+}
+
 function _wireDocumentReaderOnce() {
     if (_readerState.wired) return;
     _readerState.wired = true;
+    document.getElementById('reader-pdf-note-save')?.addEventListener('click', exportReaderPdfNote);
 
     document.getElementById('btn-reader-close')?.addEventListener('click', () => {
         _stopReaderTts();

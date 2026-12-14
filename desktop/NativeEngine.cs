@@ -2845,7 +2845,7 @@ public static class NativeEngine
         Color wmColor,
         int opacityPct,
         int fontSizePt,
-        List<List<PointF>>? signatureStrokes,
+        IReadOnlyList<PointF[]>? signatureStrokes,
         Color sigColor)
     {
         var result = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
@@ -2913,9 +2913,14 @@ public static class NativeEngine
 
             foreach (var stroke in signatureStrokes)
             {
-                if (stroke.Count < 2) continue;
+                if (stroke.Length == 0) continue;
                 var pts = stroke.Select(p => new PointF(sigX + p.X * sigW, sigY + p.Y * sigH)).ToArray();
-                g.DrawLines(sigPen, pts);
+                if (pts.Length > 1) g.DrawLines(sigPen, pts);
+                else
+                {
+                    using var dot = new SolidBrush(sigColor);
+                    g.FillEllipse(dot, pts[0].X - sigPen.Width / 2, pts[0].Y - sigPen.Width / 2, sigPen.Width, sigPen.Width);
+                }
             }
         }
 

@@ -317,6 +317,9 @@ public class DocScannerActivity extends AppCompatActivity {
         });
         findViewById(R.id.btn_doc_filters).setOnClickListener(v -> toggleEditorPanel(filterPanel));
         findViewById(R.id.btn_doc_adjust).setOnClickListener(v -> toggleEditorPanel(adjustPanel));
+        findViewById(R.id.btn_doc_rotation_undo).setOnClickListener(v -> replayRotation(false));
+        findViewById(R.id.btn_doc_rotation_redo).setOnClickListener(v -> replayRotation(true));
+        findViewById(R.id.btn_doc_compare_source).setOnClickListener(v -> compareCropSource());
         findViewById(R.id.btn_doc_more_tools).setOnClickListener(v -> toggleEditorPanel(moreTools));
         findViewById(R.id.btn_doc_erase_hw).setOnClickListener(v -> eraseHandwritingOnCurrentPage());
         findViewById(R.id.btn_doc_moire).setOnClickListener(v -> removeMoireOnCurrentPage());
@@ -1720,6 +1723,7 @@ public class DocScannerActivity extends AppCompatActivity {
         if (rawPages.isEmpty()) return;
         final int idx = currentPageIdx;
         final Bitmap raw = rawPages.get(idx);
+        final Bitmap prior = filteredPages.get(idx);
         final int filter = currentFilterMode;
         final float brightness = currentBrightness, contrast = currentContrast;
         final int request = ++editRequestGeneration;
@@ -1739,9 +1743,10 @@ public class DocScannerActivity extends AppCompatActivity {
                 return;
             }
             runOnUiThread(() -> {
-                if (isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || request != editRequestGeneration) return;
                 // A moved or deleted page must not receive another page's processing result.
-                if (idx < rawPages.size() && idx < filteredPages.size() && rawPages.get(idx) == raw) {
+                if (idx < rawPages.size() && idx < filteredPages.size() && rawPages.get(idx) == raw
+                        && filteredPages.get(idx) == prior && result != null) {
                     filteredPages.set(idx, result);
                     dirty = true;
                 }
@@ -1901,20 +1906,111 @@ public class DocScannerActivity extends AppCompatActivity {
         }
     }
 
-    private void rotateCurrentPage() {
-        if (rawPages.isEmpty()) return;
-        int idx = currentPageIdx;
-        Bitmap rotated = NativeImageUtils.rotateBitmap(rawPages.get(idx), 90f);
-        rawPages.set(idx, rotated);
-        if (idx < uncroppedPages.size()) {
-            uncroppedPages.set(idx, NativeImageUtils.rotateBitmap(uncroppedPages.get(idx), 90f));
+    private final LastPageRotation<Bitmap> rotation = new LastPageRotation<>();
+
+    private LastPageRotation.State<Bitmap> pageRotationState(int index) {
+        if (index < 0 || index >= rawPages.size() || index >= filteredPages.size()
+                || index >= uncroppedPages.size()) return null;
+        return new LastPageRotation.State<>(uncroppedPages.get(index), rawPages.get(index), filteredPages.get(index));
+    }
+
+    private void installRotation(int index, LastPageRotation.State<Bitmap> state) {
+        uncroppedPages.set(index, state.cropSource);
+        rawPages.set(index, state.scan);
+        filteredPages.set(index, state.edited);
+        dirty = true;
+        refreshPreview();
+    }
+
+    private void replayRotation(boolean redo) {
+        if (previewProgress.getVisibility() == View.VISIBLE) return;
+        LastPageRotation.State<Bitmap> target = rotation.change(pageRotationState(currentPageIdx), redo);
+        if (target != null) installRotation(currentPageIdx, target);
+    }
+
+    private void compareCropSource() {
+        LastPageRotation.State<Bitmap> snapshot = pageRotationState(currentPageIdx);
+        if (snapshot == null) return;
+        ImageView image = new ImageView(this);
+        image.setMinimumHeight(editorDp(280));
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(snapshot.edited);
+        image.setContentDescription("সম্পাদিত স্ক্যান");
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("সম্পাদিত স্ক্যান")
+                .setView(image).setNegativeButton("বন্ধ করুন", null)
+                .setPositiveButton("ক্রপের উৎস দেখুন", null).create();
+        dialog.setOnShowListener(event -> {
+            Button toggle = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            toggle.setOnClickListener(v -> {
+                boolean source = image.getDrawable() instanceof BitmapDrawable
+                        && ((BitmapDrawable) image.getDrawable()).getBitmap() != snapshot.cropSource;
+                image.setImageBitmap(source ? snapshot.cropSource : snapshot.edited);
+                String title = source ? "ক্রপের জন্য রাখা উৎস" : "সম্পাদিত স্ক্যান";
+                dialog.setTitle(title);
+                image.setContentDescription(title);
+                toggle.setText(source ? "সম্পাদিত দেখুন" : "ক্রপের উৎস দেখুন");
+            });
+        });
+        dialog.show();
+    }
+
+    private static long uniqueRotationBytes(LastPageRotation.State<Bitmap> before,
+                                            LastPageRotation.State<Bitmap> after) {
+        java.util.IdentityHashMap<Bitmap, Boolean> images = new java.util.IdentityHashMap<>();
+        long size = 0;
+        for (Bitmap bitmap : new Bitmap[]{before.cropSource, before.scan, before.edited,
+                after.cropSource, after.scan, after.edited}) {
+            if (images.put(bitmap, Boolean.TRUE) == null) size += bitmap.getAllocationByteCount();
         }
-        reapplyFilterAndAdjustToCurrent();
+        return size;
+    }
+
+    private void rotateCurrentPage() {
+        if (previewProgress.getVisibility() == View.VISIBLE) return;
+        final int idx = currentPageIdx;
+        final LastPageRotation.State<Bitmap> before = pageRotationState(idx);
+        if (before == null) return;
+        final int request = ++editRequestGeneration;
+        setEditorBusy(true);
+        executor.execute(() -> {
+            try {
+                Bitmap raw = NativeImageUtils.rotateBitmap(before.scan, 90f);
+                Bitmap source = before.cropSource == before.scan ? raw
+                        : NativeImageUtils.rotateBitmap(before.cropSource, 90f);
+                Bitmap edited = before.edited == before.scan ? raw : before.edited == before.cropSource ? source
+                        : NativeImageUtils.rotateBitmap(before.edited, 90f);
+                LastPageRotation.State<Bitmap> after = new LastPageRotation.State<>(source, raw, edited);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || request != editRequestGeneration) return;
+                    setEditorBusy(false);
+                    if (before.matches(pageRotationState(idx))) {
+                        boolean kept = rotation.record(before, after, uniqueRotationBytes(before, after));
+                        installRotation(idx, after);
+                        if (!kept) Toast.makeText(this, "পৃষ্ঠা ঘুরেছে, তবে এই বড় ছবিটি ফেরানোর ইতিহাসে রাখা যায়নি।",
+                                Toast.LENGTH_SHORT).show();
+                    } else {
+                        refreshPreview();
+                        Toast.makeText(this, "পৃষ্ঠা বদলেছে। আবার ঘোরান।", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (RuntimeException | OutOfMemoryError ex) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || request != editRequestGeneration) return;
+                    setEditorBusy(false);
+                    refreshPreview();
+                    Toast.makeText(this, "পৃষ্ঠা ঘোরানো যায়নি।", Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     private void refreshPreview() {
         boolean hasPages = !filteredPages.isEmpty();
         boolean busy = previewProgress.getVisibility() == View.VISIBLE;
+        LastPageRotation.State<Bitmap> selected = pageRotationState(currentPageIdx);
+        findViewById(R.id.btn_doc_rotation_undo).setEnabled(!busy && rotation.canUndo(selected));
+        findViewById(R.id.btn_doc_rotation_redo).setEnabled(!busy && rotation.canRedo(selected));
+        findViewById(R.id.btn_doc_compare_source).setEnabled(selected != null && selected.cropSource != selected.edited);
         findViewById(R.id.btn_doc_save_store).setEnabled(hasPages && !busy);
         findViewById(R.id.btn_doc_share).setEnabled(hasPages && !busy);
         findViewById(R.id.btn_doc_export).setEnabled(hasPages && !busy);

@@ -99,6 +99,8 @@ jobs:
         run: |
           sh android/tests/host/test-book-gutter.sh
           sh android/tests/host/test-book-dewarp-evidence.sh
+      - name: Verify bounded Android page rotation undo and redo
+        run: sh android/tests/host/test-page-rotation-history.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr fonts-noto-core fonts-dejavu-core fontconfig python3-venv
@@ -167,6 +169,9 @@ jobs:
         run: dotnet run --project desktop/tests/id-card-print/IdCardPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP id-card-stacked.pdf) (Join-Path $env:RUNNER_TEMP id-card-side-by-side.pdf)
       - name: Verify Windows book gutter geometry and pixel preservation
         run: dotnet run --project desktop/tests/book-split/BookSplitSmoke.csproj --configuration Release
+      - name: Verify Windows signature history and transparent PNG output
+        shell: pwsh
+        run: dotnet run --project desktop/tests/signature-ink/SignatureInkSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP signature-line.png) (Join-Path $env:RUNNER_TEMP signature-dot.png)
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

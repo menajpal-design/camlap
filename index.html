@@ -1984,6 +1984,16 @@
             <div id="reader-pdf-notice" hidden style="padding:8px 12px; background:#fef3c7; color:#422006;">
                 <span id="reader-pdf-notice-text">মূল PDF শুধু দেখার জন্য খোলা হয়েছে। লাইব্রেরিতে সেভ হয়নি; সম্পাদনাও করা যাবে না।</span>
                 <a id="reader-pdf-download" class="cs-icon-btn" download>আসল PDF ডাউনলোড</a>
+                <details id="reader-pdf-notes">
+                    <summary>PDF কপিতে পেজ নোট দিন</summary>
+                    <small>নোট দেখতে PDF-এর মন্তব্য সমর্থন করে এমন রিডার ব্যবহার করুন। এই কপি একবারে একটি নোট যোগ করে।</small>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                        <label>পেজ <input type="number" id="reader-pdf-note-page" value="1" min="1" max="200" step="1" style="width:65px;"></label>
+                        <label>নোট <textarea id="reader-pdf-note-text" maxlength="1000" rows="2" style="vertical-align:middle;"></textarea></label>
+                        <button type="button" id="reader-pdf-note-save" class="cs-icon-btn">নোটসহ PDF ডাউনলোড</button>
+                    </div>
+                    <div id="reader-pdf-note-status" role="status"></div>
+                </details>
             </div>
             <div id="reader-body" style="flex:1; overflow:auto; padding:16px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;">
                 <div style="margin:auto; text-align:center; color:#64748B;">📖 পড়ার জন্য উপরে '📂 ফাইল' চাপুন (PDF, TXT, HTML, CSV বা যেকোনো ছবি)</div>

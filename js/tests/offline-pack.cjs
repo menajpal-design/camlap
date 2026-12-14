@@ -387,6 +387,79 @@ for i, f in enumerate(sys.argv[1:]):
         assert.equal(splitBook.restored, fixture);
         assert.equal(splitBook.originals, true);
         console.log('Cold offline Book Scanner: cancel, 60% split + 8% gutter, ordered durable pages and unrelated document preserved.');
+        const pdfOriginal = Buffer.from(await page.evaluate(() => {
+            const source = new window.jspdf.jsPDF();
+            source.text('First original page', 15, 18);
+            source.addPage();
+            source.text('Second original page', 15, 18);
+            return Array.from(new Uint8Array(source.output('arraybuffer')));
+        }));
+        const choosePDF = async (source, name) => {
+            await page.locator('#cs-pdf-import-input').setInputFiles({ name, buffer: source, mimeType: 'application/pdf' });
+            await page.locator('#reader-pdf-download[download="' + name + '"]').waitFor({ state: 'visible' });
+            await page.locator('#reader-pdf-notes > summary').click();
+        };
+        await choosePDF(pdfOriginal, 'original.pdf');
+        const noteText = 'বাংলা নোট & review';
+        await page.locator('#reader-pdf-note-text').fill(noteText);
+        await page.locator('#reader-pdf-note-page').fill('3');
+        await page.locator('#reader-pdf-note-save').click();
+        await page.waitForFunction(() => document.getElementById('reader-pdf-note-status').textContent.includes('সঠিক পেজ নম্বর'));
+        await page.locator('#reader-pdf-note-page').fill('2');
+        const [annotated] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#reader-pdf-note-save').click()
+        ]);
+        assert.equal(annotated.suggestedFilename(), 'original-note.pdf');
+        const notePath = path.join(tempDir, 'annotated.pdf');
+        const originalPath = path.join(tempDir, 'unannotated.pdf');
+        await annotated.saveAs(notePath);
+        const [originalDownload] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#reader-pdf-download').click()
+        ]);
+        await originalDownload.saveAs(originalPath);
+        assert.deepEqual(fs.readFileSync(originalPath), pdfOriginal);
+        const extractedPdfText = file => execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' });
+        assert.equal(extractedPdfText(notePath), extractedPdfText(originalPath));
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys, re
+from pathlib import Path
+pdf = Path(sys.argv[1]).read_bytes()
+objects = dict(re.findall(rb'(?ms)^(\\d+) 0 obj\\s*(.*?)\\s*^endobj', pdf))
+page_ids = re.search(rb'/Kids\\s*\\[\\s*(\\d+) 0 R\\s+(\\d+) 0 R', pdf)
+assert page_ids
+first, second = (objects[i] for i in page_ids.groups())
+assert b'/Annots' not in first
+ref = re.search(rb'/Annots\\s*\\[\\s*(\\d+) 0 R', second)
+assert ref, second
+note = objects[ref[1]]
+assert b'/Subtype /Text' in note
+assert b'/Name /Comment' in note
+raw = bytes.fromhex(re.search(rb'/Contents <([A-Fa-f0-9]+)>', note)[1].decode())
+assert raw.decode('utf-16') == sys.argv[2]
+`, notePath, noteText], { stdio: 'inherit' });
+        await choosePDF(Buffer.from('%PDF-1.7\nnot a valid PDF\n%%EOF'), 'broken.pdf');
+        await page.locator('#reader-pdf-note-text').fill('Not a substitute PDF');
+        await page.locator('#reader-pdf-note-save').click();
+        await page.waitForFunction(() => document.getElementById('reader-pdf-note-status').textContent.includes('PDF পড়া যায়নি'));
+        for (const [name, expected] of [['encrypted.pdf', 'PDF পড়া যায়নি'], ['signed-marker.pdf', 'ডিজিটাল স্বাক্ষর']]) {
+            const protectedBytes = Buffer.from(await page.evaluate(name => {
+                const encryption = name === 'encrypted.pdf'
+                    ? { userPassword: 'fixture', ownerPassword: 'fixture-owner' } : undefined;
+                const pdf = new window.jspdf.jsPDF({ encryption });
+                if (!encryption) pdf.internal.events.subscribe('putCatalog', () => {
+                    pdf.internal.write('/Perms << /DocMDP 1 0 R >>');
+                });
+                pdf.text('Synthetic restricted document', 15, 15);
+                return Array.from(new Uint8Array(pdf.output('arraybuffer')));
+            }, name));
+            await choosePDF(protectedBytes, name);
+            await page.locator('#reader-pdf-note-text').fill(noteText);
+            await page.locator('#reader-pdf-note-save').click();
+            await page.waitForFunction(text => document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
+        }
+        console.log('Cold offline PDF notes: native Unicode annotation on selected page, unchanged source and extractable text, invalid page, malformed, encrypted and signed-marker files refused.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

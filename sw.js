@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-book-review-1';
+const SHELL_VERSION = 'v2-pdf-notes-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -33,6 +33,8 @@ const shellUrls = new Set([
     "js/pdf_ocr_font.js",
     "js/vendor/pptxgen-4.0.1.bundle.js",
     "js/office_exporter.js",
+    "js/pdf_note_worker.js",
+    "js/vendor/pdf-lib-1.17.1.min.js",
     "js/pdf_exporter.js",
     "js/app.js",
     "js/offline.js",

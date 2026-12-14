@@ -44,3 +44,4 @@ complete across platforms.
 | 17–18 | [Exact passport photo print layout](PHASE-5-PASSPORT-PRINT.md) on Android, Web, and Windows; settings persisted and non-fitting combinations rejected. | Physical printer calibration, handset PDF inspection, and broader ID/studio feature parity. |
 | 16 | [Fixed-size front/back ID-1 PDF](PHASE-5-ID-PRINT.md) on Android, Web and Windows; reversible source handling. | Physical print, real camera fixtures and broader card editor parity. |
 | 15 | [Reviewed two-page book splitting](PHASE-5-BOOK.md) on all three platforms; conservative Android dewarp refusal. | Native remap correctness, natural curved-book benchmarking and hardware/GUI tests. |
+| 14, 19–20 | [Native Web PDF notes, Windows transparent signature PNG, Android bounded rotation history](PHASE-5-EDITOR-TOOLS.md). | Full editor and PDF annotation parity on all platforms, physical-device and GUI testing. |

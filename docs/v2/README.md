@@ -22,3 +22,4 @@ This records the existing product against the 20 requested features. It is not a
 - [Passport photo exact-size print layout](PHASE-5-PASSPORT-PRINT.md)
 - [ID card front/back fixed-size print](PHASE-5-ID-PRINT.md)
 - [Reviewed book-spread splitting](PHASE-5-BOOK.md)
+- [Non-destructive editing and export tools](PHASE-5-EDITOR-TOOLS.md)

@@ -104,10 +104,8 @@ public sealed partial class MainForm
     private bool _wmIsDrawing = false;
     private Point _wmLastImgPt;
     private List<Point>? _wmLiveHighlightPts;
-    private PictureBox _pbSignaturePad = null!;
-    private readonly List<List<PointF>> _sigStrokes = new();
+    private readonly SignatureInk _signature = new();
     private List<PointF>? _currentStroke;
-    private bool _drawingSig = false;
 
     // === 4. OCR Text Reader State ===
     private Bitmap? _ocrSourceBmp;
@@ -877,50 +875,7 @@ public sealed partial class MainForm
         _tbWmFontSize.Scroll += (s, e) => { _lblWmFontSize.Text = $"ফন্ট সাইজ: {_tbWmFontSize.Value} pt"; UpdateWatermarkPreview(); };
         flow.Controls.Add(_tbWmFontSize);
 
-        flow.Controls.Add(CreateFieldLabel("✒️ মাউস দিয়ে ডিজিটাল সিগনেচার আঁকুন:"));
-        _pbSignaturePad = new PictureBox
-        {
-            Width = 315,
-            Height = 110,
-            BackColor = Color.FromArgb(248, 250, 252),
-            BorderStyle = BorderStyle.FixedSingle,
-            Cursor = Cursors.Cross
-        };
-        _pbSignaturePad.Paint += (s, e) =>
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var pen = new Pen(Color.FromArgb(15, 23, 42), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            foreach (var stroke in _sigStrokes)
-            {
-                if (stroke.Count < 2) continue;
-                var pts = stroke.Select(p => new PointF(p.X * _pbSignaturePad.Width, p.Y * _pbSignaturePad.Height)).ToArray();
-                e.Graphics.DrawLines(pen, pts);
-            }
-        };
-        _pbSignaturePad.MouseDown += (s, e) =>
-        {
-            _drawingSig = true;
-            _currentStroke = new List<PointF> { new((float)e.X / _pbSignaturePad.Width, (float)e.Y / _pbSignaturePad.Height) };
-            _sigStrokes.Add(_currentStroke);
-        };
-        _pbSignaturePad.MouseMove += (s, e) =>
-        {
-            if (!_drawingSig || _currentStroke == null) return;
-            float nx = Math.Clamp((float)e.X / _pbSignaturePad.Width, 0f, 1f);
-            float ny = Math.Clamp((float)e.Y / _pbSignaturePad.Height, 0f, 1f);
-            _currentStroke.Add(new PointF(nx, ny));
-            _pbSignaturePad.Invalidate();
-        };
-        _pbSignaturePad.MouseUp += (s, e) =>
-        {
-            _drawingSig = false;
-            UpdateWatermarkPreview();
-        };
-        flow.Controls.Add(_pbSignaturePad);
-
-        var btnClearSig = CreateOutlineButton("🗑️ সিগনেচার মুছুন", 315);
-        btnClearSig.Click += (s, e) => { _sigStrokes.Clear(); _pbSignaturePad.Invalidate(); UpdateWatermarkPreview(); };
-        flow.Controls.Add(btnClearSig);
+        BuildSignaturePad(flow);
 
         flow.Controls.Add(CreateFieldLabel("💮 অফিশিয়াল সিল ও স্মার্ট ইরেজার:"));
         var stampRow = new FlowLayoutPanel { Width = 315, AutoSize = true };
@@ -1210,7 +1165,7 @@ public sealed partial class MainForm
             _wmColor,
             _tbWmOpacity.Value,
             _tbWmFontSize.Value,
-            _sigStrokes,
+            _signature.Strokes,
             Color.FromArgb(15, 23, 42));
         if (_wmLiveHighlightPts != null && _wmLiveHighlightPts.Count > 0)
             CommitHighlighterStroke(next, _wmLiveHighlightPts);
