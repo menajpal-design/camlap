@@ -1,7 +1,7 @@
 # Disposable Android passport file smoke
 
 Run the workflow on the literal `camlab/qa-android-passport-file-smoke-picker` branch
-with one QA-only commit atop `57f445004b381543ecbaebfa49ca6258933e2163`
+with one QA-only commit atop `846d079fd433aeb4ee67892f47b7a45aa2f38e58`
 (current Android source baseline `5134bc92404eb63d348085e49d35105259efefe4`). It reuses the existing tested QA
 debug x86_64 Gradle override, JNI verification and fresh official AOSP API 35
 emulator guard. The normal ARM release build, app ID, source and dependencies

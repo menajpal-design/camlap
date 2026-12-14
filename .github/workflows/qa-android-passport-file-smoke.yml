@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 6
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -42,8 +42,8 @@ jobs:
         run: |
           set -euo pipefail
           qa=scripts/android-apk-smoke
-          test "$(git rev-parse HEAD^)" = 57f445004b381543ecbaebfa49ca6258933e2163
-          test "$(git rev-parse HEAD^^^^)" = 5134bc92404eb63d348085e49d35105259efefe4
+          test "$(git rev-parse HEAD^)" = 846d079fd433aeb4ee67892f47b7a45aa2f38e58
+          test "$(git rev-parse HEAD^^^^^)" = 5134bc92404eb63d348085e49d35105259efefe4
           python3 -m venv "$RUNNER_TEMP/camlab-qa-python"
           "$RUNNER_TEMP/camlab-qa-python/bin/pip" install --disable-pip-version-check 'Pillow==11.3.0'
           "$RUNNER_TEMP/camlab-qa-python/bin/python" scripts/android-passport-smoke/passport.py --self-test

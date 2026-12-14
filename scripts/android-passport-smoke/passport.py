@@ -128,6 +128,37 @@ def saf_footer(root, filename):
     return action, info
 
 
+def spinner_popup_point(root):
+    """A native Spinner ListView owns enables/row item clicks, not text1."""
+    def bounds(n):
+        return tuple(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+    targets = []
+    for popup in root.iter("node"):
+        if (popup.get("package") != PKG or popup.get("class") != "android.widget.ListView"
+                or popup.get("enabled") != "true" or not base.center(popup.get("bounds", ""))):
+            continue
+        rows = [n for n in popup.iter("node") if n.get("package") == PKG
+                and n.get("resource-id") == "android:id/text1" and n.get("enabled") == "true"
+                and base.center(n.get("bounds", ""))]
+        # Do not tap any generic JPEG text or unrelated list. The app's actual
+        # format spinner has exactly these two rows, in this fixed order.
+        if [n.get("text") for n in rows] != ["PNG", "JPEG"]:
+            continue
+        box, row = bounds(popup), bounds(rows[1])
+        if (len(box) == len(row) == 4 and box[0] <= row[0] < row[2] <= box[2]
+                and box[1] <= row[1] < row[3] <= box[3]):
+            targets.append(base.center(rows[1].get("bounds", "")))
+    require(len(targets) <= 1, "Ambiguous native format dropdown")
+    return targets[0] if targets else None
+
+
+def jpeg_selected(root):
+    spinners = [n for n in root.iter("node") if n.get("package") == PKG
+                and n.get("content-desc") == "ছবির ফরম্যাট" and base.center(n.get("bounds", ""))]
+    return len(spinners) == 1 and any(n.get("package") == PKG and n.get("text") == "JPEG"
+                                       for n in spinners[0].iter("node"))
+
+
 def picker_outline(root):
     allowed = DOCS | MEDIA_PICKERS | {PKG, "com.android.systemui", "android"}
     safe_text = {"Photos", "Albums", "Browse", "Downloads", "Save", "More options",
@@ -260,7 +291,10 @@ class Passport(base.Smoke):
             spinner = next((n for n in root.iter("node") if n.get("package") == PKG
                             and n.get("content-desc") == "ছবির ফরম্যাট"), None)
             self.tap_node(root, spinner)
-            self.click_text("JPEG")
+            point = self.wait("exact PNG/JPEG native Spinner popup rows",
+                              lambda: spinner_popup_point(self.ui()))
+            self.shell("input", "tap", *point)
+            self.wait("format spinner collapsed with JPEG selected", lambda: jpeg_selected(self.ui()))
         # Change KiB first to avoid the focus/keyboard moving the second field.
         for index, value in ((1, cap), (0, dpi)):
             root, _ = self.node(TITLE)
@@ -474,6 +508,26 @@ if __name__ == "__main__":
         require(saf_footer(footer, synthetic_name)[0] is footer[1], "Uppercase Save label not selected")
         footer[1].set("enabled", "false")
         require(saf_footer(footer, synthetic_name)[0] is None, "Disabled/cross-package Save selected")
+        popup = ET.fromstring(f"""<hierarchy>
+          <node package="{PKG}" class="android.widget.ListView" enabled="true" bounds="[0,0][200,200]">
+            <node package="{PKG}" resource-id="android:id/text1" text="PNG" enabled="true"
+                  clickable="false" bounds="[0,0][199,100]"/>
+            <node package="{PKG}" resource-id="android:id/text1" text="JPEG" enabled="true"
+                  clickable="false" bounds="[0,100][199,200]"/>
+          </node>
+        </hierarchy>""")
+        require(spinner_popup_point(popup) == (99,150), "Native nonclickable row did not resolve")
+        popup[0][1].set("enabled", "false")
+        require(spinner_popup_point(popup) is None, "Disabled format row resolved")
+        popup[0][1].set("enabled", "true")
+        popup[0][1].set("bounds", "[0,100][199,201]")
+        require(spinner_popup_point(popup) is None, "Out-of-popup JPEG row resolved")
+        selected = ET.fromstring(f"""<hierarchy>
+          <node package="{PKG}" content-desc="ছবির ফরম্যাট" bounds="[0,0][200,200]">
+            <node package="{PKG}" text="JPEG"/>
+          </node>
+        </hierarchy>""")
+        require(jpeg_selected(selected) and not jpeg_selected(popup), "Collapsed selection must be proven")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bands.png"
             fixture(p)
