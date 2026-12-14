@@ -403,7 +403,7 @@ public class DocScannerActivity extends AppCompatActivity {
                 "📄 PDF হিসেবে শেয়ার / সেভ",
                 "🖼️ বর্তমান পেজ JPG হিসেবে সেভ",
                 "📜 লং ইমেজ (সব পেজ একসাথে)",
-                "📝 Word (.doc) এক্সপোর্ট (OCR)",
+                "📝 Word (.docx) এক্সপোর্ট (OCR)",
                 "🖨️ সরাসরি প্রিন্ট করুন"
         };
         new AlertDialog.Builder(this)
@@ -1118,24 +1118,24 @@ public class DocScannerActivity extends AppCompatActivity {
                             }
                         })
                         .setNeutralButton("📝 Word / Excel", (d, w) -> {
-                            String[] fmts = new String[]{"📝 MS Word (.doc)", "📊 Excel CSV (.csv)"};
+                            String[] fmts = new String[]{"📝 MS Word (.docx)", "📊 Excel CSV (.csv)"};
                             new AlertDialog.Builder(this)
                                     .setTitle("ফরম্যাট বেছে নিন")
                                     .setItems(fmts, (d2, which) -> executor.execute(() -> {
                                         try {
                                             if (which == 0) {
-                                                String docName = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                                                File f = NativePdfUtils.exportToWordDoc(this, currentDocTitle, msg, docName);
+                                                String docName = "camlab_Word_" + System.currentTimeMillis() + ".docx";
+                                                File f = NativePdfUtils.exportToWordDocx(this, currentDocTitle, msg, docName);
                                                 runOnUiThread(() -> {
                                                     Toast.makeText(this, "✅ Word সেভ হয়েছে: " + docName, Toast.LENGTH_LONG).show();
-                                                    NativePdfUtils.shareFile(this, f, "application/msword");
+                                                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.DOCX);
                                                 });
                                             } else {
-                                                String csvName = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
-                                                File f = NativePdfUtils.exportToExcelCsv(this, msg, csvName);
+                                                String xlsxName = "camlab_Excel_" + System.currentTimeMillis() + ".xlsx";
+                                                File f = NativePdfUtils.exportToExcelXlsx(this, msg, xlsxName);
                                                 runOnUiThread(() -> {
-                                                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + csvName, Toast.LENGTH_LONG).show();
-                                                    NativePdfUtils.shareFile(this, f, "text/csv");
+                                                    Toast.makeText(this, "✅ Excel XLSX সেভ হয়েছে: " + xlsxName, Toast.LENGTH_LONG).show();
+                                                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.XLSX);
                                                 });
                                             }
                                         } catch (Exception ignored) {}

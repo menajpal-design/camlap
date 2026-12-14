@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/styles.css">
     <!-- PDF, OCR & Offline Neural AI Runtime Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
 </head>
 <body data-theme="light">
@@ -968,7 +968,7 @@
                         <div id="me-storage-bar-fill" class="cs-storage-bar-fill" style="width:10%;"></div>
                     </div>
                     <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
-                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 ব্যাকআপ এক্সপোর্ট (.camlab.json)</button>
+                        <button type="button" id="btn-vault-backup-export" class="cs-icon-btn" style="flex:1; justify-content:center;">💾 স্থানীয় ব্যাকআপ এক্সপোর্ট (.camlab.json)</button>
                         <label class="cs-icon-btn" style="flex:1; justify-content:center; cursor:pointer;">
                             📂 ব্যাকআপ রিস্টোর
                             <input type="file" id="vault-backup-import-input" accept=".camlab,.json" style="display:none;">
@@ -1407,7 +1407,7 @@
                 </div>
             </div>
 
-            <!-- PDF Page Numbers & Password -->
+            <!-- PDF options -->
             <div style="display:flex; flex-direction:column; gap:8px; background:var(--cs-bg-dark); padding:12px; border-radius:8px;">
                 <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
                     <input type="checkbox" id="pdf-opt-page-num" checked>
@@ -1415,8 +1415,14 @@
                 </label>
                 <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
                     <input type="checkbox" id="pdf-opt-watermark-note">
-                    <span>ডকুমেন্টে camlab ভেরিফাইড সিল যুক্ত করুন</span>
+                    <span>ডকুমেন্টে Cam Lab ওয়াটারমার্ক দিন</span>
                 </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer;">
+                    <input type="checkbox" id="pdf-opt-searchable">
+                    <span>বাংলা ও ইংরেজি লেখা খোঁজা যাবে (OCR)</span>
+                </label>
+                <div id="pdf-ocr-status" role="status" aria-live="polite" hidden
+                     style="font-size:0.82rem; color:var(--cs-text-dim);"></div>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
                     <span style="font-size:0.8rem; color:var(--cs-text-dim); white-space:nowrap;">🔐 পাসওয়ার্ড / কোড:</span>
                     <input type="password" id="pdf-opt-password" placeholder="ঐচ্ছিক পাসওয়ার্ড দিন..." class="cs-input-clean" style="padding:5px 10px; font-size:0.8rem;">
@@ -1961,6 +1967,7 @@
     <script src="js/idcard_scanner.js"></script>
     <script src="js/watermark_signature.js"></script>
     <script src="js/ocr_engine.js"></script>
+    <script src="js/pdf_ocr_font.js"></script>
     <script src="js/pdf_exporter.js"></script>
     <script src="js/app.js"></script>
 </body>

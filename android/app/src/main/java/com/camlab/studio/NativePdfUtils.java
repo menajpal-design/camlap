@@ -123,30 +123,30 @@ public final class NativePdfUtils {
         return saveBitmapImage(ctx, longBmp, fileName, Bitmap.CompressFormat.JPEG);
     }
 
-    /**
-     * Exports OCR text or document metadata as an editable MS Word (.doc) file.
-     */
-    public static File exportToWordDoc(Context ctx, String title, String ocrText, String fileName) throws Exception {
-        String safeTitle = (title == null || title.isEmpty()) ? "camlab Document" : title;
-        String safeBody = (ocrText == null || ocrText.trim().isEmpty())
-                ? "(কোনো টেক্সট পাওয়া যায়নি)"
-                : ocrText.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>");
-        String html = "<html xmlns:o='urn:schemas-microsoft-com:office:office' "
-                + "xmlns:w='urn:schemas-microsoft-com:office:word' "
-                + "xmlns='http://www.w3.org/TR/REC-html40'>"
-                + "<head><meta charset='utf-8'><title>" + safeTitle + "</title>"
-                + "<style>body{font-family:'Segoe UI',Arial,sans-serif;padding:24pt;color:#0F172A;}"
-                + "h1{color:#00896C;border-bottom:2px solid #00896C;padding-bottom:6pt;}</style></head>"
-                + "<body><h1>" + safeTitle + "</h1>"
-                + "<p style='line-height:1.7;font-size:12pt;'>" + safeBody + "</p>"
-                + "<hr/><p style='font-size:9pt;color:#64748B;'>Exported by camlab Studio</p></body></html>";
-
-        File outFile = new File(getExportsDir(ctx), fileName);
-        try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            fos.write(html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    /** Exports editable OCR text as Word .docx (not layout reconstruction). */
+    public static File exportToWordDocx(Context ctx, String title, String text, String fileName) throws Exception {
+        File out = new File(getExportsDir(ctx), fileName);
+        try (FileOutputStream stream = new FileOutputStream(out)) {
+            NativeOfficeWriter.writeDocx(stream, title, text);
+        } catch (Exception e) {
+            out.delete();
+            throw e;
         }
-        copyToPublicDownloads(ctx, outFile, fileName, "application/msword");
-        return outFile;
+        copyToPublicDownloads(ctx, out, fileName, NativeOfficeWriter.DOCX);
+        return out;
+    }
+
+    /** Exports OCR lines and detected text columns as Excel .xlsx. */
+    public static File exportToExcelXlsx(Context ctx, String text, String fileName) throws Exception {
+        File out = new File(getExportsDir(ctx), fileName);
+        try (FileOutputStream stream = new FileOutputStream(out)) {
+            NativeOfficeWriter.writeXlsx(stream, text);
+        } catch (Exception e) {
+            out.delete();
+            throw e;
+        }
+        copyToPublicDownloads(ctx, out, fileName, NativeOfficeWriter.XLSX);
+        return out;
     }
 
     /**
@@ -362,13 +362,24 @@ public final class NativePdfUtils {
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/camlab");
-                Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                android.content.ContentResolver resolver = ctx.getContentResolver();
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (uri != null) {
-                    try (OutputStream os = ctx.getContentResolver().openOutputStream(uri);
-                         FileInputStream fis = new FileInputStream(srcFile)) {
-                        byte[] buf = new byte[8192];
-                        int len;
-                        while ((len = fis.read(buf)) > 0) os.write(buf, 0, len);
+                    boolean complete = false;
+                    try {
+                        try (OutputStream os = resolver.openOutputStream(uri);
+                             FileInputStream fis = new FileInputStream(srcFile)) {
+                            if (os == null) throw new java.io.IOException("Downloads stream unavailable");
+                            byte[] buf = new byte[8192];
+                            int len;
+                            while ((len = fis.read(buf)) > 0) os.write(buf, 0, len);
+                        }
+                        ContentValues ready = new ContentValues();
+                        ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        complete = resolver.update(uri, ready, null, null) > 0;
+                    } finally {
+                        if (!complete) resolver.delete(uri, null, null);
                     }
                 }
             } else {

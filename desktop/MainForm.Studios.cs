@@ -111,6 +111,7 @@ public sealed partial class MainForm
 
     // === 4. OCR Text Reader State ===
     private Bitmap? _ocrSourceBmp;
+    private int _ocrRequestVersion;
     private PictureBox _pbOcrPreview = null!;
     private TextBox _txtOcrResult = null!;
     private TextBox _txtOcrSearch = null!;
@@ -1263,32 +1264,10 @@ public sealed partial class MainForm
         };
 
         var btnOcrDoc = CreateOutlineButton("📝 Word", 82);
-        btnOcrDoc.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            using var sfd = new SaveFileDialog { Filter = "Word Document|*.doc", FileName = $"camlab_Word_{DateTime.Now:yyyyMMdd_HHmm}.doc" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            string safeBody = System.Net.WebUtility.HtmlEncode(_txtOcrResult.Text).Replace("\n", "<br/>");
-            string html = $"<html><head><meta charset='utf-8'></head><body style='font-family:Segoe UI,Arial;padding:24pt;'><h2 style='color:#00896C;'>camlab OCR Document</h2><p>{safeBody}</p></body></html>";
-            File.WriteAllText(sfd.FileName, html, Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ Word (.doc) ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
+        btnOcrDoc.Click += (s, e) => SaveOcrOfficeFile(spreadsheet: false);
 
-        var btnOcrCsv = CreateOutlineButton("📊 Excel", 82);
-        btnOcrCsv.Click += (s, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(_txtOcrResult.Text)) return;
-            using var sfd = new SaveFileDialog { Filter = "CSV Spreadsheet|*.csv", FileName = $"camlab_Excel_{DateTime.Now:yyyyMMdd_HHmm}.csv" };
-            if (sfd.ShowDialog() != DialogResult.OK) return;
-            var sb = new StringBuilder("\uFEFFRow,Text\n");
-            int r = 1;
-            foreach (var line in _txtOcrResult.Text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
-                sb.Append(r++).Append(",\"").Append(line.Replace("\"", "\"\"")).AppendLine("\"");
-            File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
-            SaveCopyToVault(sfd.FileName);
-            MessageBox.Show("✅ Excel (.csv) ফাইল সংরক্ষিত হয়েছে!", "camlab");
-        };
+        var btnOcrExcel = CreateOutlineButton("📊 Excel", 82);
+        btnOcrExcel.Click += (s, e) => SaveOcrOfficeFile(spreadsheet: true);
 
         var btnOcrQr = CreateOutlineButton("🏁 QR তৈরি", 90);
         btnOcrQr.Click += (s, e) =>
@@ -1296,6 +1275,7 @@ public sealed partial class MainForm
             string txt = string.IsNullOrWhiteSpace(_txtOcrResult.Text) ? _txtOcrSearch.Text : _txtOcrResult.Text;
             if (string.IsNullOrWhiteSpace(txt)) txt = "https://camlab.app";
             var qr = NativeEngine.GenerateQrBitmap(txt, 600);
+            _ocrRequestVersion++; // Do not let a previous OCR run replace current results.
             _ocrSourceBmp?.Dispose();
             _ocrSourceBmp = qr;
             _pbOcrPreview.Image = _ocrSourceBmp;
@@ -1325,7 +1305,7 @@ public sealed partial class MainForm
 
         _lblOcrStatus = new Label { Text = "অফলাইন OCR, Word, Excel ও QR", AutoSize = true, Padding = new Padding(6, 8, 0, 0), ForeColor = _teal };
 
-        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrCsv, btnOcrQr, btnQrHistory, _txtOcrSearch, btnFind, _lblOcrStatus });
+        topBar.Controls.AddRange(new Control[] { btnOcrImp, btnOcrRun, btnOcrCopy, btnOcrTxt, btnOcrDoc, btnOcrExcel, btnOcrQr, btnQrHistory, _txtOcrSearch, btnFind, _lblOcrStatus });
 
         var split = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
@@ -1353,6 +1333,56 @@ public sealed partial class MainForm
         page.Controls.Add(topBar);
     }
 
+    private void SaveOcrOfficeFile(bool spreadsheet)
+    {
+        string text = _txtOcrResult.Text;
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        string kind = spreadsheet ? "Excel" : "Word";
+        using var dialog = new SaveFileDialog
+        {
+            Filter = spreadsheet ? "Excel Workbook (*.xlsx)|*.xlsx|CSV Spreadsheet (*.csv)|*.csv" : "Word Document (*.docx)|*.docx",
+            DefaultExt = spreadsheet ? "xlsx" : "docx",
+            FileName = $"camlab_{kind}_{DateTime.Now:yyyyMMdd_HHmm}"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        bool csv = spreadsheet && dialog.FilterIndex == 2;
+        string expectedExtension = csv ? ".csv" : spreadsheet ? ".xlsx" : ".docx";
+        string destination = dialog.FileName;
+        if (!string.Equals(Path.GetExtension(destination), expectedExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, $"সঠিক ফাইল এক্সটেনশন ব্যবহার করুন: {expectedExtension}", "camlab");
+            return;
+        }
+
+        try
+        {
+            if (csv)
+            {
+                var table = new StringBuilder("Row,Text\r\n");
+                int row = 1;
+                foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+                {
+                    // CSV is retained for compatibility; escape formula-looking text for spreadsheet readers.
+                    string nonBlank = line.TrimStart();
+                    string safe = nonBlank.Length > 0 && "=+-@".Contains(nonBlank[0]) ? "'" + line : line;
+                    table.Append(row++).Append(",\"").Append(safe.Replace("\"", "\"\"")).Append("\"\r\n");
+                }
+                File.WriteAllText(destination, table.ToString(), new UTF8Encoding(true));
+            }
+            else if (spreadsheet) OcrOfficeExporter.SaveXlsx(destination, text);
+            else OcrOfficeExporter.SaveDocx(destination, text);
+
+            SaveCopyToVault(destination);
+            MessageBox.Show(this, $"✅ {kind} ({expectedExtension}) ফাইল সংরক্ষিত হয়েছে!", "camlab");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MessageBox.Show(this, $"ফাইল সংরক্ষণ করা যায়নি: {ex.Message}", "camlab");
+        }
+    }
+
     private void LoadBitmapIntoOcrStudio(Bitmap bmp, bool autoRun = true)
     {
         _ocrSourceBmp?.Dispose();
@@ -1375,16 +1405,17 @@ public sealed partial class MainForm
     private async void RunOcrNow()
     {
         if (_ocrSourceBmp == null) { MessageBox.Show("প্রথমে একটি ছবি ইমপোর্ট করুন!"); return; }
+        int request = ++_ocrRequestVersion;
+        _txtOcrResult.Clear();
         _lblOcrStatus.Text = "⏳ অফলাইন OCR চলছে...";
-        var bmpCopy = new Bitmap(_ocrSourceBmp);
-        string text = await Task.Run(() =>
-        {
-            try { return NativeEngine.ExtractTextOcrOffline(bmpCopy); }
-            finally { bmpCopy.Dispose(); }
-        });
+        using var bmpCopy = new Bitmap(_ocrSourceBmp);
+        string text = await Task.Run(() => NativeEngine.ExtractTextOcrOffline(bmpCopy));
+        if (IsDisposed || request != _ocrRequestVersion) return;
         _txtOcrResult.Text = text;
-        int words = string.IsNullOrWhiteSpace(text) ? 0 : text.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
-        _lblOcrStatus.Text = $"✅ OCR সম্পন্ন ({words} শব্দ)";
+        int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        _lblOcrStatus.Text = words > 0
+            ? $"✅ OCR সম্পন্ন ({words} শব্দ)"
+            : "কোনো লেখা পাওয়া যায়নি। পরিষ্কার ছবি দিয়ে আবার চেষ্টা করুন।";
     }
 
     private void OpenQrHistoryDialog()
@@ -1395,6 +1426,7 @@ public sealed partial class MainForm
             string txt = dlg.SelectedRegenerateText;
             _txtOcrResult.Text = txt;
             var qr = NativeEngine.GenerateQrBitmap(txt, 600);
+            _ocrRequestVersion++; // Do not let a previous OCR run replace current results.
             _ocrSourceBmp?.Dispose();
             _ocrSourceBmp = qr;
             _pbOcrPreview.Image = _ocrSourceBmp;

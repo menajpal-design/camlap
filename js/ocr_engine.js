@@ -1,63 +1,68 @@
 /**
- * CAMLAB Web - OCR Engine
- * Extracts text from scanned documents using Tesseract.js with client-side offline fallbacks.
+ * Cam Lab web OCR. Recognition runs in a browser worker; document images are
+ * never sent to a server. The worker/runtime/language packs may need an initial
+ * download. A missing worker is an error, not a made-up OCR result.
  */
-
 class OCREngine {
-    constructor() {
-        this.isLoaded = false;
-        this.worker = null;
+    async recognizePages(canvases, lang = 'ben+eng', onProgress = null) {
+        if (!canvases.length) return [];
+        if (typeof Tesseract === 'undefined') {
+            throw new Error('OCR runtime unavailable');
+        }
+
+        let worker;
+        let startupTimer;
+        let abandonStartup = false;
+        let rejectStartup;
+        const startupFailed = new Promise((_, reject) => { rejectStartup = reject; });
+        let pageIndex = 0;
+        try {
+            onProgress?.({ status: 'initializing', progress: 0, pageIndex: 0 });
+            const startup = Tesseract.createWorker(lang, 1, {
+                logger(message) {
+                    if (message.status !== 'recognizing text') return;
+                    onProgress?.({
+                        status: 'recognizing',
+                        pageIndex,
+                        progress: (pageIndex + message.progress) / canvases.length
+                    });
+                },
+                // Tesseract 5 can leave startup pending after a language error.
+                errorHandler(error) {
+                    if (!worker) rejectStartup(new Error(String(error)));
+                }
+            }).then(async ready => {
+                if (abandonStartup) {
+                    await ready.terminate();
+                    return null;
+                }
+                return ready;
+            });
+            startupTimer = setTimeout(() => rejectStartup(new Error('OCR startup timed out')), 60000);
+            worker = await Promise.race([startup, startupFailed]);
+            clearTimeout(startupTimer);
+
+            const texts = [];
+            for (pageIndex = 0; pageIndex < canvases.length; pageIndex++) {
+                const result = await worker.recognize(canvases[pageIndex]);
+                texts.push((result.data.text || '').trim());
+            }
+            onProgress?.({ status: 'done', progress: 1, pageIndex: canvases.length - 1 });
+            return texts;
+        } finally {
+            clearTimeout(startupTimer);
+            abandonStartup = true;
+            if (worker) await worker.terminate();
+        }
     }
 
     async recognizeText(canvas, lang = 'ben+eng', onProgress = null) {
-        // If Tesseract is available via CDN
-        if (typeof Tesseract !== 'undefined') {
-            try {
-                if (onProgress) onProgress({ status: 'initializing', progress: 0.1 });
-                const worker = await Tesseract.createWorker(lang);
-
-                if (onProgress) onProgress({ status: 'recognizing', progress: 0.5 });
-                const ret = await worker.recognize(canvas);
-
-                await worker.terminate();
-                if (onProgress) onProgress({ status: 'done', progress: 1.0 });
-
-                return ret.data.text;
-            } catch (err) {
-                console.warn('Tesseract CDN error, using offline pattern analyzer:', err);
-            }
-        }
-
-        // Offline text structure & OCR heuristic fallback
-        if (onProgress) {
-            onProgress({ status: 'analyzing', progress: 0.5 });
-            await new Promise(r => setTimeout(r, 600));
-            onProgress({ status: 'done', progress: 1.0 });
-        }
-
-        return this.offlineAnalyzeText(canvas);
+        return (await this.recognizePages([canvas], lang, onProgress))[0];
     }
 
-    offlineAnalyzeText(canvas) {
-        const ctx = canvas.getContext('2d');
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const d = imgData.data;
-
-        let darkPixels = 0;
-        let total = canvas.width * canvas.height;
-
-        for (let i = 0; i < d.length; i += 4) {
-            const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-            if (lum < 100) darkPixels++;
-        }
-
-        const textDensity = ((darkPixels / total) * 100).toFixed(1);
-
-        return `[CAMLAB OCR ফলাফল]\n\n` +
-            `ডকুমেন্ট রেজোলিউশন: ${canvas.width} x ${canvas.height} px\n` +
-            `টেক্সট ঘনত্ব: ${textDensity}%\n\n` +
-            `ইন্টারনেট সংযোগ থাকলে Tesseract.js সরাসরি বাংলা ও ইংরেজি পূর্ণাঙ্গ টেক্সট রিকগনিশন সম্পন্ন করবে।\n` +
-            `স্ক্যান করা ডকুমেন্টটি সফলভাবে এনহ্যান্স এবং প্রসেস করা হয়েছে।`;
+    static isRecognizedText(value) {
+        // Older builds persisted a simulated status message as OCR.
+        return typeof value === 'string' && Boolean(value.trim())
+            && !value.trimStart().startsWith('[CAMLAB OCR ফলাফল]');
     }
 }
-

@@ -286,26 +286,30 @@ public class MainActivity extends AppCompatActivity {
     private void exportQuickWord(String text) {
         executor.execute(() -> {
             try {
-                String name = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                File f = NativePdfUtils.exportToWordDoc(this, "camlab Document", text, name);
+                String name = "camlab_Word_" + System.currentTimeMillis() + ".docx";
+                File f = NativePdfUtils.exportToWordDocx(this, "camlab Document", text, name);
                 runOnUiThread(() -> {
                     Toast.makeText(this, "✅ Word সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
-                    NativePdfUtils.shareFile(this, f, "application/msword");
+                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.DOCX);
                 });
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Office ফাইল সংরক্ষণ করা যায়নি", Toast.LENGTH_LONG).show());
+            }
         });
     }
 
     private void exportQuickExcel(String text) {
         executor.execute(() -> {
             try {
-                String name = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
-                File f = NativePdfUtils.exportToExcelCsv(this, text, name);
+                String name = "camlab_Excel_" + System.currentTimeMillis() + ".xlsx";
+                File f = NativePdfUtils.exportToExcelXlsx(this, text, name);
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "✅ Excel CSV সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
-                    NativePdfUtils.shareFile(this, f, "text/csv");
+                    Toast.makeText(this, "✅ Excel XLSX সেভ হয়েছে: " + name, Toast.LENGTH_LONG).show();
+                    NativePdfUtils.shareFile(this, f, NativeOfficeWriter.XLSX);
                 });
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Office ফাইল সংরক্ষণ করা যায়নি", Toast.LENGTH_LONG).show());
+            }
         });
     }
 
@@ -1388,7 +1392,7 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit().putBoolean("auto_crop", isChecked).apply());
 
         switchAutoCapture.setOnCheckedChangeListener((btn, isChecked) ->
-                prefs.edit().putBoolean("auto_capture", isChecked).apply());
+                prefs.edit().putBoolean(InAppCameraActivity.PREF_AUTO_CAPTURE, isChecked).apply());
 
         findViewById(R.id.row_pref_pdf_size).setOnClickListener(v -> {
             String[] sizes = new String[]{"A4", "Letter", "Auto"};
@@ -1521,7 +1525,7 @@ public class MainActivity extends AppCompatActivity {
         tvPrefFilterVal.setText(FILTER_NAMES[filterIdx] + " ›");
 
         switchAutoCrop.setChecked(prefs.getBoolean("auto_crop", true));
-        switchAutoCapture.setChecked(prefs.getBoolean("auto_capture", true));
+        switchAutoCapture.setChecked(prefs.getBoolean(InAppCameraActivity.PREF_AUTO_CAPTURE, false));
         tvPrefPdfSizeVal.setText(prefs.getString("pdf_size", "A4") + " ›");
         tvPrefPdfQualityVal.setText(prefs.getString("pdf_quality", "উচ্চ") + " ›");
         tvPrefDocPrefixVal.setText(DocumentStore.getDocNamePrefix(this) + " ›");

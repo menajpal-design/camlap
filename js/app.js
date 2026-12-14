@@ -42,6 +42,7 @@ let activeMenuDocId = null;
 let moveTargetDocIds = [];
 let pageViewerDocId = null;
 let pageViewerIndex = 0;
+let ocrPageSelection = null;
 let cropBatchQueue = [];
 let cropBatchIndex = 0;
 let bannerInterval = null;
@@ -1524,6 +1525,7 @@ function setupPageViewer() {
                 closePageViewer();
                 openFilterScreen(c);
             } else if (action === 'ocr') {
+                ocrPageSelection = { docId: doc.id, pageIndex: pageViewerIndex, source: doc.pages[pageViewerIndex] };
                 closePageViewer();
                 navigateToScreen('screen-ocr');
                 document.getElementById('btn-run-ocr')?.click();
@@ -1760,56 +1762,93 @@ function setupPDFExportModal() {
     });
 
     // Download PDF Button
-    document.getElementById('btn-download-final-pdf')?.addEventListener('click', async () => {
+    const downloadButton = document.getElementById('btn-download-final-pdf');
+    downloadButton?.addEventListener('click', async () => {
         const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
-        if (!doc) return;
+        if (!doc?.pages?.length || downloadButton.disabled) return;
 
-        const qualityRadio = document.querySelector('input[name="pdf_compress"]:checked');
-        const qualityMode = qualityRadio ? qualityRadio.value : (localStorage.getItem('camlab_pdf_quality') || 'original');
-        let quality = 0.95;
-        if (qualityMode === 'medium') quality = 0.75;
-        if (qualityMode === 'low') quality = 0.55;
-
+        const qualityMode = document.querySelector('input[name="pdf_compress"]:checked')?.value
+            || localStorage.getItem('camlab_pdf_quality') || 'original';
+        const jpegQuality = ({ medium: 0.75, low: 0.55 })[qualityMode] || 0.95;
         const addPageNumbers = Boolean(document.getElementById('pdf-opt-page-num')?.checked);
         const watermarkNote = Boolean(document.getElementById('pdf-opt-watermark-note')?.checked);
         const password = document.getElementById('pdf-opt-password')?.value || '';
+        const searchable = Boolean(document.getElementById('pdf-opt-searchable')?.checked);
+        const status = document.getElementById('pdf-ocr-status');
+        status.hidden = false;
+        status.textContent = '⏳ PDF তৈরি হচ্ছে...';
+        downloadButton.disabled = true;
+        try {
+            if ((searchable || password.trim()) && !window.jspdf?.jsPDF) {
+                throw new Error('এই PDF-এর জন্য PDF লাইব্রেরি দরকার। পেজটি রিলোড করে আবার চেষ্টা করুন।');
+            }
+            const pageSources = doc.pages.slice();
+            const canvases = [];
+            const ocrPages = [];
+            const missing = [];
+            for (const [pageIndex, dataUrl] of pageSources.entries()) {
+                const img = await loadImageAsync(dataUrl);
+                if (!img) throw new Error(`পেজ ${pageIndex + 1} পড়া যায়নি। PDF সেভ করা হয়নি।`);
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth;
+                c.height = img.naturalHeight;
+                c.getContext('2d').drawImage(img, 0, 0);
+                canvases.push(c);
 
-        const canvasList = [];
-        for (const dataUrl of doc.pages) {
-            const img = await loadImageAsync(dataUrl);
-            if (!img) continue;
-            const c = document.createElement('canvas');
-            c.width = img.naturalWidth || 800;
-            c.height = img.naturalHeight || 1100;
-            c.getContext('2d').drawImage(img, 0, 0);
-
-            if (quality < 0.95) {
-                const qImg = await loadImageAsync(c.toDataURL('image/jpeg', quality));
-                if (qImg) {
-                    const finalC = document.createElement('canvas');
-                    finalC.width = c.width;
-                    finalC.height = c.height;
-                    finalC.getContext('2d').drawImage(qImg, 0, 0);
-                    canvasList.push(finalC);
-                    continue;
+                if (searchable) {
+                    const stored = doc.pageOcr?.[pageIndex];
+                    if (OCREngine.isRecognizedText(stored)) ocrPages[pageIndex] = stored;
+                    else missing.push(pageIndex);
                 }
             }
-            canvasList.push(c);
-        }
 
-        modal.classList.remove('active');
-        PDFExporter.exportPagesToPDF(canvasList, `${doc.title}.pdf`, getPreferredPdfPageSize(), {
-            addPageNumbers,
-            watermarkNote,
-            password,
-            ocrPages: doc.pageOcr || [],
-            metadata: {
-                title: doc.title || 'Cam Lab Document',
-                subject: doc.category || 'Scanned Document',
-                author: (JSON.parse(localStorage.getItem('camlab_profile_v1') || '{}').name) || 'Cam Lab User',
-                creator: 'Cam Lab Studio'
+            if (missing.length) {
+                let recognized;
+                try {
+                    recognized = await ocrEngine.recognizePages(missing.map(index => canvases[index]), 'ben+eng',
+                        ({ progress }) => {
+                            status.textContent = `⏳ বাংলা ও ইংরেজি OCR: ${Math.round(progress * 100)}%`;
+                        });
+                } catch (err) {
+                    console.warn('Searchable PDF OCR failed:', err);
+                    throw new Error('OCR চালু হয়নি। ভাষার প্যাক লোড করে আবার চেষ্টা করুন, অথবা OCR বন্ধ করে সাধারণ PDF সেভ করুন।');
+                }
+                missing.forEach((index, position) => {
+                    const recognizedText = recognized[position];
+                    ocrPages[index] = recognizedText;
+                    if (doc.pages[index] === pageSources[index] && OCREngine.isRecognizedText(recognizedText)) {
+                        csEngine.savePageOcrText(doc.id, index, recognizedText, false);
+                    }
+                });
+                csEngine.saveToStorage();
             }
-        });
+            if (searchable && !ocrPages.some(OCREngine.isRecognizedText)) {
+                throw new Error('কোনো পেজে লেখা শনাক্ত হয়নি। সাধারণ PDF সেভ করতে OCR অপশন বন্ধ করুন।');
+            }
+
+            await PDFExporter.exportPagesToPDF(canvases, `${doc.title}.pdf`, getPreferredPdfPageSize(), {
+                addPageNumbers,
+                watermarkNote,
+                password,
+                jpegQuality,
+                ocrPages,
+                metadata: {
+                    title: doc.title || 'Cam Lab Document',
+                    subject: doc.category || 'Scanned Document',
+                    author: (JSON.parse(localStorage.getItem('camlab_profile_v1') || '{}').name) || 'Cam Lab User',
+                    creator: 'Cam Lab Studio'
+                }
+            });
+            modal.classList.remove('active');
+            status.hidden = true;
+            if (searchable && canvases.some((_, i) => !OCREngine.isRecognizedText(ocrPages[i]))) {
+                showComfortToast('PDF সেভ হয়েছে। লেখা শনাক্ত হওয়া পেজগুলোতে সার্চ করা যাবে।', '📄');
+            }
+        } catch (error) {
+            status.textContent = error.message || 'PDF সেভ করা যায়নি।';
+        } finally {
+            downloadButton.disabled = false;
+        }
     });
 
     // Print Direct PDF Button
@@ -3134,6 +3173,7 @@ function setupFilterScreen() {
             ImageProcessor.applyFilter(imgData, filterKey, opts);
             ctx.putImageData(imgData, 0, 0);
             doc.pages[i] = c.toDataURL('image/jpeg', 0.90);
+            if (doc.pageOcr?.[i]) csEngine.savePageOcrText(doc.id, i, '', false);
         }
         doc.thumbnail = doc.pages[0];
         doc.updatedAt = Date.now();
@@ -3181,6 +3221,7 @@ function setupFilterScreen() {
             const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId);
             if (doc && doc.pages[editingPageIndex] !== undefined) {
                 doc.pages[editingPageIndex] = csEngine.processedCanvas.toDataURL('image/jpeg', 0.92);
+                if (doc.pageOcr?.[editingPageIndex]) csEngine.savePageOcrText(doc.id, editingPageIndex, '', false);
                 doc.thumbnail = doc.pages[0];
                 csEngine.saveToStorage();
                 editingPageIndex = null;
@@ -4214,29 +4255,32 @@ function setupOCR() {
             ocrBtn.disabled = true;
             ocrBtn.innerHTML = '⏳ টেক্সট রিকগনিশন চলছে...';
 
-            const img = new Image();
-            img.onload = async () => {
+            const selected = ocrPageSelection;
+            ocrPageSelection = null;
+            const pageIndex = selected?.docId === doc.id && doc.pages[selected.pageIndex] === selected.source
+                ? selected.pageIndex : 0;
+            const source = doc.pages[pageIndex];
+            try {
+                const img = source && await loadImageAsync(source);
+                if (!img) throw new Error('Unable to read OCR page');
                 const c = document.createElement('canvas');
-                c.width = img.width;
-                c.height = img.height;
+                c.width = img.naturalWidth;
+                c.height = img.naturalHeight;
                 c.getContext('2d').drawImage(img, 0, 0);
-
-                try {
-                    const text = await ocrEngine.recognizeText(c, langSel, (progress) => {
-                        progressBar.style.width = `${Math.round(progress.progress * 100)}%`;
-                    });
-                    ocrOutput.value = text;
-                    csEngine.savePageOcrText(doc.id, 0, text);
-                    updateWordCount();
-                } catch (err) {
-                    ocrOutput.value = 'OCR সম্পন্ন করার সময় সমস্যা হয়েছে।';
-                } finally {
-                    ocrBtn.disabled = false;
-                    ocrBtn.innerHTML = '🔍 টেক্সট এক্সট্রাক্ট করুন (Run OCR)';
-                    setTimeout(() => { progressBar.style.display = 'none'; }, 800);
-                }
-            };
-            img.src = doc.pages[0];
+                const text = await ocrEngine.recognizeText(c, langSel, (progress) => {
+                    progressBar.style.width = `${Math.round(progress.progress * 100)}%`;
+                });
+                ocrOutput.value = text;
+                if (doc.pages[pageIndex] === source) csEngine.savePageOcrText(doc.id, pageIndex, text);
+                updateWordCount();
+                if (!text) showComfortToast('এই পেজে লেখা শনাক্ত হয়নি।', '📄');
+            } catch (err) {
+                showComfortToast('OCR চালু হয়নি। ভাষার প্যাক লোড করে আবার চেষ্টা করুন।', '⚠️');
+            } finally {
+                ocrBtn.disabled = false;
+                ocrBtn.innerHTML = '🔍 টেক্সট এক্সট্রাক্ট করুন (Run OCR)';
+                setTimeout(() => { progressBar.style.display = 'none'; }, 800);
+            }
         });
     }
 

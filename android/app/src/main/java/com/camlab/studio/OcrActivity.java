@@ -25,12 +25,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.gms.tasks.Tasks;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.Text;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -46,7 +40,7 @@ import java.util.concurrent.Executors;
 
 /**
  * Full OCR Text Extractor Activity — matches the Web App's OCR screen.
- * Uses ML Kit on-device OCR (Latin + Bengali), displays extracted text,
+ * Uses on-device Bengali + English Tesseract OCR, with the shared Latin fallback, displays extracted text,
  * allows copy, search within result, and export to PDF/TXT.
  */
 public class OcrActivity extends AppCompatActivity {
@@ -103,7 +97,7 @@ public class OcrActivity extends AppCompatActivity {
         findViewById(R.id.btn_ocr_scan_qr).setOnClickListener(v -> scanQrFromPreview());
         findViewById(R.id.btn_ocr_qr_history).setOnClickListener(v -> showQrHistoryDialog());
         findViewById(R.id.btn_ocr_save_doc).setOnClickListener(v -> saveWordDoc());
-        findViewById(R.id.btn_ocr_save_csv).setOnClickListener(v -> saveExcelCsv());
+        findViewById(R.id.btn_ocr_save_csv).setOnClickListener(v -> saveExcelXlsx());
         findViewById(R.id.btn_ocr_save_txt).setOnClickListener(v -> saveTxt());
         findViewById(R.id.btn_ocr_save_pdf).setOnClickListener(v -> savePdf());
     }
@@ -263,14 +257,14 @@ public class OcrActivity extends AppCompatActivity {
     private void saveWordDoc() {
         String text = etOcrResult.getText().toString();
         if (text.isEmpty()) { Toast.makeText(this, "কোনো টেক্সট নেই", Toast.LENGTH_SHORT).show(); return; }
-        tvOcrStatus.setText("Word (.doc) তৈরি হচ্ছে...");
+        tvOcrStatus.setText("Word (.docx) তৈরি হচ্ছে...");
         executor.execute(() -> {
             try {
-                String name = "camlab_Word_" + System.currentTimeMillis() + ".doc";
-                NativePdfUtils.exportToWordDoc(this, "camlab OCR Document", text, name);
+                String name = "camlab_Word_" + System.currentTimeMillis() + ".docx";
+                File file = NativePdfUtils.exportToWordDocx(this, "camlab OCR Document", text, name);
                 runOnUiThread(() -> {
-                    tvOcrStatus.setText("✅ Word (.doc) সংরক্ষিত: " + name);
-                    Toast.makeText(this, "✅ Word (.doc) সংরক্ষিত!", Toast.LENGTH_SHORT).show();
+                    tvOcrStatus.setText("✅ Word (.docx) সংরক্ষিত: " + name);
+                    NativePdfUtils.shareFile(this, file, NativeOfficeWriter.DOCX);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Word সংরক্ষণ ব্যর্থ", Toast.LENGTH_SHORT).show());
@@ -278,17 +272,17 @@ public class OcrActivity extends AppCompatActivity {
         });
     }
 
-    private void saveExcelCsv() {
+    private void saveExcelXlsx() {
         String text = etOcrResult.getText().toString();
         if (text.isEmpty()) { Toast.makeText(this, "কোনো টেক্সট নেই", Toast.LENGTH_SHORT).show(); return; }
-        tvOcrStatus.setText("Excel (.csv) তৈরি হচ্ছে...");
+        tvOcrStatus.setText("Excel (.xlsx) তৈরি হচ্ছে...");
         executor.execute(() -> {
             try {
-                String name = "camlab_Excel_" + System.currentTimeMillis() + ".csv";
-                NativePdfUtils.exportToExcelCsv(this, text, name);
+                String name = "camlab_Excel_" + System.currentTimeMillis() + ".xlsx";
+                File file = NativePdfUtils.exportToExcelXlsx(this, text, name);
                 runOnUiThread(() -> {
-                    tvOcrStatus.setText("✅ Excel (.csv) সংরক্ষিত: " + name);
-                    Toast.makeText(this, "✅ Excel (.csv) সংরক্ষিত!", Toast.LENGTH_SHORT).show();
+                    tvOcrStatus.setText("✅ Excel (.xlsx) সংরক্ষিত: " + name);
+                    NativePdfUtils.shareFile(this, file, NativeOfficeWriter.XLSX);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "Excel সংরক্ষণ ব্যর্থ", Toast.LENGTH_SHORT).show());
@@ -327,15 +321,12 @@ public class OcrActivity extends AppCompatActivity {
 
     private void runOcr() {
         if (rawBitmap == null) { Toast.makeText(this, "আগে ছবি নিন বা ইমপোর্ট করুন!", Toast.LENGTH_SHORT).show(); return; }
-        setLoading(true, "ML Kit OCR চলছে... অনুগ্রহ করে অপেক্ষা করুন");
+        setLoading(true, "অফলাইন OCR চলছে... অনুগ্রহ করে অপেক্ষা করুন");
 
         final Bitmap bmp = rawBitmap;
         executor.execute(() -> {
             try {
-                TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                InputImage inputImage = InputImage.fromBitmap(bmp, 0);
-                Text result = Tasks.await(recognizer.process(inputImage));
-                String extractedText = result.getText().trim();
+                String extractedText = NativeImageUtils.extractTextOCR(this, bmp).trim();
 
                 runOnUiThread(() -> {
                     setLoading(false, "");

@@ -13,6 +13,9 @@ class PDFExporter {
 
         const addPageNumbers = options.addPageNumbers !== undefined ? options.addPageNumbers : true;
         const watermarkNote = Boolean(options.watermarkNote);
+        const jpegQuality = Number.isFinite(options.jpegQuality) ? Math.max(0, Math.min(1, options.jpegQuality)) : 0.95;
+        const searchablePages = Array.isArray(options.ocrPages) ? options.ocrPages : [];
+        const hasText = searchablePages.some(text => typeof text === 'string' && text.trim());
         const password = options.password ? String(options.password).trim() : '';
 
         // Decorate canvases with page numbers / security header if requested
@@ -35,7 +38,7 @@ class PDFExporter {
             if (watermarkNote) {
                 ctx.fillStyle = 'rgba(0, 168, 132, 0.85)';
                 ctx.textAlign = 'left';
-                ctx.fillText('✓ camlab Verified Authentic Scan', 24, c.height - 20);
+                ctx.fillText('Cam Lab • Scanned document', 24, c.height - 20);
             }
             if (password) {
                 ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
@@ -51,7 +54,8 @@ class PDFExporter {
             const pdfOpts = {
                 orientation: 'p',
                 unit: 'mm',
-                format: pageSize
+                format: pageSize,
+                putOnlyUsedFonts: true
             };
             if (password) {
                 pdfOpts.encryption = {
@@ -61,6 +65,14 @@ class PDFExporter {
                 };
             }
             const pdf = new jsPDF(pdfOpts);
+            if (hasText) {
+                if (typeof CAMLAB_PDF_OCR_TTF !== 'string') {
+                    throw new Error('PDF-এর বাংলা ফন্ট লোড হয়নি। পেজ রিলোড করে আবার চেষ্টা করুন।');
+                }
+                pdf.addFileToVFS('CamLab-OCR.ttf', CAMLAB_PDF_OCR_TTF);
+                pdf.addFont('CamLab-OCR.ttf', 'CamLabOCR', 'normal');
+                pdf.setFont('CamLabOCR', 'normal');
+            }
             const meta = options.metadata || {};
             if (typeof pdf.setProperties === 'function') {
                 pdf.setProperties({
@@ -83,7 +95,7 @@ class PDFExporter {
                     pdf.addPage(pageSize, orientation);
                 }
 
-                const imgData = canvas.toDataURL('image/jpeg', 0.95);
+                const imgData = canvas.toDataURL('image/jpeg', jpegQuality);
                 const pageW = pdf.internal.pageSize.getWidth();
                 const pageH = pdf.internal.pageSize.getHeight();
 
@@ -101,14 +113,23 @@ class PDFExporter {
 
                 pdf.addImage(imgData, 'JPEG', posX, posY, drawW, drawH, undefined, 'FAST');
 
-                // Searchable PDF: embed invisible selectable OCR text layer when available
-                const pageOcrText = Array.isArray(options.ocrPages) ? options.ocrPages[i] : '';
-                if (pageOcrText && typeof pageOcrText === 'string' && pageOcrText.trim()) {
-                    try {
-                        pdf.setFontSize(9);
-                        const lines = pdf.splitTextToSize(pageOcrText.trim(), Math.max(40, drawW - 10));
-                        pdf.text(lines.slice(0, 65), posX + 5, posY + 10, { renderingMode: 'invisible' });
-                    } catch (_) { /* ignore non-Latin font fallback in invisible layer */ }
+                // OCR is invisible; the page image remains the visible original.
+                // Keep every line inside the page, without the old 65-line cap.
+                const pageOcrText = searchablePages[i];
+                if (typeof pageOcrText === 'string' && pageOcrText.trim()) {
+                    const lines = pageOcrText.normalize('NFC').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+                    const left = posX + Math.min(5, drawW * 0.04);
+                    const top = posY + Math.min(5, drawH * 0.04);
+                    const availableW = drawW - 2 * (left - posX);
+                    const rows = Math.min(4.5, (drawH - 2 * (top - posY)) / (lines.length + 1));
+                    pdf.setFontSize(rows * 72 / 25.4 * 0.8);
+                    for (const [row, line] of lines.entries()) {
+                        const width = pdf.getTextWidth(line);
+                        pdf.text(line, left, top + rows * (row + 1), {
+                            renderingMode: 'invisible',
+                            horizontalScale: width > availableW ? availableW / width : 1
+                        });
+                    }
                 }
             }
 
@@ -116,6 +137,8 @@ class PDFExporter {
             return;
         }
 
+        // Never silently strip password protection or a requested text layer.
+        if (password || hasText) throw new Error('এই PDF-এর জন্য PDF লাইব্রেরি লোড করা প্রয়োজন।');
         // Native Browser Print to PDF Fallback
         PDFExporter.printCanvasListAsPDF(decoratedCanvases, filename);
     }
@@ -136,11 +159,12 @@ class PDFExporter {
             imagesHtml += `<div class="page"><img src="${dataUrl}" /></div>`;
         }
 
+        const safeTitle = String(title).replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]);
         printWin.document.write(`
             <!DOCTYPE html>
             <html>
             <head>
-                <title>${title}</title>
+                <title>${safeTitle}</title>
                 <style>
                     @page { size: ${pageCssSize}; margin: 0; }
                     body { margin: 0; padding: 0; background: #fff; font-family: sans-serif; }

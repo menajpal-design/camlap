@@ -149,15 +149,20 @@ class CamLabEngine {
         return copy;
     }
 
-    savePageOcrText(docId, pageIndex, text) {
+    savePageOcrText(docId, pageIndex, text, persist = true) {
         const doc = this.documents.find(d => d.id === docId);
-        if (!doc) return false;
+        if (!doc || !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= doc.pages.length) return false;
         if (!Array.isArray(doc.pageOcr)) doc.pageOcr = [];
         doc.pageOcr[pageIndex] = String(text || '').trim();
-        doc.ocrText = doc.pageOcr.filter(Boolean).join('\n\n');
+        this.refreshDocumentOcrText(doc);
         doc.updatedAt = Date.now();
-        this.saveToStorage();
+        if (persist) this.saveToStorage();
         return true;
+    }
+
+    refreshDocumentOcrText(doc) {
+        doc.ocrText = (doc.pageOcr || []).filter(value => typeof value === 'string'
+            && value.trim() && !value.trimStart().startsWith('[CAMLAB OCR ফলাফল]')).join('\n\n');
     }
 
     getDocumentByteSize(doc) {
@@ -754,16 +759,20 @@ class CamLabEngine {
         if (!this.currentDocId) return null;
         const doc = this.documents.find(d => d.id === this.currentDocId);
         if (!doc || fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= doc.pages.length || toIndex >= doc.pages.length) return null;
+        if (Array.isArray(doc.originalPages)) {
+            doc.originalPages = doc.pages.map((source, index) => doc.originalPages[index] || source);
+            const [original] = doc.originalPages.splice(fromIndex, 1);
+            doc.originalPages.splice(toIndex, 0, original);
+        }
+        if (Array.isArray(doc.pageOcr)) {
+            // OCR can be sparse. Pad before moving the image and its own text.
+            doc.pageOcr = doc.pages.map((_, index) => doc.pageOcr[index] || '');
+            const [ocr] = doc.pageOcr.splice(fromIndex, 1);
+            doc.pageOcr.splice(toIndex, 0, ocr);
+            this.refreshDocumentOcrText(doc);
+        }
         const [moved] = doc.pages.splice(fromIndex, 1);
         doc.pages.splice(toIndex, 0, moved);
-        if (Array.isArray(doc.originalPages) && doc.originalPages.length > fromIndex) {
-            const [mOrig] = doc.originalPages.splice(fromIndex, 1);
-            doc.originalPages.splice(toIndex, 0, mOrig);
-        }
-        if (Array.isArray(doc.pageOcr) && doc.pageOcr.length > fromIndex) {
-            const [mOcr] = doc.pageOcr.splice(fromIndex, 1);
-            doc.pageOcr.splice(toIndex, 0, mOcr);
-        }
         doc.thumbnail = doc.pages[0];
         doc.updatedAt = Date.now();
         this.saveToStorage();
@@ -774,13 +783,16 @@ class CamLabEngine {
         if (!this.currentDocId) return null;
         const doc = this.documents.find(d => d.id === this.currentDocId);
         if (!doc || pageIndex < 0 || pageIndex >= doc.pages.length) return null;
-        doc.pages.splice(pageIndex + 1, 0, doc.pages[pageIndex]);
-        if (Array.isArray(doc.originalPages) && doc.originalPages[pageIndex]) {
+        if (Array.isArray(doc.originalPages)) {
+            doc.originalPages = doc.pages.map((source, index) => doc.originalPages[index] || source);
             doc.originalPages.splice(pageIndex + 1, 0, doc.originalPages[pageIndex]);
         }
-        if (Array.isArray(doc.pageOcr) && doc.pageOcr[pageIndex] !== undefined) {
+        if (Array.isArray(doc.pageOcr)) {
+            doc.pageOcr = doc.pages.map((_, index) => doc.pageOcr[index] || '');
             doc.pageOcr.splice(pageIndex + 1, 0, doc.pageOcr[pageIndex]);
+            this.refreshDocumentOcrText(doc);
         }
+        doc.pages.splice(pageIndex + 1, 0, doc.pages[pageIndex]);
         doc.pageCount = doc.pages.length;
         doc.updatedAt = Date.now();
         this.saveToStorage();
@@ -819,6 +831,11 @@ class CamLabEngine {
         const doc = this.documents.find(d => d.id === this.currentDocId);
         if (doc && pageIndex >= 0 && pageIndex < doc.pages.length) {
             doc.pages.splice(pageIndex, 1);
+            if (Array.isArray(doc.originalPages)) doc.originalPages.splice(pageIndex, 1);
+            if (Array.isArray(doc.pageOcr)) {
+                doc.pageOcr.splice(pageIndex, 1);
+                this.refreshDocumentOcrText(doc);
+            }
             doc.pageCount = doc.pages.length;
             if (doc.pages.length > 0) {
                 doc.thumbnail = doc.pages[0];

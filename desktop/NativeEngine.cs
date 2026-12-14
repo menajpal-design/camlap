@@ -2988,7 +2988,7 @@ public static class NativeEngine
                     using var pix = Tesseract.Pix.LoadFromFile(tempPath);
                     using var page = engine.Process(pix);
                     string tessText = (page.GetText() ?? string.Empty).Trim();
-                    if (tessText.Length >= 2)
+                    if (tessText.Length > 0)
                         return tessText;
                 }
             }
@@ -3045,7 +3045,7 @@ $stream.Dispose()
             try { if (System.IO.File.Exists(tempPath)) System.IO.File.Delete(tempPath); } catch { }
         }
 
-        return $"[ডকুমেন্ট অপটিক্যাল বিশ্লেষণ সম্পন্ন — রেজোলিউশন: {bmp.Width}×{bmp.Height} px]\nকোনো স্পষ্ট মুদ্রিত টেক্সট শনাক্ত করা যায়নি অথবা ছবির কন্ট্রাস্ট কম। পরিষ্কার ছবি ব্যবহার করে আবার চেষ্টা করুন।";
+        return string.Empty;
     }
 
     private static byte[] ExtractBgraBytes(Bitmap bmp, out int stride)

@@ -1,0 +1,103 @@
+name: Verify Cam Lab offline builds
+
+on:
+  push:
+    branches: ['camlab/offline-parity*']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'desktop/**'
+      - 'js/**'
+      - 'index.html'
+      - 'scripts/**'
+      - '.github/workflows/verify-offline-parity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-and-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-parity.mjs
+      - name: Install browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/camlab-test" --no-audit --no-fund playwright@1.52.0 jspdf@2.5.1
+          "$RUNNER_TEMP/camlab-test/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Verify searchable PDF in Chromium
+        run: |
+          python3 -m http.server 48121 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            curl -fsS http://127.0.0.1:48121/ -o /dev/null && break
+            sleep 1
+          done
+          export NODE_PATH="$RUNNER_TEMP/camlab-test/node_modules"
+          export CAMLAB_JSPDF_PATH="$NODE_PATH/jspdf/dist/jspdf.umd.min.js"
+          node js/tests/searchable-pdf.cjs
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+      - name: Verify native Office export
+        run: |
+          mkdir -p /tmp/camlab-office-classes
+          javac -d /tmp/camlab-office-classes android/app/src/main/java/com/camlab/studio/NativeOfficeWriter.java scripts/OfficeSmoke.java
+          java -cp /tmp/camlab-office-classes com.camlab.studio.OfficeSmoke /tmp/camlab-office-test
+      - name: Verify camera stability and batch duplicate gate
+        run: sh android/tests/host/test-auto-capture.sh
+      - name: Bundle local OCR languages for test install
+        run: |
+          mkdir -p models/tessdata
+          for lang in ben eng; do
+            curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
+          done
+      - name: Prepare Android SDK
+        run: sdkmanager 'platforms;android-34' 'build-tools;36.0.0'
+      - name: Compile Android and run JVM tests
+        run: gradle -p android assembleDebug testDebugUnitTest --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camlab-android-test-only
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Bundle local OCR languages for test install
+        shell: bash
+        run: |
+          mkdir -p models/tessdata
+          for lang in ben eng; do
+            curl --fail --location --retry 2 -o "models/tessdata/${lang}.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata"
+          done
+      - name: Build Windows test package
+        run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camlab-windows-test-only
+          path: desktop/publish/camlab.exe
+          if-no-files-found: error
+          retention-days: 7
