@@ -1,0 +1,22 @@
+// Explicit diagnostic override. Never use this init script in a release/build pipeline.
+if (System.getenv('CAMLAB_DISPOSABLE_EMULATOR_QA') != '1' ||
+    !(gradle.startParameter.taskNames in [[':app:assembleDebug'], ['assembleDebug']])) {
+    throw new GradleException('Cam Lab emulator QA init permits only an explicitly marked assembleDebug')
+}
+
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        if (project.path != ':app' || project.rootProject.name != 'camlab' ||
+            project.projectDir.name != 'app' || project.projectDir.parentFile.name != 'android') {
+            throw new GradleException('Cam Lab emulator QA init was applied to the wrong project')
+        }
+        project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+            if (dsl.defaultConfig.applicationId != 'com.camlab.studio') {
+                throw new GradleException('Cam Lab emulator QA init package mismatch')
+            }
+            dsl.defaultConfig.ndk.abiFilters.clear()
+            dsl.defaultConfig.ndk.abiFilters.add('x86_64')
+            project.logger.lifecycle('DIAGNOSTIC ONLY: normal Cam Lab sources; overriding debug APK ABI to x86_64')
+        }
+    }
+}
