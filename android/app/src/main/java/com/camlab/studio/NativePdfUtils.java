@@ -503,6 +503,67 @@ public final class NativePdfUtils {
         }, new PrintAttributes.Builder().setMediaSize(media).build());
     }
 
+    static File savePassportPdf(Context ctx, Bitmap photo, PassportSheetLayout layout,
+                                boolean rotate, String name) throws IOException {
+        File out = new File(getExportsDir(ctx), name);
+        try (OutputStream stream = new FileOutputStream(out)) {
+            PassportSheetRenderer.writePdf(stream, photo, layout, rotate);
+        } catch (IOException | RuntimeException e) {
+            out.delete();
+            throw e;
+        }
+        copyToPublicDownloads(ctx, out, name, "application/pdf");
+        return out;
+    }
+
+    static void printPassport(Activity activity, Bitmap photo, PassportSheetLayout layout, boolean rotate) {
+        PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+        if (pm == null) throw new IllegalStateException("Print service unavailable");
+        boolean landscape = layout.pageW > layout.pageH;
+        int w = Math.round(layout.pageW / 25.4f * 1000);
+        int h = Math.round(layout.pageH / 25.4f * 1000);
+        boolean a4 = Math.abs(Math.min(layout.pageW, layout.pageH) - 210) < .02f
+                && Math.abs(Math.max(layout.pageW, layout.pageH) - 297) < .02f;
+        PrintAttributes.MediaSize base = a4 ? PrintAttributes.MediaSize.ISO_A4
+                : new PrintAttributes.MediaSize("camlab_photo_" + w + "_" + h,
+                        w + " × " + h + " mil", Math.min(w, h), Math.max(w, h));
+        PrintAttributes.MediaSize media = landscape ? base.asLandscape() : base.asPortrait();
+        pm.print("Cam Lab ID Photo", new PrintDocumentAdapter() {
+            @Override
+            public void onLayout(PrintAttributes prev, PrintAttributes next, CancellationSignal cancel,
+                                 LayoutResultCallback cb, Bundle extras) {
+                if (cancel.isCanceled()) { cb.onLayoutCancelled(); return; }
+                PrintAttributes.MediaSize chosen = next.getMediaSize();
+                if (chosen != null && (Math.abs(chosen.getWidthMils() - w) > 30
+                        || Math.abs(chosen.getHeightMils() - h) > 30)) {
+                    cb.onLayoutFailed("Select the matching paper size and orientation, or save the PDF.");
+                    return;
+                }
+                cb.onLayoutFinished(new PrintDocumentInfo.Builder("Cam Lab ID Photo.pdf")
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO).setPageCount(1).build(), true);
+            }
+
+            @Override
+            public void onWrite(PageRange[] pages, ParcelFileDescriptor dest, CancellationSignal cancel,
+                                WriteResultCallback cb) {
+                if (cancel.isCanceled()) { cb.onWriteCancelled(); return; }
+                boolean include = false;
+                for (PageRange range : pages) if (range.getStart() == 0) include = true;
+                if (!include) { cb.onWriteFinished(new PageRange[0]); return; }
+                try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(dest)) {
+                    PassportSheetRenderer.writePdf(out, photo, layout, rotate);
+                } catch (Exception e) {
+                    if (cancel.isCanceled()) cb.onWriteCancelled();
+                    else cb.onWriteFailed(e.getMessage());
+                    return;
+                }
+                if (cancel.isCanceled()) cb.onWriteCancelled();
+                else cb.onWriteFinished(new PageRange[]{new PageRange(0, 0)});
+            }
+        }, new PrintAttributes.Builder().setMediaSize(media)
+                .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build());
+    }
+
     public static void shareFile(Context ctx, File file, String mimeType) {
         Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", file);
         Intent intent = new Intent(Intent.ACTION_SEND);

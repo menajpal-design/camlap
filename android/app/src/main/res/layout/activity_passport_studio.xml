@@ -186,10 +186,31 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🪪 পাসপোর্ট ছবির আলাদা সেটিংস (সাইজ ও পজিশন)"
+                        android:text="পাসপোর্ট ছবির মাপ ও পজিশন"
                         android:textColor="@color/cl_ink"
                         android:textSize="12sp"
                         android:textStyle="bold" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_pp_four_a4"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="A4 ল্যান্ডস্কেপ · পাসপোর্ট ৪ কপি"
+                        android:textAllCaps="false"
+                        android:textColor="@color/cl_ink"
+                        android:textSize="12sp" />
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_pp_last_size"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="Last Size · আগে ব্যবহার করা মাপ"
+                        android:textAllCaps="false"
+                        android:textColor="@color/cl_ink"
+                        android:textSize="12sp" />
 
                     <Spinner
                         android:id="@+id/sp_photo_preset"
@@ -393,11 +414,21 @@
                         android:layout_height="34dp"
                         android:layout_weight="1.25"
                         android:background="@drawable/bg_chip"
-                        android:text="🪄 BG বদলান"
+                        android:text="আসল BG"
                         android:textAllCaps="false"
                         android:textColor="@color/cl_accent"
                         android:textSize="11sp" />
                 </LinearLayout>
+                <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btn_bg_custom"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_btn_outline"
+                        android:text="নিজের রং · #RRGGBB"
+                        android:textAllCaps="false"
+                        android:textColor="@color/cl_ink"
+                        android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Card 2: Main Print Sheet Custom Size, Orientation & Layout -->

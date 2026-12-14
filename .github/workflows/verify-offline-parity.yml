@@ -76,6 +76,8 @@ jobs:
         run: sh android/tests/host/test-auto-capture.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
+      - name: Verify physical passport sheet layout
+        run: sh android/tests/host/test-passport-sheet.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils

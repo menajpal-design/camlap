@@ -130,8 +130,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Cam Lab Android v6.85.1 + Windows Desktop
+          name: Cam Lab Android v6.85.2 + Windows Desktop
           body: |
+            - Android v6.85.2: ID Photo-তে আসল মুখ ও পোশাক রেখে ব্যাকগ্রাউন্ড বদলানো, Last Size এবং A4 ল্যান্ডস্কেপে ১.৪৮ × ১.৯৮ ইঞ্চির চার কপি। ID Card-এ দুই পাশ আলাদা করে crop, rotate ও A4 লেআউট বাছাই।
             - Android v6.85.1: স্থানীয় ছায়া কমিয়ে কাগজ সাদা করার ফিল্টার, বড় স্ক্যান প্রিভিউ, পেজ থাম্বনেইল ও সামনে Crop / Rotate / Filter।
             - **camlab.apk**: ১০০% নেটিভ অফলাইন Android অ্যাপ (Quad-Brain 277MB AI + Sub-Pixel Corner Snapping + Adaptive Kalman + Curved Page Dewarp + AI Super Filter + অফলাইন বাংলা+English OCR)
             - **camlab.exe**: ১০০% নেটিভ Windows Desktop অ্যাপ (Single-File .EXE — Quad-Brain 277MB AI + Sub-Pixel Snapping + Curved Page Dewarp + AI Super Filter + অফলাইন বাংলা+English OCR)

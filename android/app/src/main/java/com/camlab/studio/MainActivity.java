@@ -214,10 +214,14 @@ public class MainActivity extends AppCompatActivity {
         }
         if (uris.isEmpty()) return;
 
-        if ("id_front".equals(mode) || "id_back".equals(mode)) {
-            startActivity(new Intent(this, IdCardActivity.class));
-        } else if ("passport".equals(mode)) {
-            startActivity(new Intent(this, PassportStudioActivity.class));
+        if ("id_front".equals(mode) || "id_back".equals(mode) || "passport".equals(mode)) {
+            startActivity(new Intent(this, "passport".equals(mode)
+                    ? PassportStudioActivity.class : IdCardActivity.class)
+                    .setData(Uri.parse(uris.get(0)))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .putExtra(InAppCameraActivity.EXTRA_SCAN_MODE, mode)
+                    .putExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD,
+                            data.getStringExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD)));
         } else if ("qr".equals(mode)) {
             Uri first = Uri.parse(uris.get(0));
             executor.execute(() -> {

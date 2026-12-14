@@ -7,45 +7,52 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.graphics.RectF;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * ID Card (2-Sided) Activity
- * Scans / imports front and back of an ID card, lays them side-by-side on A4 paper at 1:1 scale,
- * and exports to PDF or image — matching the Web App's ID Card (২-সাইড) screen exactly.
- */
+/** Offline ID document copy: preserve the scans and place them on physically sized paper. */
 public class IdCardActivity extends AppCompatActivity {
+    private static final int A4_PX_WIDTH = 2480, A4_PX_HEIGHT = 3508; // Approximately 300 DPI.
 
-    private Bitmap frontBitmap;
-    private Bitmap backBitmap;
-    private Bitmap sheetBitmap;
+    private static final class Side {
+        Bitmap original, image;
+        PointF[] initialQuad;
+        ImageView preview;
+        TextView label;
+        View camera, gallery, crop, rotate, clear, reset;
+    }
 
-    private ImageView ivFront, ivBack, ivSheet;
-    private TextView tvFrontLabel, tvBackLabel, tvSheetInfo;
-    private Button btnFrontCamera, btnFrontGallery, btnBackCamera, btnBackGallery;
-    private Button btnAutoCropFront, btnAutoCropBack, btnGenerateSheet;
-
-    private boolean capturingFront = true;
+    private final Side front = new Side(), back = new Side();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private Bitmap sheetBitmap;
+    private ImageView ivSheet;
+    private TextView tvSheetInfo;
+    private Spinner layoutPicker;
+    private View refresh, savePdf, saveImg, print;
+    private boolean capturingFront = true;
+    private boolean busy;
+    private int layout = IdCardSheetLayout.BOTH_STACKED;
 
     private ActivityResultLauncher<Intent> cameraLauncher;
     private ActivityResultLauncher<String> galleryLauncher;
@@ -56,77 +63,124 @@ public class IdCardActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_id_card);
 
-        ivFront = findViewById(R.id.iv_id_front);
-        ivBack = findViewById(R.id.iv_id_back);
+        if (savedInstanceState != null) capturingFront = savedInstanceState.getBoolean("capturing_front", true);
+        bindSide(front, R.id.iv_id_front, R.id.tv_id_front_label, R.id.btn_id_front_camera,
+                R.id.btn_id_front_gallery, R.id.btn_id_autocrop_front, R.id.btn_id_rotate_front,
+                R.id.btn_id_clear_front, R.id.btn_id_reset_front);
+        bindSide(back, R.id.iv_id_back, R.id.tv_id_back_label, R.id.btn_id_back_camera,
+                R.id.btn_id_back_gallery, R.id.btn_id_autocrop_back, R.id.btn_id_rotate_back,
+                R.id.btn_id_clear_back, R.id.btn_id_reset_back);
         ivSheet = findViewById(R.id.iv_id_sheet);
-        tvFrontLabel = findViewById(R.id.tv_id_front_label);
-        tvBackLabel = findViewById(R.id.tv_id_back_label);
         tvSheetInfo = findViewById(R.id.tv_id_sheet_info);
-        btnFrontCamera = findViewById(R.id.btn_id_front_camera);
-        btnFrontGallery = findViewById(R.id.btn_id_front_gallery);
-        btnBackCamera = findViewById(R.id.btn_id_back_camera);
-        btnBackGallery = findViewById(R.id.btn_id_back_gallery);
-        btnAutoCropFront = findViewById(R.id.btn_id_autocrop_front);
-        btnAutoCropBack = findViewById(R.id.btn_id_autocrop_back);
-        btnGenerateSheet = findViewById(R.id.btn_id_generate_sheet);
+        layoutPicker = findViewById(R.id.spin_id_sheet_layout);
+        refresh = findViewById(R.id.btn_id_generate_sheet);
+        savePdf = findViewById(R.id.btn_id_save_pdf);
+        saveImg = findViewById(R.id.btn_id_save_img);
+        print = findViewById(R.id.btn_id_print);
 
         cameraLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
-            if (res.getResultCode() == RESULT_OK && res.getData() != null && res.getData().getData() != null) {
-                loadUriAsCard(res.getData().getData(), capturingFront);
-            }
+            if (res.getResultCode() != RESULT_OK || res.getData() == null || res.getData().getData() == null) return;
+            Intent data = res.getData();
+            String mode = data.getStringExtra(InAppCameraActivity.EXTRA_SCAN_MODE);
+            boolean isFront = "id_front".equals(mode) || (!"id_back".equals(mode) && capturingFront);
+            loadUriAsCard(data.getData(), isFront,
+                    NativeImageUtils.parseQuad(data.getStringExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD)));
         });
         galleryLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-            if (uri != null) loadUriAsCard(uri, capturingFront);
+            if (uri != null) loadUriAsCard(uri, capturingFront, null);
         });
         cameraPermLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
             if (granted) launchCamera();
-            else Toast.makeText(this, "ক্যামেরা পারমিশন প্রয়োজন!", Toast.LENGTH_SHORT).show();
+            else message("ক্যামেরার অনুমতি দিন অথবা গ্যালারি থেকে ছবি নিন");
         });
 
         findViewById(R.id.btn_id_back).setOnClickListener(v -> finish());
-
-        btnFrontCamera.setOnClickListener(v -> { capturingFront = true; checkCameraAndLaunch(); });
-        btnFrontGallery.setOnClickListener(v -> { capturingFront = true; galleryLauncher.launch("image/*"); });
-        btnBackCamera.setOnClickListener(v -> { capturingFront = false; checkCameraAndLaunch(); });
-        btnBackGallery.setOnClickListener(v -> { capturingFront = false; galleryLauncher.launch("image/*"); });
-
-        btnAutoCropFront.setOnClickListener(v -> {
-            if (frontBitmap == null) { Toast.makeText(this, "আগে সামনের ছবি নিন", Toast.LENGTH_SHORT).show(); return; }
-            executor.execute(() -> {
-                Bitmap cropped = NativeImageUtils.autoPerspectiveCropDoc(frontBitmap);
-                runOnUiThread(() -> { frontBitmap = cropped; ivFront.setImageBitmap(frontBitmap); generateSheetPreview(); });
-            });
+        setSideActions(front, true);
+        setSideActions(back, false);
+        refresh.setOnClickListener(v -> generateSheetPreview());
+        savePdf.setOnClickListener(v -> exportSheet(true));
+        saveImg.setOnClickListener(v -> exportSheet(false));
+        print.setOnClickListener(v -> {
+            if (sheetBitmap != null && !busy) NativePdfUtils.printBitmap(this, sheetBitmap, "Cam Lab ID Card", true);
         });
-
-        btnAutoCropBack.setOnClickListener(v -> {
-            if (backBitmap == null) { Toast.makeText(this, "আগে পেছনের ছবি নিন", Toast.LENGTH_SHORT).show(); return; }
-            executor.execute(() -> {
-                Bitmap cropped = NativeImageUtils.autoPerspectiveCropDoc(backBitmap);
-                runOnUiThread(() -> { backBitmap = cropped; ivBack.setImageBitmap(backBitmap); generateSheetPreview(); });
-            });
+        ArrayAdapter<String> options = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{
+                "সামনে ও পেছনে · উপর-নিচে", "সামনে ও পেছনে · পাশাপাশি", "শুধু সামনের দিক", "শুধু পেছনের দিক"
         });
-
-        btnGenerateSheet.setOnClickListener(v -> {
-            if (frontBitmap == null && backBitmap == null) {
-                Toast.makeText(this, "কমপক্ষে একটি ছবি নিন", Toast.LENGTH_SHORT).show();
-                return;
+        options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        layoutPicker.setAdapter(options);
+        layoutPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (layout == position) return;
+                layout = position;
+                generateSheetPreview();
             }
-            generateSheetPreview();
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
+        updateControls();
 
-        findViewById(R.id.btn_id_save_pdf).setOnClickListener(v -> saveIdCardPdf());
-        findViewById(R.id.btn_id_save_img).setOnClickListener(v -> saveIdCardImage());
-        findViewById(R.id.btn_id_print).setOnClickListener(v -> printIdSheet());
-
-        updateLabels();
+        Intent initial = getIntent();
+        if (initial.getData() != null) {
+            boolean isFront = !"id_back".equals(initial.getStringExtra(InAppCameraActivity.EXTRA_SCAN_MODE));
+            loadUriAsCard(initial.getData(), isFront,
+                    NativeImageUtils.parseQuad(initial.getStringExtra(InAppCameraActivity.EXTRA_SINGLE_QUAD)));
+        }
     }
 
-    private void checkCameraAndLaunch() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchCamera();
-        } else {
-            cameraPermLauncher.launch(Manifest.permission.CAMERA);
-        }
+    private void bindSide(Side side, int preview, int label, int camera, int gallery,
+                          int crop, int rotate, int clear, int reset) {
+        side.preview = findViewById(preview);
+        side.label = findViewById(label);
+        side.camera = findViewById(camera);
+        side.gallery = findViewById(gallery);
+        side.crop = findViewById(crop);
+        side.rotate = findViewById(rotate);
+        side.clear = findViewById(clear);
+        side.reset = findViewById(reset);
+    }
+
+    private void setSideActions(Side side, boolean isFront) {
+        side.camera.setOnClickListener(v -> {
+            capturingFront = isFront;
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                launchCamera();
+            else cameraPermLauncher.launch(Manifest.permission.CAMERA);
+        });
+        side.gallery.setOnClickListener(v -> {
+            capturingFront = isFront;
+            galleryLauncher.launch("image/*");
+        });
+        side.crop.setOnClickListener(v -> chooseCrop(side));
+        side.rotate.setOnClickListener(v -> {
+            Bitmap input = side.image;
+            if (input != null && !busy) editSide(side, () -> NativeImageUtils.rotateBitmap(input, 90f));
+        });
+        side.clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(isFront ? "সামনের ছবি সরাবেন?" : "পেছনের ছবি সরাবেন?")
+                .setMessage("শুধু এই শিট থেকে সরবে। ফোনের আসল ছবি বদলাবে না।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("সরান", (dialog, which) -> {
+                    side.original = side.image = null;
+                    side.initialQuad = null;
+                    side.preview.setImageDrawable(null);
+                    generateSheetPreview();
+                })
+                .show());
+        side.reset.setOnClickListener(v -> {
+            if (side.original != null) {
+                side.image = side.original;
+                side.preview.setImageBitmap(side.image);
+                generateSheetPreview();
+            }
+        });
+        side.preview.setOnClickListener(v -> {
+            if (side.image == null || busy) return;
+            ImageView larger = new ImageView(this);
+            larger.setAdjustViewBounds(true);
+            larger.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            larger.setImageBitmap(side.image);
+            new AlertDialog.Builder(this).setTitle(isFront ? "সামনের দিক" : "পেছনের দিক")
+                    .setView(larger).setPositiveButton("বন্ধ", null).show();
+        });
     }
 
     private void launchCamera() {
@@ -135,129 +189,231 @@ public class IdCardActivity extends AppCompatActivity {
         cameraLauncher.launch(intent);
     }
 
-    private void loadUriAsCard(Uri uri, boolean isFront) {
-        tvSheetInfo.setText("ছবি লোড হচ্ছে...");
+    private void loadUriAsCard(Uri uri, boolean isFront, PointF[] hint) {
+        if (busy) return;
+        Side side = isFront ? front : back;
+        setBusy(true, "ছবি লোড হচ্ছে…");
         executor.execute(() -> {
-            Bitmap bmp = NativeImageUtils.loadBitmapSafe(this, uri, 2000);
-            if (bmp == null) { runOnUiThread(() -> Toast.makeText(this, "ছবি খোলা যায়নি", Toast.LENGTH_SHORT).show()); return; }
-            Bitmap proc = NativeImageUtils.enhanceIdCardColor(bmp);
+            Bitmap bmp = null;
+            try {
+                bmp = NativeImageUtils.loadBitmapSafe(getApplicationContext(), uri, 2200);
+            } catch (RuntimeException ignored) { /* Keep the previously imported side on failure. */ }
+            final Bitmap loaded = bmp;
             runOnUiThread(() -> {
-                if (isFront) { frontBitmap = proc; ivFront.setImageBitmap(proc); }
-                else { backBitmap = proc; ivBack.setImageBitmap(proc); }
-                updateLabels();
+                if (closed()) return;
+                busy = false;
+                if (loaded == null) {
+                    restoreSheetStatus();
+                    message("ছবি খোলা যায়নি");
+                    updateControls();
+                    return;
+                }
+                // No color enhancement, masking, content replacement, or automatic cropping.
+                side.original = side.image = loaded;
+                side.initialQuad = hint;
+                side.preview.setImageBitmap(loaded);
                 generateSheetPreview();
             });
         });
     }
 
-    private void updateLabels() {
-        tvFrontLabel.setText(frontBitmap != null ? "✅ সামনের দিক (Front)" : "📷 সামনের দিক (Front)");
-        tvBackLabel.setText(backBitmap != null ? "✅ পেছনের দিক (Back)" : "📷 পেছনের দিক (Back)");
+    private void chooseCrop(Side side) {
+        if (side.image == null || busy) return;
+        new AlertDialog.Builder(this).setTitle("কার্ড ক্রপ করুন")
+                .setItems(new String[]{"চার কোণ নিজে ঠিক করুন", "অটো ক্রপ"}, (dialog, which) -> {
+                    Bitmap input = side.image;
+                    if (which == 0) openCropPreview(side, input);
+                    else {
+                        PointF[] hint = input == side.original ? side.initialQuad : null;
+                        editSide(side, () -> NativeImageUtils.autoPerspectiveCropDocWithHint(input, hint));
+                    }
+                }).show();
+    }
+
+    private void openCropPreview(Side side, Bitmap input) {
+        CornerCropView crop = new CornerCropView(this);
+        crop.setMinimumHeight(Math.round(330 * getResources().getDisplayMetrics().density));
+        crop.setBackgroundColor(Color.parseColor("#EDF3F0"));
+        PointF[] hint = input == side.original ? side.initialQuad : null;
+        crop.setImageAndCorners(input, hint);
+        if (hint == null) crop.setFullImage();
+        new AlertDialog.Builder(this).setTitle("শুধু কার্ডের চার কোণ ধরুন")
+                .setView(crop)
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("প্রয়োগ", (dialog, which) -> {
+                    if (!crop.isFullImage()) {
+                        PointF[] corners = crop.getNormalizedCorners();
+                        editSide(side, () -> NativeImageUtils.perspectiveCropWithQuad(input, corners));
+                    }
+                }).show();
+    }
+
+    private interface CardEdit {
+        Bitmap apply();
+    }
+
+    private void editSide(Side side, CardEdit change) {
+        if (busy) return;
+        setBusy(true, "কার্ড প্রস্তুত হচ্ছে…");
+        Bitmap before = side.image;
+        executor.execute(() -> {
+            Bitmap edited = null;
+            try {
+                edited = change.apply();
+            } catch (RuntimeException ignored) { /* Preserve the last usable preview. */ }
+            Bitmap result = edited;
+            runOnUiThread(() -> {
+                if (closed()) return;
+                busy = false;
+                if (result == null || result == before) {
+                    restoreSheetStatus();
+                    message("ছবি বদলায়নি। প্রয়োজনে চার কোণ নিজে ঠিক করুন।");
+                    updateControls();
+                    return;
+                }
+                side.image = result;
+                side.preview.setImageBitmap(side.image);
+                generateSheetPreview();
+            });
+        });
+    }
+
+    private Bitmap included(Side side) {
+        return IdCardSheetLayout.includes(side == front, layout) ? side.image : null;
     }
 
     private void generateSheetPreview() {
-        // A4 at 150 DPI: 1240×1754 px
-        int sheetW = 1240, sheetH = 1754;
-        float margin = 60f;
-        float gap = 40f;
-        float cardAreaW = sheetW - margin * 2f;
-        float cardH = (sheetH - margin * 2f - gap) / 2f;
-
-        Bitmap sheet = Bitmap.createBitmap(sheetW, sheetH, Bitmap.Config.RGB_565);
-        Canvas c = new Canvas(sheet);
-        c.drawColor(Color.WHITE);
-
-        Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Paint borderPaint = new Paint();
-        borderPaint.setColor(Color.parseColor("#CBD5E1"));
-        borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(2f);
-
-        Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        labelPaint.setColor(Color.parseColor("#64748B"));
-        labelPaint.setTextSize(32f);
-
-        // Front card slot (top half)
-        RectF frontRect = new RectF(margin, margin, margin + cardAreaW, margin + cardH);
-        if (frontBitmap != null) {
-            float scale = Math.min(cardAreaW / frontBitmap.getWidth(), cardH / frontBitmap.getHeight());
-            float dw = frontBitmap.getWidth() * scale;
-            float dh = frontBitmap.getHeight() * scale;
-            float dx = frontRect.left + (cardAreaW - dw) / 2f;
-            float dy = frontRect.top + (cardH - dh) / 2f;
-            c.drawBitmap(frontBitmap, null, new RectF(dx, dy, dx + dw, dy + dh), imgPaint);
-        } else {
-            c.drawText("সামনের দিক এখানে", margin + 20, margin + cardH / 2f, labelPaint);
+        if (busy) return;
+        final Bitmap f = included(front), b = included(back);
+        final int mode = layout;
+        sheetBitmap = null;
+        ivSheet.setImageDrawable(null);
+        if (f == null && b == null) {
+            restoreSheetStatus();
+            updateControls();
+            return;
         }
-        c.drawRect(frontRect, borderPaint);
 
-        // Back card slot (bottom half)
-        RectF backRect = new RectF(margin, margin + cardH + gap, margin + cardAreaW, margin + cardH * 2f + gap);
-        if (backBitmap != null) {
-            float scale = Math.min(cardAreaW / backBitmap.getWidth(), cardH / backBitmap.getHeight());
-            float dw = backBitmap.getWidth() * scale;
-            float dh = backBitmap.getHeight() * scale;
-            float dx = backRect.left + (cardAreaW - dw) / 2f;
-            float dy = backRect.top + (cardH - dh) / 2f;
-            c.drawBitmap(backBitmap, null, new RectF(dx, dy, dx + dw, dy + dh), imgPaint);
-        } else {
-            c.drawText("পেছনের দিক এখানে", margin + 20, backRect.top + cardH / 2f, labelPaint);
-        }
-        c.drawRect(backRect, borderPaint);
-
-        // Footer
-        Paint footerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        footerPaint.setColor(Color.parseColor("#94A3B8"));
-        footerPaint.setTextSize(28f);
-        c.drawText("camlab ID Card Studio | A4 Sheet (210×297 mm)", margin, sheetH - 40f, footerPaint);
-
-        sheetBitmap = sheet;
-        ivSheet.setImageBitmap(sheetBitmap);
-        int cnt = (frontBitmap != null ? 1 : 0) + (backBitmap != null ? 1 : 0);
-        tvSheetInfo.setText("A4 প্রিভিউ — " + cnt + "/২ ছবি সেট করা হয়েছে");
+        setBusy(true, "A4 প্রিভিউ তৈরি হচ্ছে…");
+        executor.execute(() -> {
+            Bitmap output = null;
+            try {
+                output = Bitmap.createBitmap(A4_PX_WIDTH, A4_PX_HEIGHT, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(output);
+                canvas.drawColor(Color.WHITE);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                if (f != null) drawCard(canvas, f, IdCardSheetLayout.slot(true, mode, b != null), paint);
+                if (b != null) drawCard(canvas, b, IdCardSheetLayout.slot(false, mode, f != null), paint);
+            } catch (RuntimeException ignored) {
+                output = null;
+            }
+            final Bitmap rendered = output;
+            runOnUiThread(() -> {
+                if (closed()) return;
+                busy = false;
+                if (layout != mode) {
+                    generateSheetPreview();
+                    return;
+                }
+                sheetBitmap = rendered;
+                ivSheet.setImageBitmap(rendered);
+                restoreSheetStatus();
+                if (rendered == null) message("A4 প্রিভিউ তৈরি হয়নি");
+                updateControls();
+            });
+        });
     }
 
-    private void saveIdCardPdf() {
-        if (sheetBitmap == null) { generateSheetPreview(); if (sheetBitmap == null) return; }
-        tvSheetInfo.setText("PDF সংরক্ষণ হচ্ছে...");
-        final Bitmap finalSheet = sheetBitmap;
+    private void drawCard(Canvas canvas, Bitmap img, IdCardSheetLayout.Box slot, Paint paint) {
+        IdCardSheetLayout.Box box = IdCardSheetLayout.fit(slot, img.getWidth(), img.getHeight());
+        float pxX = A4_PX_WIDTH / IdCardSheetLayout.A4_WIDTH_MM;
+        float pxY = A4_PX_HEIGHT / IdCardSheetLayout.A4_HEIGHT_MM;
+        canvas.drawBitmap(img, null, new RectF(box.x * pxX, box.y * pxY,
+                (box.x + box.width) * pxX, (box.y + box.height) * pxY), paint);
+    }
+
+    private void exportSheet(boolean pdf) {
+        final Bitmap output = sheetBitmap;
+        if (output == null || busy) return;
+        setBusy(true, pdf ? "PDF সংরক্ষণ হচ্ছে…" : "JPG সংরক্ষণ হচ্ছে…");
         executor.execute(() -> {
             try {
-                List<Bitmap> pages = new ArrayList<>();
-                pages.add(finalSheet);
-                String name = "camlab_IDCard_" + System.currentTimeMillis() + ".pdf";
-                File f = NativePdfUtils.saveBitmapsToPdf(this, pages, name, true);
+                String name = "CamLab_ID_" + System.currentTimeMillis() + (pdf ? ".pdf" : ".jpg");
+                File saved = pdf
+                        ? NativePdfUtils.saveBitmapsToPdf(getApplicationContext(), Collections.singletonList(output), name, true)
+                        : NativePdfUtils.saveBitmapImage(getApplicationContext(), output, name, Bitmap.CompressFormat.JPEG);
+                if (saved == null) throw new IllegalStateException("No file");
                 runOnUiThread(() -> {
-                    tvSheetInfo.setText("✅ সংরক্ষিত: " + (f != null ? f.getName() : "?"));
-                    Toast.makeText(this, "✅ ID কার্ড PDF সংরক্ষিত!", Toast.LENGTH_SHORT).show();
+                    if (closed()) return;
+                    busy = false;
+                    restoreSheetStatus();
+                    updateControls();
+                    message(pdf ? "A4 PDF সংরক্ষিত — Actual size / 100% এ প্রিন্ট করুন" : "JPG সংরক্ষিত");
+                    NativePdfUtils.shareFile(this, saved, pdf ? "application/pdf" : "image/jpeg");
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "সংরক্ষণ ব্যর্থ: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    if (closed()) return;
+                    busy = false;
+                    restoreSheetStatus();
+                    updateControls();
+                    message("ফাইল সংরক্ষণ করা যায়নি");
+                });
             }
         });
     }
 
-    private void saveIdCardImage() {
-        if (sheetBitmap == null) { generateSheetPreview(); if (sheetBitmap == null) return; }
-        tvSheetInfo.setText("ছবি সংরক্ষণ হচ্ছে...");
-        final Bitmap finalSheet = sheetBitmap;
-        executor.execute(() -> {
-            try {
-                String name = "camlab_IDCard_" + System.currentTimeMillis() + ".jpg";
-                NativePdfUtils.saveBitmapImage(this, finalSheet, name, Bitmap.CompressFormat.JPEG);
-                runOnUiThread(() -> {
-                    tvSheetInfo.setText("✅ JPG সংরক্ষিত!");
-                    Toast.makeText(this, "✅ ID কার্ড JPG সংরক্ষিত!", Toast.LENGTH_SHORT).show();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "সংরক্ষণ ব্যর্থ", Toast.LENGTH_SHORT).show());
-            }
-        });
+    private void setBusy(boolean active, String status) {
+        busy = active;
+        tvSheetInfo.setText(status);
+        updateControls();
     }
 
-    private void printIdSheet() {
-        if (sheetBitmap == null) { generateSheetPreview(); if (sheetBitmap == null) return; }
-        NativePdfUtils.printBitmap(this, sheetBitmap, "camlab ID Card", true);
+    private void restoreSheetStatus() {
+        if (sheetBitmap == null) tvSheetInfo.setText("এই লেআউটের জন্য অন্তত এক পাশের ছবি যোগ করুন");
+        else {
+            int count = (included(front) == null ? 0 : 1) + (included(back) == null ? 0 : 1);
+            tvSheetInfo.setText("A4 · " + count + " পাশ · কার্ডের জায়গা ৮৫.৬ × ৫৪ মিমি");
+        }
+    }
+
+    private void updateControls() {
+        updateSideControls(front, "সামনের দিক");
+        updateSideControls(back, "পেছনের দিক");
+        boolean canExport = !busy && sheetBitmap != null;
+        for (View button : new View[]{savePdf, saveImg, print}) {
+            button.setEnabled(canExport);
+            button.setAlpha(canExport ? 1f : .45f);
+        }
+        refresh.setEnabled(!busy && (included(front) != null || included(back) != null));
+        layoutPicker.setEnabled(!busy);
+    }
+
+    private void updateSideControls(Side side, String title) {
+        boolean hasImage = side.image != null;
+        side.label.setText(title + (hasImage ? " · ছবি যোগ করা হয়েছে" : " · ছবি নেই"));
+        side.camera.setEnabled(!busy);
+        side.gallery.setEnabled(!busy);
+        for (View button : new View[]{side.crop, side.rotate, side.clear, side.reset}) {
+            button.setEnabled(hasImage && !busy && (button != side.reset || side.original != side.image));
+            button.setAlpha(button.isEnabled() ? 1f : .42f);
+        }
+        side.preview.setContentDescription(title + (hasImage ? " বড় করে দেখুন" : " খালি"));
+        side.preview.setEnabled(hasImage && !busy);
+    }
+
+    private boolean closed() { return isFinishing() || isDestroyed(); }
+    private void message(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("capturing_front", capturingFront);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        executor.shutdown();
     }
 }
-

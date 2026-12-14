@@ -23,7 +23,7 @@
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btn_id_back"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="48dp"
                 android:paddingHorizontal="12dp"
                 android:text="← পেছনে"
                 android:textAllCaps="false"
@@ -36,17 +36,24 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="10dp"
-                android:text="💳 আইডি কার্ড (২-সাইড)"
+                android:text="আইডি কার্ড স্ক্যান"
                 android:textColor="@color/cl_ink"
                 android:textSize="17sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp" android:layout_marginVertical="12dp"
+            android:text="এক বা দুই পাশ যোগ করুন। ক্রপ বা ঘোরানো ছাড়া ছবির লেখা ও রং বদলানো হবে না।"
+            android:textColor="@color/cl_muted" android:textSize="13sp" />
 
         <!-- Front Card Section -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginBottom="12dp"
             android:background="@drawable/bg_card"
             android:padding="14dp">
 
@@ -54,7 +61,7 @@
                 android:id="@+id/tv_id_front_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="📷 সামনের দিক (Front)"
+                android:text="সামনের দিক · ছবি নেই"
                 android:textColor="@color/cl_ink"
                 android:textStyle="bold"
                 android:textSize="14sp" />
@@ -66,7 +73,7 @@
                 android:scaleType="fitCenter"
                 android:background="@color/cl_soft"
                 android:layout_marginTop="8dp"
-                android:contentDescription="Front" />
+                android:contentDescription="সামনের দিক" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -77,10 +84,10 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_front_camera"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:text="📷 ক্যামেরা"
+                    android:text="ক্যামেরা"
                     android:textAllCaps="false"
                     android:textSize="13sp"
                     android:textColor="@color/cl_ink"
@@ -89,10 +96,10 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_front_gallery"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:text="🖼️ গ্যালারি"
+                    android:text="গ্যালারি"
                     android:textAllCaps="false"
                     android:textSize="13sp"
                     android:textColor="@color/cl_ink"
@@ -101,13 +108,35 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_autocrop_front"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="✂️ অটো ক্রপ"
+                    android:text="ক্রপ"
                     android:textAllCaps="false"
                     android:textSize="12sp"
                     android:textColor="@color/cl_accent"
                     android:background="@drawable/bg_btn_outline" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="6dp">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_rotate_front" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="৯০° ঘোরান" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="@color/cl_ink" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_reset_front" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="আসল ছবি" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="@color/cl_ink" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_clear_front" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="সরান" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="#B42318" />
             </LinearLayout>
         </LinearLayout>
 
@@ -125,7 +154,7 @@
                 android:id="@+id/tv_id_back_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="📷 পেছনের দিক (Back)"
+                android:text="পেছনের দিক · ছবি নেই"
                 android:textColor="@color/cl_ink"
                 android:textStyle="bold"
                 android:textSize="14sp" />
@@ -137,7 +166,7 @@
                 android:scaleType="fitCenter"
                 android:background="@color/cl_soft"
                 android:layout_marginTop="8dp"
-                android:contentDescription="Back" />
+                android:contentDescription="পেছনের দিক" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -148,10 +177,10 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_back_camera"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:text="📷 ক্যামেরা"
+                    android:text="ক্যামেরা"
                     android:textAllCaps="false"
                     android:textSize="13sp"
                     android:textColor="@color/cl_ink"
@@ -160,10 +189,10 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_back_gallery"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:text="🖼️ গ্যালারি"
+                    android:text="গ্যালারি"
                     android:textAllCaps="false"
                     android:textSize="13sp"
                     android:textColor="@color/cl_ink"
@@ -172,13 +201,35 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_autocrop_back"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="✂️ অটো ক্রপ"
+                    android:text="ক্রপ"
                     android:textAllCaps="false"
                     android:textSize="12sp"
                     android:textColor="@color/cl_accent"
                     android:background="@drawable/bg_btn_outline" />
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="6dp">
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_rotate_back" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="৯০° ঘোরান" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="@color/cl_ink" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_reset_back" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="আসল ছবি" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="@color/cl_ink" />
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btn_id_clear_back" android:layout_width="0dp"
+                    android:layout_height="48dp" android:layout_weight="1"
+                    android:layout_marginEnd="5dp" android:background="@drawable/bg_btn_outline"
+                    android:text="সরান" android:textAllCaps="false" android:textSize="12sp"
+                    android:minWidth="0dp" android:textColor="#B42318" />
             </LinearLayout>
         </LinearLayout>
 
@@ -219,6 +270,14 @@
                     android:background="@drawable/bg_chip" />
             </LinearLayout>
 
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="শিটের লেআউট" android:textStyle="bold"
+                android:textColor="@color/cl_ink" android:textSize="12sp" />
+
+            <Spinner android:id="@+id/spin_id_sheet_layout" android:layout_width="match_parent"
+                android:layout_height="48dp" android:contentDescription="A4 লেআউট নির্বাচন করুন"
+                android:spinnerMode="dropdown" />
+
             <TextView
                 android:id="@+id/tv_id_sheet_info"
                 android:layout_width="wrap_content"
@@ -235,8 +294,13 @@
                 android:layout_height="300dp"
                 android:scaleType="fitCenter"
                 android:background="@color/cl_soft"
-                android:contentDescription="Sheet Preview" />
+                android:contentDescription="A4 শিট প্রিভিউ" />
         </LinearLayout>
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp" android:layout_marginBottom="10dp"
+            android:text="সঠিক মাপের জন্য A4 PDF প্রিন্টে Actual size / 100% দিন। ছবির অনুপাত ভিন্ন হলে ফাঁকা জায়গা থাকবে, ছবি টেনে বড় করা হবে না।"
+            android:textColor="@color/cl_muted" android:textSize="12sp" />
 
         <!-- Export Buttons -->
         <LinearLayout
@@ -267,7 +331,7 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_save_img"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
                     android:text="🖼️ JPG সংরক্ষণ"
@@ -279,7 +343,7 @@
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_id_print"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:text="🖨️ প্রিন্ট করুন"
                     android:textAllCaps="false"

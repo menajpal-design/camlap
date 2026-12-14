@@ -308,6 +308,10 @@ public final class NativeImageUtils {
      * Returns transparent ARGB_8888 Bitmap containing ONLY the person.
      */
     public static Bitmap extractForegroundCutoutAI(Bitmap src, PortraitInfo info) {
+        return extractForegroundCutoutAI(src, info, false);
+    }
+
+    static Bitmap extractForegroundCutoutAI(Bitmap src, PortraitInfo info, boolean preserveRgb) {
         if (src == null) return null;
         int w = src.getWidth();
         int h = src.getHeight();
@@ -320,8 +324,12 @@ public final class NativeImageUtils {
                     .enableRawSizeMask()
                     .build();
             Segmenter segmenter = Segmentation.getClient(opts);
-            SegmentationMask mask = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)));
-            segmenter.close();
+            SegmentationMask mask;
+            try {
+                mask = Tasks.await(segmenter.process(InputImage.fromBitmap(src, 0)));
+            } finally {
+                segmenter.close();
+            }
 
             int mw = mask.getWidth();
             int mh = mask.getHeight();
@@ -355,6 +363,9 @@ public final class NativeImageUtils {
                 }
             }
         } catch (Exception ignored) {}
+
+        // Do not apply a guessed cutout when neither ML nor face detection found a person.
+        if (preserveRgb && !hasMlMask && (info == null || !info.faceDetected)) return null;
 
         // Stage 2: OpenCV C++ GrabCut refinement (either refines ML Kit mask or performs full Cutout from FaceBox)
         float[] finalAlpha = new float[w * h];
@@ -449,10 +460,10 @@ public final class NativeImageUtils {
                 rgba.release(); rgb.release(); gcMask.release();
                 bgModel.release(); fgModel.release(); gcMat.release(); gcUp.release();
             } catch (Exception ignored) {
-                if (!hasMlMask) return replaceBackgroundFallbackCutout(src, info, 38);
+                if (!hasMlMask) return preserveRgb ? null : replaceBackgroundFallbackCutout(src, info, 38);
             }
         } else if (!hasMlMask) {
-            return replaceBackgroundFallbackCutout(src, info, 38);
+            return preserveRgb ? null : replaceBackgroundFallbackCutout(src, info, 38);
         }
 
         // Reinforce face/neck core & apply smooth 5x5 Gaussian feathering on alpha matte
@@ -503,6 +514,10 @@ public final class NativeImageUtils {
                 float t = (c - 0.36f) / 0.44f;
                 float alpha = t * t * (3f - 2f * t);
                 int pCol = pixels[i];
+                if (preserveRgb) {
+                    pixels[i] = (Math.round(alpha * 255f) << 24) | (pCol & 0x00ffffff);
+                    continue;
+                }
                 float spill = (1f - alpha) * 0.45f;
                 float norm = Math.max(0.45f, 1f - spill);
                 int fgR = Math.max(0, Math.min(255, Math.round((Color.red(pCol) - spill * oldBgR) / norm)));
