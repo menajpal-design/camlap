@@ -3,14 +3,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
-    android:background="#F5F7FA">
+    android:background="@color/cl_canvas">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- 4 Tab Containers -->
+        <!-- Documents, files, tools and local settings -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -46,27 +46,35 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="10dp"
-                        android:text="camlab"
-                        android:textColor="#0F172A"
-                        android:textSize="21sp"
+                        android:text="@string/app_name"
+                        android:textColor="@color/cl_ink"
+                        android:textSize="24sp"
                         android:textStyle="bold" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btn_home_search"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:layout_marginEnd="6dp"
                         android:background="@drawable/bg_btn_outline"
-                        android:text="🔍"
+                        android:text=""
+                        android:foreground="@drawable/ic_cl_search"
+                        android:foregroundGravity="center"
+                        android:foregroundTint="@color/cl_accent"
+                        android:contentDescription="@string/cl_search"
                         android:textAllCaps="false"
                         android:textSize="14sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btn_home_profile"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:background="@drawable/bg_btn_outline"
-                        android:text="👤"
+                        android:text=""
+                        android:foreground="@drawable/ic_cl_profile"
+                        android:foregroundGravity="center"
+                        android:foregroundTint="@color/cl_accent"
+                        android:contentDescription="@string/cl_settings"
                         android:textAllCaps="false"
                         android:textSize="14sp" />
                 </LinearLayout>
@@ -94,8 +102,8 @@
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:singleLine="true"
-                        android:textColor="#0F172A"
-                        android:textColorHint="#64748B"
+                        android:textColor="@color/cl_ink"
+                        android:textColorHint="@color/cl_muted"
                         android:textSize="13sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
@@ -106,7 +114,7 @@
                         android:background="@drawable/bg_btn_outline"
                         android:text="✕"
                         android:textAllCaps="false"
-                        android:textColor="#64748B"
+                        android:textColor="@color/cl_muted"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -122,247 +130,162 @@
                         android:orientation="vertical"
                         android:paddingBottom="24dp">
 
-                        <!-- 8 Round Quick-Action Icon Tiles -->
-                        <HorizontalScrollView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:background="#FFFFFF"
-                            android:scrollbars="none"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
-                            android:paddingTop="12dp"
-                            android:paddingBottom="14dp"
-                            android:clipToPadding="false">
-
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal">
-
-                                <!-- 1. Smart Scan -->
+                        <!-- Local scan and import shortcuts -->
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:layout_marginStart="14dp" android:layout_marginEnd="14dp"
+                            android:layout_marginTop="12dp" android:background="@drawable/bg_card"
+                            android:orientation="vertical" android:padding="6dp">
+                            <LinearLayout android:layout_width="match_parent"
+                                android:layout_height="wrap_content" android:orientation="horizontal">
                                 <LinearLayout
                                     android:id="@+id/qa_smart_scan"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_scan"
+                                    android:focusable="true" android:gravity="center"
                                     android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="📷"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="স্মার্ট স্ক্যান"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_camera" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_scan" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
                                 </LinearLayout>
-
-                                <!-- 2. Image Import -->
                                 <LinearLayout
                                     android:id="@+id/qa_img_import"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_import_image"
+                                    android:focusable="true" android:gravity="center"
                                     android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="🖼️"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="ছবি ইমপোর্ট"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_image" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_import_image" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
                                 </LinearLayout>
-
-                                <!-- 3. File Import (PDF) -->
                                 <LinearLayout
                                     android:id="@+id/qa_pdf_import"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_import_pdf"
+                                    android:focusable="true" android:gravity="center"
                                     android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="📄"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="ফাইল ইমপোর্ট"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_doc" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_import_pdf" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
                                 </LinearLayout>
-
-                                <!-- 4. ID Card -->
                                 <LinearLayout
                                     android:id="@+id/qa_id_card"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_id"
+                                    android:focusable="true" android:gravity="center"
                                     android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="💳"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="আইডি কার্ড"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
-                                </LinearLayout>
-
-                                <!-- 5. ID Photo -->
-                                <LinearLayout
-                                    android:id="@+id/qa_id_photo"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="🪪"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="আইডি ফটো"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
-                                </LinearLayout>
-
-                                <!-- 6. OCR -->
-                                <LinearLayout
-                                    android:id="@+id/qa_ocr"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="🔤"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="টেক্সট বের"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
-                                </LinearLayout>
-
-                                <!-- 7. PDF Tools -->
-                                <LinearLayout
-                                    android:id="@+id/qa_pdf_tools"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="6dp"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="📑"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="PDF টুলস"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
-                                </LinearLayout>
-
-                                <!-- 8. All Tools -->
-                                <LinearLayout
-                                    android:id="@+id/qa_all_tools"
-                                    android:layout_width="72dp"
-                                    android:layout_height="wrap_content"
-                                    android:gravity="center"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="48dp"
-                                        android:layout_height="48dp"
-                                        android:background="@drawable/bg_icon_circle"
-                                        android:gravity="center"
-                                        android:text="🧰"
-                                        android:textSize="20sp" />
-
-                                    <TextView
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="5dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:text="সব টুলস"
-                                        android:textColor="#0F172A"
-                                        android:textSize="11sp" />
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_id" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_id" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
                                 </LinearLayout>
                             </LinearLayout>
-                        </HorizontalScrollView>
+                            <LinearLayout android:layout_width="match_parent"
+                                android:layout_height="wrap_content" android:orientation="horizontal">
+                                <LinearLayout
+                                    android:id="@+id/qa_id_photo"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_id_photo"
+                                    android:focusable="true" android:gravity="center"
+                                    android:orientation="vertical">
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_profile" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_id_photo" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
+                                </LinearLayout>
+                                <LinearLayout
+                                    android:id="@+id/qa_ocr"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_ocr"
+                                    android:focusable="true" android:gravity="center"
+                                    android:orientation="vertical">
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_ocr" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_ocr" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
+                                </LinearLayout>
+                                <LinearLayout
+                                    android:id="@+id/qa_pdf_tools"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_pdf_tools"
+                                    android:focusable="true" android:gravity="center"
+                                    android:orientation="vertical">
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_pdf" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_pdf_tools" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
+                                </LinearLayout>
+                                <LinearLayout
+                                    android:id="@+id/qa_all_tools"
+                                    android:layout_width="0dp" android:layout_height="wrap_content"
+                                    android:layout_weight="1" android:minHeight="76dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:contentDescription="@string/cl_tools"
+                                    android:focusable="true" android:gravity="center"
+                                    android:orientation="vertical">
+                                    <ImageView android:layout_width="38dp" android:layout_height="38dp"
+                                        android:background="@drawable/bg_icon_circle" android:padding="8dp"
+                                        android:src="@drawable/ic_cl_tools" android:tint="@color/cl_accent"
+                                        android:importantForAccessibility="no" />
+                                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                        android:gravity="center" android:layout_marginTop="4dp"
+                                        android:paddingStart="2dp" android:paddingEnd="2dp"
+                                        android:text="@string/cl_tools" android:textColor="@color/cl_ink"
+                                        android:textSize="12sp" android:importantForAccessibility="no" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </LinearLayout>
 
                         <!-- Section Header: Recent Documents -->
                         <LinearLayout
@@ -379,8 +302,8 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="সাম্প্রতিক ডকুমেন্ট"
-                                android:textColor="#0F172A"
+                                android:text="ডকুমেন্ট"
+                                android:textColor="@color/cl_ink"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
 
@@ -394,7 +317,7 @@
                                 android:paddingEnd="8dp"
                                 android:text="↕ নতুন"
                                 android:textAllCaps="false"
-                                android:textColor="#334155"
+                                android:textColor="@color/cl_body"
                                 android:textSize="11sp" />
 
                             <androidx.appcompat.widget.AppCompatButton
@@ -405,7 +328,7 @@
                                 android:background="@drawable/bg_btn_outline"
                                 android:text="⊞"
                                 android:textAllCaps="false"
-                                android:textColor="#334155"
+                                android:textColor="@color/cl_body"
                                 android:textSize="13sp" />
 
                             <androidx.appcompat.widget.AppCompatButton
@@ -415,7 +338,7 @@
                                 android:background="@drawable/bg_btn_outline"
                                 android:text="☑"
                                 android:textAllCaps="false"
-                                android:textColor="#334155"
+                                android:textColor="@color/cl_body"
                                 android:textSize="13sp" />
                         </LinearLayout>
 
@@ -436,17 +359,24 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="📄✨"
-                                android:textSize="40sp" />
+                                android:text="+"
+                                android:textColor="@color/cl_accent"
+                                android:textSize="38sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
                                 android:gravity="center"
-                                android:text="ক্যামেরা বাটনে চাপ দিয়ে প্রথম ডকুমেন্ট স্ক্যান করুন"
-                                android:textColor="#64748B"
-                                android:textSize="13sp" />
+                                android:text="@string/cl_empty_docs"
+                                android:textColor="@color/cl_muted"
+                                android:textSize="14sp" />
+                            <androidx.appcompat.widget.AppCompatButton
+                                android:id="@+id/btn_home_first_scan"
+                                android:layout_width="wrap_content" android:layout_height="48dp"
+                                android:layout_marginTop="14dp" android:paddingStart="20dp" android:paddingEnd="20dp"
+                                android:background="@drawable/bg_btn_primary" android:text="@string/cl_first_scan"
+                                android:textColor="#FFFFFF" android:textAllCaps="false" />
                         </LinearLayout>
 
                         <!-- Dynamic Document List / Grid -->
@@ -483,7 +413,7 @@
                         android:background="@drawable/bg_btn_outline"
                         android:text="📤 শেয়ার"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="11sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
@@ -495,7 +425,7 @@
                         android:background="@drawable/bg_chip"
                         android:text="🔗 মার্জ"
                         android:textAllCaps="false"
-                        android:textColor="#00896C"
+                        android:textColor="@color/cl_accent"
                         android:textSize="11sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
@@ -507,7 +437,7 @@
                         android:background="@drawable/bg_btn_outline"
                         android:text="📁 সরান"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="11sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
@@ -529,7 +459,7 @@
                         android:background="@drawable/bg_btn_outline"
                         android:text="✕"
                         android:textAllCaps="false"
-                        android:textColor="#64748B"
+                        android:textColor="@color/cl_muted"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -558,7 +488,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="📁 ফাইল ও ফোল্ডার"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
@@ -571,7 +501,7 @@
                         android:paddingEnd="10dp"
                         android:text="➕ নতুন ফোল্ডার"
                         android:textAllCaps="false"
-                        android:textColor="#00896C"
+                        android:textColor="@color/cl_accent"
                         android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -609,7 +539,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="সকল ডকুমেন্ট"
-                                android:textColor="#0F172A"
+                                android:textColor="@color/cl_ink"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
 
@@ -659,7 +589,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="🧰 সব টুলস"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -701,7 +631,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="👤 আমি ও সেটিংস"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="18sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -752,7 +682,7 @@
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:text="camlab ব্যবহারকারী"
-                                        android:textColor="#0F172A"
+                                        android:textColor="@color/cl_ink"
                                         android:textSize="16sp"
                                         android:textStyle="bold" />
 
@@ -760,7 +690,7 @@
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:text="অফলাইন লোকাল প্রোফাইল"
-                                        android:textColor="#64748B"
+                                        android:textColor="@color/cl_muted"
                                         android:textSize="12sp" />
                                 </LinearLayout>
 
@@ -773,7 +703,7 @@
                                     android:paddingEnd="10dp"
                                     android:text="✏️ এডিট"
                                     android:textAllCaps="false"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="11sp" />
                             </LinearLayout>
 
@@ -783,7 +713,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="14dp"
                                 android:text="০টি ডকুমেন্ট • 0.0 MB ব্যবহৃত"
-                                android:textColor="#334155"
+                                android:textColor="@color/cl_body"
                                 android:textSize="12sp" />
 
                             <ProgressBar
@@ -794,7 +724,7 @@
                                 android:layout_marginTop="6dp"
                                 android:max="100"
                                 android:progress="5"
-                                android:progressTint="#00A884" />
+                                android:progressTint="@color/cl_accent" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -809,7 +739,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="অস্থায়ী ক্যাশ: 0 KB"
-                                    android:textColor="#64748B"
+                                    android:textColor="@color/cl_muted"
                                     android:textSize="12sp" />
 
                                 <androidx.appcompat.widget.AppCompatButton
@@ -821,7 +751,7 @@
                                     android:paddingEnd="10dp"
                                     android:text="🧹 ক্যাশ পরিষ্কার"
                                     android:textAllCaps="false"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="11sp" />
                             </LinearLayout>
@@ -840,7 +770,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="⚙️ স্ক্যান ও PDF সেটিংস"
-                                android:textColor="#0F172A"
+                                android:textColor="@color/cl_ink"
                                 android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:layout_marginBottom="10dp" />
@@ -858,7 +788,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="ডিফল্ট ফিল্টার"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <TextView
@@ -866,7 +796,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="ম্যাজিক ›"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -883,7 +813,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="অটো-ক্রপ চালু রাখুন"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <androidx.appcompat.widget.SwitchCompat
@@ -904,7 +834,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="ক্যামেরা অটো-ক্যাপচার"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <androidx.appcompat.widget.SwitchCompat
@@ -926,7 +856,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="PDF পেজ সাইজ"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <TextView
@@ -934,7 +864,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="A4 ›"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -952,7 +882,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="PDF কোয়ালিটি"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <TextView
@@ -960,7 +890,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="উচ্চ ›"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -978,7 +908,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="🏷️ ডকুমেন্ট নাম প্রিফিক্স"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <TextView
@@ -986,7 +916,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="camlab_ ›"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -1004,7 +934,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="🔐 মাস্টার পিন সেট"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textSize="13sp" />
 
                                 <TextView
@@ -1012,7 +942,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="সেট নেই ›"
-                                    android:textColor="#00896C"
+                                    android:textColor="@color/cl_accent"
                                     android:textStyle="bold"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -1031,7 +961,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="💾 ব্যাকআপ ও রিস্টোর (.camlab.json)"
-                                android:textColor="#0F172A"
+                                android:textColor="@color/cl_ink"
                                 android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:layout_marginBottom="10dp" />
@@ -1062,7 +992,7 @@
                                     android:background="@drawable/bg_btn_outline"
                                     android:text="📥 রিস্টোর করুন"
                                     android:textAllCaps="false"
-                                    android:textColor="#0F172A"
+                                    android:textColor="@color/cl_ink"
                                     android:textStyle="bold"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -1081,8 +1011,8 @@
                                 android:id="@+id/tv_me_about"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="camlab v6.83.0\n১০০% অফলাইন ডকুমেন্ট স্ক্যানার, OCR, আইডি কার্ড ও পাসপোর্ট স্টুডিও।"
-                                android:textColor="#64748B"
+                                android:text="@string/cl_local_about"
+                                android:textColor="@color/cl_muted"
                                 android:textSize="12sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -1106,9 +1036,12 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:text="🏠\nহোম"
-                android:textColor="#00A884"
+                android:gravity="center_horizontal|bottom"
+                android:paddingTop="8dp" android:paddingBottom="7dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableTop="@drawable/ic_cl_doc"
+                android:text="@string/cl_documents"
+                android:textColor="@color/cl_accent"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -1117,9 +1050,12 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:text="📁\nফাইল"
-                android:textColor="#64748B"
+                android:gravity="center_horizontal|bottom"
+                android:paddingTop="8dp" android:paddingBottom="7dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableTop="@drawable/ic_cl_files"
+                android:text="@string/cl_files"
+                android:textColor="@color/cl_muted"
                 android:textSize="11sp" />
 
             <View
@@ -1131,9 +1067,12 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:text="🧰\nটুলস"
-                android:textColor="#64748B"
+                android:gravity="center_horizontal|bottom"
+                android:paddingTop="8dp" android:paddingBottom="7dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableTop="@drawable/ic_cl_tools"
+                android:text="@string/cl_tools"
+                android:textColor="@color/cl_muted"
                 android:textSize="11sp" />
 
             <TextView
@@ -1141,9 +1080,12 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:text="👤\nআমি"
-                android:textColor="#64748B"
+                android:gravity="center_horizontal|bottom"
+                android:paddingTop="8dp" android:paddingBottom="7dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawableTop="@drawable/ic_cl_profile"
+                android:text="@string/cl_settings"
+                android:textColor="@color/cl_muted"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
@@ -1157,7 +1099,11 @@
         android:layout_marginBottom="16dp"
         android:background="@drawable/bg_fab_circle"
         android:elevation="12dp"
-        android:text="📷"
+        android:text=""
+                        android:foreground="@drawable/ic_cl_camera"
+                        android:foregroundGravity="center"
+                        android:foregroundTint="@android:color/white"
+                        android:contentDescription="@string/cl_scan"
         android:textAllCaps="false"
         android:textColor="#FFFFFF"
         android:textSize="24sp" />

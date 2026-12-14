@@ -140,7 +140,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="100%"
-            android:textColor="#E2E8F0"
+            android:textColor="@color/cl_border"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -207,7 +207,7 @@
             android:gravity="center"
             android:padding="24dp"
             android:text="📖 পড়ার জন্য উপরে '📂 ফাইল' চাপুন\n(PDF, TXT, HTML, CSV বা যেকোনো ছবি)"
-            android:textColor="#64748B"
+            android:textColor="@color/cl_muted"
             android:textSize="14sp" />
     </FrameLayout>
 
@@ -239,7 +239,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="পেজ 0 / 0"
-            android:textColor="#F8FAFC"
+            android:textColor="@color/cl_canvas"
             android:textSize="12sp"
             android:textStyle="bold" />
 

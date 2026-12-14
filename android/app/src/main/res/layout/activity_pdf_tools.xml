@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F8FAFC"
+    android:background="@color/cl_canvas"
     android:fitsSystemWindows="true">
 
     <!-- Header -->
@@ -24,7 +24,7 @@
             android:text="← পেছনে"
             android:textAllCaps="false"
             android:background="@drawable/bg_btn_outline"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="13sp" />
 
         <TextView
@@ -33,7 +33,7 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:text="📑 PDF টুলস"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
             android:text="0 টি পেজ"
-            android:textColor="#00896C"
+            android:textColor="@color/cl_accent"
             android:textStyle="bold"
             android:textSize="12sp" />
     </LinearLayout>
@@ -58,7 +58,7 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:visibility="gone"
         android:indeterminate="true"
-        android:progressTint="#00896C" />
+        android:progressTint="@color/cl_accent" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -84,7 +84,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="📂 ছবি / PDF ইমপোর্ট করুন"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textStyle="bold"
                     android:textSize="14sp"
                     android:layout_marginBottom="8dp" />
@@ -93,7 +93,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="একাধিক ছবি নির্বাচন করুন — সব পেজ একসাথে PDF-এ রূপান্তরিত হবে"
-                    android:textColor="#64748B"
+                    android:textColor="@color/cl_muted"
                     android:textSize="12sp"
                     android:layout_marginBottom="10dp" />
 
@@ -106,7 +106,7 @@
                         android:layout_marginEnd="6dp"
                         android:text="📷 ক্যামেরা"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="13sp"
                         android:textStyle="bold"
                         android:background="@drawable/bg_btn_outline" />
@@ -151,7 +151,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="ছবি ইমপোর্ট করুন তারপর নিচের যেকোনো অপশন ব্যবহার করুন"
-                    android:textColor="#64748B"
+                    android:textColor="@color/cl_muted"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -168,7 +168,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="📑 একত্রিত PDF তৈরি করুন"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textStyle="bold"
                     android:textSize="14sp"
                     android:layout_marginBottom="6dp" />
@@ -177,7 +177,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="সব ইমপোর্ট করা ছবি একটি পরিষ্কার A4 PDF-এ মার্জ করুন"
-                    android:textColor="#64748B"
+                    android:textColor="@color/cl_muted"
                     android:textSize="12sp"
                     android:layout_marginBottom="10dp" />
 
@@ -207,14 +207,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="🗜️ PDF কম্প্রেস করুন (সাইজ ছোট করুন)"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textStyle="bold"
                     android:textSize="14sp"
                     android:layout_marginBottom="8dp" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="6dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="গুণমান:" android:textColor="#334155" android:textSize="13sp" />
-                    <TextView android:id="@+id/tv_pdf_quality_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="৭০%" android:textColor="#00896C" android:textStyle="bold" android:textSize="13sp" />
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="গুণমান:" android:textColor="@color/cl_body" android:textSize="13sp" />
+                    <TextView android:id="@+id/tv_pdf_quality_val" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="৭০%" android:textColor="@color/cl_accent" android:textStyle="bold" android:textSize="13sp" />
                 </LinearLayout>
 
                 <SeekBar
@@ -229,7 +229,7 @@
                     android:layout_height="44dp"
                     android:text="🗜️ কম্প্রেস করে PDF সংরক্ষণ করুন"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:background="@drawable/bg_btn_outline"
@@ -249,7 +249,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="✂️ PDF স্প্লিট, লং ইমেজ ও JPG কনভার্টার"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textStyle="bold"
                     android:textSize="14sp"
                     android:layout_marginBottom="8dp" />
@@ -268,7 +268,7 @@
                         android:layout_marginEnd="6dp"
                         android:text="🖼️ লং ইমেজ স্টিচ"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="12sp"
                         android:background="@drawable/bg_btn_outline" />
 
@@ -279,7 +279,7 @@
                         android:layout_weight="1"
                         android:text="✂️ পেজ আলাদা (Split)"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="12sp"
                         android:background="@drawable/bg_btn_outline" />
                 </LinearLayout>
@@ -291,7 +291,7 @@
                     android:layout_marginBottom="8dp"
                     android:text="🗂️ সব পেজ আলাদা JPG হিসেবে সেভ করুন"
                     android:textAllCaps="false"
-                    android:textColor="#00896C"
+                    android:textColor="@color/cl_accent"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:background="@drawable/bg_chip" />
@@ -309,7 +309,7 @@
                         android:layout_marginEnd="6dp"
                         android:text="🧩 কোলাজ A4"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="12sp"
                         android:background="@drawable/bg_btn_outline" />
 
@@ -320,7 +320,7 @@
                         android:layout_weight="1"
                         android:text="📽️ PPT স্লাইড"
                         android:textAllCaps="false"
-                        android:textColor="#0F172A"
+                        android:textColor="@color/cl_ink"
                         android:textSize="12sp"
                         android:background="@drawable/bg_btn_outline" />
                 </LinearLayout>
@@ -341,7 +341,7 @@
                     android:layout_height="40dp"
                     android:text="📤 শেষ PDF শেয়ার করুন"
                     android:textAllCaps="false"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/cl_ink"
                     android:textSize="13sp"
                     android:background="@drawable/bg_btn_outline" />
             </LinearLayout>

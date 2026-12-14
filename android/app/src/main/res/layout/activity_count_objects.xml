@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F7FA"
+    android:background="@color/cl_canvas"
     android:fitsSystemWindows="true">
 
     <!-- Top Bar -->
@@ -27,7 +27,7 @@
             android:text="← পেছনে"
             android:textAllCaps="false"
             android:background="@drawable/bg_btn_outline"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="13sp" />
 
         <TextView
@@ -36,7 +36,7 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:text="🔢 অবজেক্ট কাউন্টার"
-            android:textColor="#0F172A"
+            android:textColor="@color/cl_ink"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -93,7 +93,7 @@
             android:paddingStart="24dp"
             android:paddingEnd="24dp"
             android:text="🔢\nক্যামেরা বা গ্যালারি থেকে ছবি নির্বাচন করুন\nতারপর ট্যাপ করে ১, ২, ৩... পিন দিন!"
-            android:textColor="#64748B"
+            android:textColor="@color/cl_muted"
             android:textSize="14sp" />
     </FrameLayout>
 
@@ -123,7 +123,7 @@
                 android:layout_marginEnd="6dp"
                 android:text="📷 ক্যামেরা"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="12sp"
                 android:background="@drawable/bg_btn_outline" />
 
@@ -135,7 +135,7 @@
                 android:layout_marginEnd="6dp"
                 android:text="🖼️ গ্যালারি"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="12sp"
                 android:background="@drawable/bg_btn_outline" />
 
@@ -165,7 +165,7 @@
                 android:layout_marginEnd="6dp"
                 android:text="↩️ আনডু"
                 android:textAllCaps="false"
-                android:textColor="#0F172A"
+                android:textColor="@color/cl_ink"
                 android:textSize="12sp"
                 android:background="@drawable/bg_btn_outline" />
 
@@ -188,7 +188,7 @@
                 android:layout_weight="1.3"
                 android:text="💾 JPG সেভ"
                 android:textAllCaps="false"
-                android:textColor="#00896C"
+                android:textColor="@color/cl_accent"
                 android:textStyle="bold"
                 android:textSize="12sp"
                 android:background="@drawable/bg_chip" />

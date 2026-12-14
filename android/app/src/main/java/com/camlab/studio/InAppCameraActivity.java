@@ -215,7 +215,15 @@ public class InAppCameraActivity extends AppCompatActivity {
         TextView tv = findViewById(viewId);
         modeViews.put(modeKey, tv);
         modeLabels.put(modeKey, label);
+        tv.setPadding(dp(10), 0, dp(10), 0);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setMinHeight(dp(44));
+        tv.setFocusable(true);
         tv.setOnClickListener(v -> switchMode(modeKey));
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void switchMode(String mode) {
@@ -241,7 +249,9 @@ public class InAppCameraActivity extends AppCompatActivity {
             String baseLabel = modeLabels.get(key);
             boolean selected = key.equals(activeKey);
             if (selected) {
-                tv.setText("• " + baseLabel + " •");
+                tv.setText(baseLabel);
+                tv.setBackgroundResource(R.drawable.bg_pill_teal);
+                tv.setSelected(true);
                 tv.setTextColor(Color.WHITE);
                 tv.setTypeface(null, Typeface.BOLD);
                 tv.setTextSize(14f);
@@ -251,7 +261,9 @@ public class InAppCameraActivity extends AppCompatActivity {
                 });
             } else {
                 tv.setText(baseLabel);
-                tv.setTextColor(Color.parseColor("#94A3B8"));
+                tv.setBackgroundColor(Color.TRANSPARENT);
+                tv.setSelected(false);
+                tv.setTextColor(Color.parseColor("#CBD5E1"));
                 tv.setTypeface(null, Typeface.NORMAL);
                 tv.setTextSize(13f);
             }

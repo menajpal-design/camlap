@@ -1,5 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">camlab</string>
+    <string name="app_name">Cam Lab</string>
+    <string name="cl_scan">স্ক্যান</string>
+    <string name="cl_search">ডকুমেন্ট খুঁজুন</string>
+    <string name="cl_settings">সেটিংস</string>
+    <string name="cl_import_image">ছবি নিন</string>
+    <string name="cl_import_pdf">PDF নিন</string>
+    <string name="cl_id">আইডি কার্ড</string>
+    <string name="cl_id_photo">আইডি ছবি</string>
+    <string name="cl_ocr">টেক্সট বের করুন</string>
+    <string name="cl_pdf_tools">PDF টুলস</string>
+    <string name="cl_tools">টুলস</string>
+    <string name="cl_documents">ডকুমেন্ট</string>
+    <string name="cl_files">ফাইল</string>
+    <string name="cl_first_scan">প্রথম স্ক্যান করুন</string>
+    <string name="cl_empty_docs">এখনো কোনো স্ক্যান নেই</string>
+    <string name="cl_local_about">Cam Lab • এই ডিভাইসের স্ক্যান, OCR, PDF এবং স্থানীয় ব্যাকআপ।</string>
+    <string name="cl_capture">ছবি তুলুন</string>
+    <string name="cl_close_camera">ক্যামেরা বন্ধ করুন</string>
+    <string name="cl_switch_camera">ক্যামেরা পাল্টান</string>
 </resources>
 
