@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.util.Base64;
+import android.util.Base64OutputStream;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,6 +15,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -112,6 +114,7 @@ public final class DocumentStore {
 
     private static final Object LOCK = new Object();
     private static boolean loaded = false;
+    private static boolean indexReadFailed = false;
     private static final List<DocItem> docs = new ArrayList<>();
     private static final List<String> folders = new ArrayList<>();
 
@@ -133,10 +136,15 @@ public final class DocumentStore {
     }
 
     private static void loadInternal(Context ctx) {
+        indexReadFailed = false;
         docs.clear();
         folders.clear();
         File f = new File(ctx.getFilesDir(), STORE_FILE);
-        if (!f.exists()) return;
+        if (!f.exists()) {
+            File[] stored = new File(ctx.getFilesDir(), DOCS_DIR).listFiles();
+            indexReadFailed = stored != null && stored.length > 0;
+            return;
+        }
         try (FileInputStream fis = new FileInputStream(f)) {
             byte[] data = readAllBytes(fis);
             String jsonStr = new String(data, StandardCharsets.UTF_8);
@@ -149,13 +157,16 @@ public final class DocumentStore {
                 }
             }
             JSONArray dArr = root.optJSONArray("docs");
-            if (dArr != null) {
+            if (dArr == null) {
+                indexReadFailed = true;
+            } else {
                 for (int i = 0; i < dArr.length(); i++) {
                     JSONObject o = dArr.optJSONObject(i);
-                    if (o != null) docs.add(DocItem.fromJson(o));
+                    if (o == null) indexReadFailed = true;
+                    else docs.add(DocItem.fromJson(o));
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { indexReadFailed = true; }
     }
 
     private static void saveInternal(Context ctx) {
@@ -543,42 +554,32 @@ public final class DocumentStore {
      * Exports all camlab documents & folders into a portable .camlab.json backup file.
      */
     public static File exportBackupJson(Context ctx) throws Exception {
-        JSONObject root = new JSONObject();
         synchronized (LOCK) {
             ensureLoaded(ctx);
-            root.put("version", 1);
-            root.put("app", "camlab");
-            root.put("exportedAt", System.currentTimeMillis());
-
-            JSONArray fArr = new JSONArray();
-            for (String fn : folders) fArr.put(fn);
-            root.put("folders", fArr);
-
-            JSONArray dArr = new JSONArray();
+            if (indexReadFailed) throw new IOException("লাইব্রেরি পুরোপুরি পড়া যায়নি। ব্যাকআপ তৈরি হয়নি।");
+            JSONArray folderNames = new JSONArray();
+            for (String name : folders) folderNames.put(name);
+            File root = new File(ctx.getFilesDir(), DOCS_DIR).getCanonicalFile();
+            List<LegacyBackupWriter.Entry> entries = new ArrayList<>();
             for (DocItem item : docs) {
-                JSONObject o = item.toJson();
-                JSONArray pageData = new JSONArray();
-                for (String p : item.pages) {
-                    File pf = getPageFile(ctx, item.id, p);
-                    if (pf.exists()) {
-                        try (FileInputStream fis = new FileInputStream(pf)) {
-                            byte[] bytes = readAllBytes(fis);
-                            pageData.put(Base64.encodeToString(bytes, Base64.NO_WRAP));
-                        } catch (Exception ignored) {}
-                    }
+                File directory = new File(root, item.id).getCanonicalFile();
+                if (!root.equals(directory.getParentFile())) {
+                    throw new IOException("লাইব্রেরির একটি ডকুমেন্টের অবস্থান যাচাই করা যায়নি।");
                 }
-                o.put("pageDataB64", pageData);
-                dArr.put(o);
+                List<File> files = new ArrayList<>();
+                for (String name : item.pages) {
+                    File page = new File(directory, name).getCanonicalFile();
+                    if (!directory.equals(page.getParentFile()) || !name.equals(page.getName())) {
+                        throw new IOException("লাইব্রেরির একটি পেজের অবস্থান যাচাই করা যায়নি।");
+                    }
+                    files.add(page);
+                }
+                entries.add(new LegacyBackupWriter.Entry(item.toJson().toString(), files));
             }
-            root.put("docs", dArr);
+            return LegacyBackupWriter.write(NativePdfUtils.getExportsDir(ctx),
+                    System.currentTimeMillis(), folderNames.toString(), entries,
+                    out -> new Base64OutputStream(out, Base64.NO_WRAP | Base64.NO_CLOSE));
         }
-
-        String fname = "camlab_backup_" + System.currentTimeMillis() + ".camlab.json";
-        File outFile = new File(NativePdfUtils.getExportsDir(ctx), fname);
-        try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            fos.write(root.toString().getBytes(StandardCharsets.UTF_8));
-        }
-        return outFile;
     }
 
     /**

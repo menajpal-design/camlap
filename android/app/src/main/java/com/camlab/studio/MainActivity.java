@@ -1453,17 +1453,22 @@ public class MainActivity extends AppCompatActivity {
                 .setNegativeButton("বাতিল", null)
                 .show());
 
-        findViewById(R.id.btn_me_backup_export).setOnClickListener(v -> executor.execute(() -> {
-            try {
-                File f = DocumentStore.exportBackupJson(this);
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "✅ ব্যাকআপ তৈরি হয়েছে: " + f.getName(), Toast.LENGTH_LONG).show();
-                    NativePdfUtils.shareFile(this, f, "application/json");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "ব্যাকআপ ব্যর্থ: " + e.getMessage(), Toast.LENGTH_SHORT).show());
-            }
-        }));
+        findViewById(R.id.btn_me_backup_export).setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("লাইব্রেরির ব্যাকআপ")
+                .setMessage("এই ফাইল এনক্রিপ্ট করা নয়। লক করা বা ট্র্যাশে রাখা পেজও এতে থাকবে। কেবল নিজের নিরাপদ জায়গায় রাখুন।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("ব্যাকআপ তৈরি করুন", (dialog, which) -> executor.execute(() -> {
+                    try {
+                        File f = DocumentStore.exportBackupJson(this);
+                        runOnUiThread(() -> {
+                            Toast.makeText(this, "✅ ব্যাকআপ তৈরি হয়েছে: " + f.getName(), Toast.LENGTH_LONG).show();
+                            NativePdfUtils.shareFile(this, f, "application/json");
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> Toast.makeText(this, "ব্যাকআপ ব্যর্থ: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                    }
+                }))
+                .show());
 
         findViewById(R.id.btn_me_backup_restore).setOnClickListener(v ->
                 backupRestoreLauncher.launch("*/*"));
