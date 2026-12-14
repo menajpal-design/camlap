@@ -1,7 +1,7 @@
 # Disposable Android passport file smoke
 
 Run the workflow on the literal `camlab/qa-android-passport-file-smoke-picker` branch
-with one QA-only commit atop `b866cead2e65949447eacd2b0495110b4517b26c`
+with one QA-only commit atop `57f445004b381543ecbaebfa49ca6258933e2163`
 (current Android source baseline `5134bc92404eb63d348085e49d35105259efefe4`). It reuses the existing tested QA
 debug x86_64 Gradle override, JNI verification and fresh official AOSP API 35
 emulator guard. The normal ARM release build, app ID, source and dependencies
@@ -37,3 +37,11 @@ allowlisted resource IDs and labels, not the raw hierarchy; do not bypass with a
 portrait constructor may initialize bundled native face/segmentation code on
 its first invocation. The no-person fixture intentionally relies only on the
 original-background rendering fallback, with no downloaded person model.
+
+Save is selected only while the exact generated name is visible in the same
+DocumentsUI package. The harness allows
+[AOSP's framework Save button ID](https://android.googlesource.com/platform/frameworks/base/+/ff38f6a699184102500b7c0c7a33b310cc4d8e38/packages/DocumentsUI/src/com/android/documentsui/SaveFragment.java),
+or an explicit enabled Save label. If the footer is missing, the harness
+can dismiss one shown soft keyboard only while the verified filename field
+has focus. A second bounded failure summary reports footer resource IDs and
+boolean name/focus/button flags without displaying the filename.

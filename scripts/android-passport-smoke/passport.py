@@ -93,6 +93,41 @@ def exact_label(node, text):
     return node.get("text") == text or node.get("content-desc") == text
 
 
+def saf_footer(root, filename):
+    """Only a DocumentsUI window showing this exact fresh filename may save."""
+    visible = [n for n in root.iter("node") if n.get("package") in DOCS
+               and base.center(n.get("bounds", ""))]
+    entries = [n for n in visible if n.get("class") == "android.widget.EditText"
+               and n.get("text") == filename]
+    info = [f"exact-filename-visible={len(entries) == 1}"]
+    # AOSP SaveFragment uses android.R.id.button1, not the toolbar menu.
+    # Allow that framework ID only on a Button in the same DocumentsUI package
+    # as the verified exact-name EditText, never in a different dialog/package.
+    if len(entries) != 1:
+        return None, info
+    package = entries[0].get("package")
+    info.append(f"filename-focused={entries[0].get('focused') == 'true'}")
+    def stable(node):
+        resource = node.get("resource-id", "")
+        return (node.get("package") == package and
+                (resource in {f"{package}:id/action_menu_save", f"{package}:id/button_save",
+                              f"{package}:id/save_button"}
+                 or (resource == "android:id/button1" and node.get("class") == "android.widget.Button")))
+    def label(node):
+        return node.get("package") == package and any(
+            node.get(k, "").casefold() == "save" for k in ("text", "content-desc"))
+    for node in [n for n in visible if stable(n) or label(n) or n.get("class") == "android.widget.Button"][:8]:
+        rid = node.get("resource-id", "")
+        if not re.fullmatch(r"[A-Za-z0-9_.]+:id/[A-Za-z0-9_]{1,70}", rid):
+            rid = "<no-id>"
+        info.append(f"{rid} enabled={node.get('enabled') == 'true'} "
+                    f"clickable={node.get('clickable') == 'true'} save-label={label(node)}")
+    action = documents_action(root, stable)
+    if action is None:
+        action = documents_action(root, label)
+    return action, info
+
+
 def picker_outline(root):
     allowed = DOCS | MEDIA_PICKERS | {PKG, "com.android.systemui", "android"}
     safe_text = {"Photos", "Albums", "Browse", "Downloads", "Save", "More options",
@@ -298,16 +333,21 @@ class Passport(base.Smoke):
                 "SAF filename/extension does not match format")
         filename = named[0]
         self.saved.append(filename)
+        self.saf_footer_info = ["waiting for provider footer"]
+        ime_handled = False
         def save_action():
+            nonlocal ime_handled
             current = self.ui()
-            exact_name = any(n.get("package") in DOCS and n.get("class") == "android.widget.EditText"
-                             and n.get("text") == filename for n in current.iter("node"))
-            if not exact_name:
-                return None
-            node = documents_action(current, lambda n: n.get("resource-id", "").endswith(":id/action_menu_save"))
-            if node is None:
-                node = documents_action(current, lambda n: exact_label(n, "Save"))
-            return (current, node) if node is not None else None
+            node, self.saf_footer_info = saf_footer(current, filename)
+            if node is not None:
+                return current, node
+            # A soft keyboard can cover the footer. BACK is allowed only with
+            # the exact focused filename and Android reporting a shown IME.
+            if not ime_handled and "filename-focused=True" in self.saf_footer_info:
+                if re.search(r"mInputShown=true|mIsInputViewShown=true", self.shell("dumpsys", "input_method")):
+                    self.shell("input", "keyevent", "KEYCODE_BACK")
+                    ime_handled = True
+            return None
         root, save = self.wait("enabled SAF Save with exact generated filename", save_action)
         self.tap_node(root, save)
         dest = "/sdcard/Download/" + filename
@@ -374,6 +414,8 @@ class Passport(base.Smoke):
         # do not echo timestamps, filenames, raw dumps or screen images.
         if sys.exc_info()[0] is not None:
             print("Completed QA gates: " + "; ".join(self.results), file=sys.stderr, flush=True)
+            if hasattr(self, "saf_footer_info"):
+                print("SAF footer flags: " + "; ".join(self.saf_footer_info), file=sys.stderr, flush=True)
             print("Bounded synthetic UI outline:\n" + "\n".join(picker_outline(self.last)),
                   file=sys.stderr, flush=True)
         self.last = None  # The shared helper otherwise writes the full raw hierarchy.
@@ -414,6 +456,24 @@ if __name__ == "__main__":
         listing[1].set("package", "android")
         require(documents_action(listing, lambda n: exact_label(n, FIXTURE)) is None,
                 "Must not follow action into another package")
+        synthetic_name = "camlab_Passport_1234.png"
+        footer = ET.fromstring(f"""<hierarchy>
+          <node package="{docs}" class="android.widget.EditText" focused="true"
+                text="{synthetic_name}" enabled="true" bounds="[1,1][120,40]"/>
+          <node package="{docs}" class="android.widget.Button" resource-id="android:id/button1"
+                text="সংরক্ষণ" clickable="true" enabled="true" bounds="[130,1][180,42]"/>
+          <node package="android" class="android.widget.Button" resource-id="android:id/button1"
+                text="SAVE" clickable="true" enabled="true" bounds="[2,2][80,80]"/>
+        </hierarchy>""")
+        require(saf_footer(footer, synthetic_name)[0] is footer[1], "Scoped framework Save button not selected")
+        require(saf_footer(footer, "wrong.png")[0] is None, "Save allowed without exact filename")
+        require(synthetic_name not in " ".join(saf_footer(footer, synthetic_name)[1]),
+                "Exact filenames must not leak into footer flags")
+        footer[1].set("resource-id", "")
+        footer[1].set("text", "SAVE")
+        require(saf_footer(footer, synthetic_name)[0] is footer[1], "Uppercase Save label not selected")
+        footer[1].set("enabled", "false")
+        require(saf_footer(footer, synthetic_name)[0] is None, "Disabled/cross-package Save selected")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bands.png"
             fixture(p)
