@@ -3741,10 +3741,35 @@ function setupPassportStudio() {
         setupCanvasInteractions(previewCanvas);
     }
 
-    document.getElementById('btn-download-single')?.addEventListener('click', () => {
-        const photo = passportStudio.renderCroppedPhoto();
-        if (!photo) return;
-        PDFExporter.downloadCanvasImage(photo, `camlab_Passport_${passportStudio.currentPreset.id}.png`, 'image/png');
+    document.getElementById('btn-download-single')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const status = document.getElementById('passport-file-status');
+        const dpiInput = document.getElementById('passport-file-dpi');
+        const maxInput = document.getElementById('passport-file-max');
+        if (!passportStudio.rawImage) { status.textContent = 'আগে একটি ছবি বেছে নিন।'; return; }
+        if (!dpiInput.checkValidity() || !maxInput.checkValidity() || !Number.isInteger(dpiInput.valueAsNumber)) {
+            status.textContent = 'DPI ৭২–৬০০ এবং ফাইলের সীমা ১–২০৪৮০ KiB দিন।';
+            return;
+        }
+        const format = document.getElementById('passport-file-format').value;
+        const dpi = dpiInput.valueAsNumber, maxKiB = maxInput.value === '' ? null : maxInput.valueAsNumber;
+        const source = passportStudio.rawImage;
+        const filename = `camlab_Passport_${passportStudio.currentPreset.id}.${format}`;
+        button.disabled = true;
+        status.textContent = 'ছবি তৈরি হচ্ছে…';
+        try {
+            // Independent target: export must never change the comparison or print preview.
+            const target = document.createElement('canvas');
+            const photo = passportStudio.renderCroppedPhoto({ target, dpi });
+            const file = await PassportFile.build(photo, { format, dpi, maxKiB });
+            if (source !== passportStudio.rawImage) { status.textContent = 'ছবি বদলেছে। আবার ডাউনলোড চাপুন।'; return; }
+            PassportFile.download(file, filename);
+            status.textContent = `${photo.width} × ${photo.height} px · ${dpi} DPI · ${(file.size / 1024).toFixed(1)} KiB`;
+        } catch (err) {
+            status.textContent = err.message;
+        } finally {
+            button.disabled = false;
+        }
     });
 
     const openPrintModal = () => {
@@ -3904,7 +3929,7 @@ function updatePassportCanvasView({ refreshPrint = true } = {}) {
 
     const dimBadge = document.getElementById('passport-dimensions-badge');
     if (dimBadge) {
-        dimBadge.textContent = `${passportStudio.currentPreset.widthMm} × ${passportStudio.currentPreset.heightMm} mm | ${cropped.width} × ${cropped.height} px (300 DPI)`;
+        dimBadge.textContent = `${passportStudio.currentPreset.widthMm} × ${passportStudio.currentPreset.heightMm} mm | ${cropped.width} × ${cropped.height} px (${passportStudio.currentPreset.dpi} DPI)`;
     }
 
     if (refreshPrint) renderInlineA4SheetPreview();

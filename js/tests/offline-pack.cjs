@@ -960,6 +960,40 @@ assert ws['B3'].value == 'Phone'
         assert.equal(rgbProof.opaque, true);
         assert.equal(rgbProof.source, portraits.portrait);
         assert.equal(await previewPassport(), baselinePortrait, 'Download must not interrupt the comparison view');
+        const [wmm, hmm] = await page.evaluate(() => [passportStudio.currentPreset.widthMm, passportStudio.currentPreset.heightMm]);
+        await page.locator('#passport-file-format').selectOption('jpg');
+        await page.locator('#passport-file-dpi').fill('144');
+        await page.locator('#passport-file-max').fill('10');
+        const [passportJPEG] = await Promise.all([
+            page.waitForEvent('download'), page.locator('#btn-download-single').click()
+        ]);
+        const jpegFile = await passportJPEG.path();
+        const pngFile = await passportPNG.path();
+        assert.ok(fs.statSync(jpegFile).size <= 10 * 1024);
+        execFileSync('python3', ['-c', `
+from pathlib import Path
+from PIL import Image
+import sys
+png, jpg, w, h = sys.argv[1:]
+w, h = float(w), float(h)
+for path, f, dpi in [(png, 'PNG', 300), (jpg, 'JPEG', 144)]:
+    with Image.open(path) as im:
+        im.load()
+        assert im.format == f and im.size == (int(w * dpi / 25.4 + .5), int(h * dpi / 25.4 + .5)), (im.format, im.size)
+        assert all(abs(float(actual) - dpi) < .02 for actual in im.info['dpi']), im.info
+assert Path(jpg).stat().st_size <= 10240
+`, pngFile, jpegFile, String(wmm), String(hmm)], { stdio: 'inherit' });
+        assert.equal(await sheetSnapshot(), beforeCompareSheet, 'Custom download DPI must not change paper geometry or preview');
+        await page.locator('#passport-file-dpi').fill('600');
+        await page.locator('#passport-file-max').fill('1');
+        let unexpectedDownload = false;
+        const trackUnexpected = () => { unexpectedDownload = true; };
+        page.on('download', trackUnexpected);
+        await page.locator('#btn-download-single').click();
+        await page.waitForFunction(() => document.querySelector('#passport-file-status').textContent.includes('সীমার মধ্যে ধরেনি'));
+        page.off('download', trackUnexpected);
+        assert.equal(unexpectedDownload, false, 'Impossible limit must not silently download a larger image');
+        assert.equal(await previewPassport(), baselinePortrait);
         await compareBg.click();
         assert.equal(await compareBg.getAttribute('aria-pressed'), 'false');
         assert.equal(await previewPassport(), modifiedPassport);
@@ -980,7 +1014,7 @@ assert ws['B3'].value == 'Phone'
             assert.equal(await page.evaluate(() => passportStudio.bgCutoutEnabled), false);
         }
         assert.deepEqual(maskRequests, []);
-        console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, keyboard compare without changing export/print preview, original reset, uniform/camouflage refusal, and no remote segmenter.');
+        console.log('Cold offline passport background: exact selected RGB, zero opaque foreground changes, enclosed mark kept, keyboard compare, verified PNG/JPEG resolution and size limits without changing the print preview, original reset, uniform/camouflage refusal, and no remote segmenter.');
         await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
         await page.locator('[data-action="tool-count"]').click();
         const counter = page.locator('#cs-count-modal');

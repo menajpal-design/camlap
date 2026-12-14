@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-passport-backdrop-compare-1';
+const SHELL_VERSION = 'v2-passport-file-dpi-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -26,6 +26,7 @@ const shellUrls = new Set([
     "js/media_queue.js",
     "js/book_review.js",
     "js/crop_view.js",
+    "js/passport_file.js",
     "js/passport_studio.js",
     "js/idcard_scanner.js",
     "js/watermark_signature.js",

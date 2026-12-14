@@ -20,3 +20,6 @@ Cropping and print scaling can resample pixels as expected; semi-transparent bou
 
 ### Comparing an edited Web backdrop
 After a plain-background change, use **আসল পটভূমি দেখুন** to compare the same crop using its original background without leaving the editor. The comparison is preview-only: color edits and print settings are not reset, and downloads and paper layout still use the chosen changed background. **আসল** under the backdrop controls resets the edit itself. When plain-backdrop detection is uncertain, the previous image stays intact; the [busy-background model remains excluded](benchmarks/web-passport/REPORT.md).
+
+### Web single-photo files
+The single-photo export supports lossless PNG or JPEG at 72–600 DPI and an optional maximum size in KiB. It renders from the original/masked source at the selected output resolution; it does not change the crop or page layout. PNG includes a pHYs density chunk; JPEG includes inch-based JFIF density. JPEG tries at most nine quality settings and never silently changes dimensions. If the requested format and DPI cannot fit the limit, no file is downloaded. The standard A4 sheet is unchanged. Browsers and printing apps differ in whether they honor image density; for precise sheet size, print the custom layout PDF at Actual Size. A higher DPI does not recover detail absent in the source.

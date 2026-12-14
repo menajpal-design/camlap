@@ -603,7 +603,15 @@
                     </div>
 
                     <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
-                        <button id="btn-download-single" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); justify-content:center; font-weight:700; padding:10px;">💾 সিঙ্গেল পাসপোর্ট ছবি (PNG 300 DPI)</button>
+                        <fieldset class="cs-sub-control-box" style="display:grid; gap:8px; min-width:0;">
+                            <legend>একটি ছবি ডাউনলোড</legend>
+                            <label>ফরম্যাট <select id="passport-file-format" class="cs-select-clean"><option value="png">PNG (লসলেস)</option><option value="jpg">JPEG</option></select></label>
+                            <label>DPI <input id="passport-file-dpi" type="number" class="cs-input-clean" min="72" max="600" step="1" value="300"></label>
+                            <label>সর্বোচ্চ ফাইল সাইজ (KiB) <input id="passport-file-max" type="number" class="cs-input-clean" min="1" max="20480" step="1" placeholder="সীমা নেই"></label>
+                            <small>এই সেটিংস শুধু একটি ছবি ডাউনলোডে প্রযোজ্য, A4 প্রিন্টে নয়।</small>
+                            <button id="btn-download-single" type="button" class="cs-icon-btn" style="background:var(--cs-teal); color:#fff; border-color:var(--cs-teal); justify-content:center; font-weight:700; min-height:44px;">ছবি ডাউনলোড করুন</button>
+                            <small id="passport-file-status" role="status"></small>
+                        </fieldset>
                         <button id="btn-preview-sheet" class="cs-icon-btn" style="background:#2563eb; color:#fff; border-color:#2563eb; justify-content:center; font-weight:700; padding:10px;">🖨️ পূর্ণ A4 প্রিন্ট ও কাটিং ল্যাব</button>
                     </div>
                 </div>
@@ -2115,6 +2123,7 @@
     <script src="js/book_review.js"></script>
     <script src="js/camlab_engine.js"></script>
     <script src="js/crop_view.js"></script>
+    <script src="js/passport_file.js"></script>
     <script src="js/passport_studio.js"></script>
     <script src="js/idcard_scanner.js"></script>
     <script src="js/watermark_signature.js"></script>

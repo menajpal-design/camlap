@@ -738,28 +738,32 @@ class PassportStudio {
         return Math.round((this.currentPreset.heightMm / 25.4) * this.currentPreset.dpi);
     }
 
-    renderCroppedPhoto({ target = this.cropCanvas, originalBackground = false } = {}) {
+    renderCroppedPhoto({ target = this.cropCanvas, originalBackground = false, dpi = this.currentPreset.dpi } = {}) {
         if (!this.rawImage) return null;
 
-        const w = this.getPixelWidth();
-        const h = this.getPixelHeight();
+        const w = this.getPixelWidth(), h = this.getPixelHeight();
+        const outW = Math.round(this.currentPreset.widthMm * dpi / 25.4);
+        const outH = Math.round(this.currentPreset.heightMm * dpi / 25.4);
+        if (!(outW > 0 && outH > 0 && outW * outH <= 12_000_000))
+            throw new Error('এই মাপ ও DPI-তে সর্বোচ্চ ১.২ কোটি পিক্সেলের ছবি তৈরি করা যাবে।');
 
-        target.width = w;
-        target.height = h;
+        target.width = outW;
+        target.height = outH;
         const ctx = target.getContext('2d');
 
         const useCutout = this.bgCutoutEnabled && !originalBackground;
         ctx.fillStyle = useCutout ? this.state.bgColor : '#FFFFFF';
-        ctx.fillRect(0, 0, w, h);
+        ctx.fillRect(0, 0, outW, outH);
 
         const sourceDrawable = (useCutout && this.cutoutCanvas) ? this.cutoutCanvas : this.rawImage;
 
         // Render foreground on transparent buffer so adjustments never tint the studio background
         const fgCanvas = document.createElement('canvas');
-        fgCanvas.width = w;
-        fgCanvas.height = h;
+        fgCanvas.width = outW;
+        fgCanvas.height = outH;
         const fgCtx = fgCanvas.getContext('2d');
         fgCtx.save();
+        fgCtx.scale(outW / w, outH / h);
         fgCtx.translate(w / 2, h / 2);
         const totalDeg = (this.state.rotation || 0) + (this.state.quarterTurnDeg || 0);
         fgCtx.rotate((totalDeg * Math.PI) / 180);
@@ -775,7 +779,7 @@ class PassportStudio {
         fgCtx.restore();
 
         if (this.state.brightness !== 0 || this.state.contrast !== 0 || this.state.skinSmoothing > 0) {
-            const imgData = fgCtx.getImageData(0, 0, w, h);
+            const imgData = fgCtx.getImageData(0, 0, outW, outH);
             this.applyAdjustments(imgData);
             fgCtx.putImageData(imgData, 0, 0);
         }
@@ -783,7 +787,10 @@ class PassportStudio {
         ctx.drawImage(fgCanvas, 0, 0);
 
         if (this.state.selectedSuit && this.state.selectedSuit !== 'none') {
+            ctx.save();
+            ctx.scale(outW / w, outH / h);
             this.drawSuitOverlay(ctx, w, h);
+            ctx.restore();
         }
 
         return target;
