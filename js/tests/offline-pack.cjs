@@ -1,6 +1,6 @@
 /**
  * Test Cam Lab from a local static server (default :48121).
- * Needs Playwright Chromium, Poppler and a Bengali system font (e.g. fonts-noto-core).
+ * Needs Playwright Chromium, Poppler, Pillow and a Bengali system font (e.g. fonts-noto-core).
  * Playwright 1.57+ is required to route Chromium service worker requests.
  * Set CAMLAB_RUNTIME_DIR to the output of scripts/fetch-web-test-runtime.sh.
  * Optional: CAMLAB_TEST_URL, CAMLAB_TEST_CHROMIUM and CAMLAB_TEST_PYTHON.
@@ -970,7 +970,7 @@ assert ws['B3'].value == 'Phone'
         const jpegFile = await passportJPEG.path();
         const pngFile = await passportPNG.path();
         assert.ok(fs.statSync(jpegFile).size <= 10 * 1024);
-        execFileSync('python3', ['-c', `
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
 from pathlib import Path
 from PIL import Image
 import sys

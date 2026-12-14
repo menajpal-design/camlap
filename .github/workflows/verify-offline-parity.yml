@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   web-and-static:
+    timeout-minutes: 15
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +36,7 @@ jobs:
           "$RUNNER_TEMP/camlab-test/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           sudo apt-get update && sudo apt-get install -y poppler-utils fonts-noto-core python3-venv ffmpeg
           python3 -m venv "$RUNNER_TEMP/camlab-python"
-          "$RUNNER_TEMP/camlab-python/bin/pip" install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2
+          "$RUNNER_TEMP/camlab-python/bin/pip" install python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 Pillow==11.3.0
       - name: Download and verify the pinned offline test assets
         run: bash scripts/fetch-web-test-runtime.sh "$RUNNER_TEMP/camlab-runtime"
       - name: Verify offline storage, scanning and exports in Chromium
