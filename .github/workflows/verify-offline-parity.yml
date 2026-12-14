@@ -66,6 +66,7 @@ jobs:
           node js/tests/paper-copy.cjs
           node js/tests/full-resolution-image.cjs
           node js/tests/passport-print.cjs
+          node js/tests/passport-outline.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.

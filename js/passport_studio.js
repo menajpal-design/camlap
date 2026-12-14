@@ -139,6 +139,9 @@ class PassportStudio {
         this.bgCutoutEnabled = false;
         this.bgCutoutTolerance = 12;
         this.bgCutoutSource = null;
+        this.bgCutoutKind = null;
+        this.outlineLoadRevision = 0;
+        this.outlineLoading = false;
 
         // Print Sheet State (Custom Sheet Size + Portrait/Landscape + Tile Rotation + Photos-Per-Row)
         this.printState = {
@@ -161,14 +164,25 @@ class PassportStudio {
      * Load image, run Face + Gender + Attire CV analysis, and auto-crop to Face + Neck + Upper Chest
      */
     loadImage(src, callback) {
+        const revision = ++this.outlineLoadRevision;
+        this.outlineLoading = true;
         const img = new Image();
         img.crossOrigin = 'anonymous';
+        img.onerror = () => {
+            if (revision === this.outlineLoadRevision) this.outlineLoading = false;
+        };
         img.onload = async () => {
+            if (revision !== this.outlineLoadRevision) return;
             this.rawImage = img;
             this.cutoutCanvas = null;
             this.bgCutoutEnabled = false;
             this.bgCutoutSource = null;
-            await this.analyzePortraitFeatures();
+            this.bgCutoutKind = null;
+            try { await this.analyzePortraitFeatures(); }
+            finally {
+                if (revision === this.outlineLoadRevision) this.outlineLoading = false;
+            }
+            if (revision !== this.outlineLoadRevision) return;
             this.autoFrameHeadNeckChest();
             this.renderCroppedPhoto();
             if (callback) callback(this.analysis);
@@ -250,7 +264,7 @@ class PassportStudio {
     applyPlainBackground(colorHex, tolerance = 12, force = false) {
         if (!this.rawImage || !/^#[0-9a-f]{6}$/i.test(colorHex)) return { error: 'source' };
         tolerance = Number.isFinite(tolerance) ? Math.min(20, Math.max(5, tolerance)) : 12;
-        if (!this.cutoutCanvas || this.bgCutoutSource !== this.rawImage || this.bgCutoutTolerance !== tolerance || force) {
+        if (this.bgCutoutKind !== 'plain' || !this.cutoutCanvas || this.bgCutoutSource !== this.rawImage || this.bgCutoutTolerance !== tolerance || force) {
             let mask;
             try { mask = PassportStudio.plainBackgroundMask(this.rawImage, tolerance); }
             catch { return { error: 'source' }; }
@@ -258,13 +272,39 @@ class PassportStudio {
             this.cutoutCanvas = mask.canvas;
             this.bgCutoutSource = this.rawImage;
             this.bgCutoutTolerance = tolerance;
+            this.bgCutoutKind = 'plain';
         }
         this.state.bgColor = colorHex;
         this.bgCutoutEnabled = true;
         return { ok: true };
     }
 
+    snapshotOutline() {
+        if (!this.rawImage || this.outlineLoading) return null;
+        return { source: this.rawImage, revision: this.outlineLoadRevision, color: this.state.bgColor };
+    }
+
+    isCurrentOutline(ref) {
+        return !!ref && !this.outlineLoading && ref.source === this.rawImage && ref.revision === this.outlineLoadRevision;
+    }
+
+    applyOutline(ref, canvas, color) {
+        if (!this.isCurrentOutline(ref) || !/^#[0-9a-f]{6}$/i.test(color) ||
+            canvas.width !== this.rawImage.naturalWidth || canvas.height !== this.rawImage.naturalHeight) return false;
+        this.cutoutCanvas = canvas;
+        this.bgCutoutSource = this.rawImage;
+        this.bgCutoutKind = 'outline';
+        this.bgCutoutEnabled = true;
+        this.state.bgColor = color;
+        return true;
+    }
+
     resetOriginalBackground() {
+        if (this.bgCutoutKind === 'outline') {
+            this.cutoutCanvas = null;
+            this.bgCutoutSource = null;
+            this.bgCutoutKind = null;
+        }
         this.bgCutoutEnabled = false;
         this.renderCroppedPhoto();
     }
@@ -752,6 +792,7 @@ class PassportStudio {
         const ctx = target.getContext('2d');
 
         const useCutout = this.bgCutoutEnabled && !originalBackground;
+        const protectIdentity = this.bgCutoutEnabled && this.bgCutoutKind === 'outline';
         ctx.fillStyle = useCutout ? this.state.bgColor : '#FFFFFF';
         ctx.fillRect(0, 0, outW, outH);
 
@@ -778,7 +819,7 @@ class PassportStudio {
         );
         fgCtx.restore();
 
-        if (this.state.brightness !== 0 || this.state.contrast !== 0 || this.state.skinSmoothing > 0) {
+        if (!protectIdentity && (this.state.brightness !== 0 || this.state.contrast !== 0 || this.state.skinSmoothing > 0)) {
             const imgData = fgCtx.getImageData(0, 0, outW, outH);
             this.applyAdjustments(imgData);
             fgCtx.putImageData(imgData, 0, 0);
@@ -786,7 +827,7 @@ class PassportStudio {
 
         ctx.drawImage(fgCanvas, 0, 0);
 
-        if (this.state.selectedSuit && this.state.selectedSuit !== 'none') {
+        if (!protectIdentity && this.state.selectedSuit && this.state.selectedSuit !== 'none') {
             ctx.save();
             ctx.scale(outW / w, outH / h);
             this.drawSuitOverlay(ctx, w, h);

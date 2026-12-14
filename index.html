@@ -574,6 +574,7 @@
                                 <button type="button" id="btn-reset-bg" class="cs-icon-btn" style="justify-content:center; font-size:0.78rem;" title="আসল ব্যাকগ্রাউন্ডে ফিরুন">🔄 আসল</button>
                             </div>
                             <p style="font-size:0.73rem;margin:8px 0;">একজনের ছবি দিন। সমান আলোয় এমন একরঙা দেয়ালের সামনে দাঁড়ান, যার রং মুখ, চুল ও পোশাকের রং থেকে আলাদা।</p>
+                            <button type="button" id="passport-outline-open" class="cs-icon-btn">নিজে সীমা এঁকে পটভূমি বদলান</button>
                             <div id="passport-bg-status" role="status"></div>
                         </div>
                     </div>
@@ -2123,6 +2124,23 @@
     <script src="js/book_review.js"></script>
     <script src="js/camlab_engine.js"></script>
     <script src="js/crop_view.js"></script>
+    <dialog id="passport-outline-dialog" aria-labelledby="passport-outline-title" style="box-sizing:border-box;width:min(640px,94vw);max-height:92dvh;overflow:auto;background:var(--cs-bg-card,#16202e);color:var(--cs-text-white,#fff);padding:12px;border:1px solid #64748b;border-radius:12px;">
+        <h2 id="passport-outline-title" tabindex="-1" autofocus>নিজে সীমা এঁকে পটভূমি বদলান</h2>
+        <p id="passport-outline-guide">একজনের মুখ, চুল ও পোশাকের সামান্য বাইরে ট্যাপ করে বিন্দু দিন। শেষ বিন্দু প্রথমটির সঙ্গে জুড়বে। কিবোর্ডে তির চিহ্ন দিয়ে কার্সর সরান, Shift ধরে সূক্ষ্মভাবে সরান, Enter বা Space দিয়ে বিন্দু দিন।</p>
+        <canvas id="passport-outline-canvas" tabindex="0" role="group" aria-label="ছবিতে সুরক্ষার সীমা আঁকুন" aria-describedby="passport-outline-guide" style="display:block;margin:8px auto;max-width:100%;height:auto;cursor:crosshair;touch-action:manipulation;outline-offset:2px;"></canvas>
+        <label for="passport-outline-color">নতুন পটভূমির রং</label>
+        <input type="color" id="passport-outline-color" value="#ffffff" style="width:48px;height:44px;vertical-align:middle;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">
+            <button type="button" class="cs-icon-btn" style="min-height:44px;" id="passport-outline-undo">শেষ বিন্দু সরান</button>
+            <button type="button" class="cs-icon-btn" style="min-height:44px;" id="passport-outline-clear">সব বিন্দু সরান</button>
+            <button type="button" class="cs-icon-btn" style="min-height:44px;" id="passport-outline-preview">প্রিভিউ দেখুন</button>
+            <button type="button" class="cs-icon-btn" style="min-height:44px;" id="passport-outline-apply" disabled>নিশ্চিত করে প্রয়োগ করুন</button>
+            <button type="button" class="cs-icon-btn" style="min-height:44px;" id="passport-outline-cancel">বাতিল</button>
+        </div>
+        <p>শুধু আপনার আঁকা সীমার ভেতর ও তার পাশের কয়েক পিক্সেল রাখা হবে। এই পদ্ধতিতে স্যুট ও রঙের ফিল্টার প্রয়োগ হবে না।</p>
+        <p id="passport-outline-status" role="status"></p>
+    </dialog>
+    <script src="js/passport_outline.js"></script>
     <script src="js/passport_file.js"></script>
     <script src="js/passport_studio.js"></script>
     <script src="js/idcard_scanner.js"></script>

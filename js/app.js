@@ -3684,6 +3684,17 @@ function setupPassportStudio() {
     const bgStatus = document.getElementById('passport-bg-status');
     const colorInput = document.getElementById('passport-custom-color');
     let requestedBgColor = null;
+    PassportOutline.bind({
+        snapshot: () => passportStudio.snapshotOutline(),
+        current: ref => passportStudio.isCurrentOutline(ref),
+        commit: (ref, canvas, color) => {
+            if (!passportStudio.applyOutline(ref, canvas, color)) return false;
+            document.getElementById('btn-passport-compare-bg').setAttribute('aria-pressed', 'false');
+            updatePassportCanvasView();
+            bgStatus.textContent = 'আপনার আঁকা সীমার বাইরের পটভূমি বদলেছে। মুখ, চুল ও পোশাকের কিনারা দেখে তারপর নামান।';
+            return true;
+        }
+    });
     const applyBgCutoutWithColor = (colorHex, force = false) => {
         requestedBgColor = colorHex;
         if (!passportStudio.rawImage) {
