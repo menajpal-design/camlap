@@ -66,6 +66,33 @@ def photo_nodes(root, package):
                          re.IGNORECASE)]
 
 
+def documents_action(root, predicate):
+    """Resolve exact DocumentsUI labels/IDs to unique enabled, same-package actions."""
+    parents = {child: parent for parent in root.iter() for child in parent}
+    matches = set()
+    for node in root.iter("node"):
+        pkg = node.get("package")
+        if pkg not in DOCS or not predicate(node) or not base.center(node.get("bounds", "")):
+            continue
+        # Never fall through a disabled control, into a different package or
+        # up to an entire window. A wrapper and its text may match one action.
+        current = node
+        for _ in range(4):
+            if current is None or current.get("package") != pkg or current.get("enabled") != "true":
+                break
+            if current.get("clickable") == "true":
+                if base.center(current.get("bounds", "")):
+                    matches.add(current)
+                break
+            current = parents.get(current)
+    require(len(matches) <= 1, "Ambiguous enabled DocumentsUI action")
+    return next(iter(matches), None)
+
+
+def exact_label(node, text):
+    return node.get("text") == text or node.get("content-desc") == text
+
+
 def picker_outline(root):
     allowed = DOCS | MEDIA_PICKERS | {PKG, "com.android.systemui", "android"}
     safe_text = {"Photos", "Albums", "Browse", "Downloads", "Save", "More options",
@@ -160,7 +187,15 @@ class Passport(base.Smoke):
 
         pkg, _ = self.wait("Android image picker", external_picker)
         if pkg in DOCS:
-            self.select_fixture(name)
+            root = self.picker()
+            if documents_action(root, lambda n: exact_label(n, name)) is None:
+                root = self.open_downloads(root)
+            def fixture_action():
+                current = self.ui()
+                node = documents_action(current, lambda n: exact_label(n, name))
+                return (current, node) if node is not None else None
+            root, selected = self.wait("actionable row for exact synthetic filename", fixture_action)
+            self.tap_node(root, selected)
         else:
             # GET_CONTENT is commonly routed to Photo Picker on API35.
             # Select the sole previously verified MediaStore image from Photos;
@@ -224,6 +259,28 @@ class Passport(base.Smoke):
             recovered |= save is not None and save.get("enabled") == "true"
         require(recovered and before == self.downloads(), "Cap refusal did not recover or changed storage")
 
+    def open_downloads(self, root, creating=False):
+        # CREATE_DOCUMENT often starts in Downloads with our single source
+        # visible. Do not open its row or the drawer in that case; Save below
+        # must still create the named artifact in the physical Download folder.
+        if creating and any(n.get("package") in DOCS and n.get("resource-id", "") == "android:id/title"
+                            and exact_label(n, FIXTURE) for n in root.iter("node")) and any(
+                n.get("package") in DOCS and n.get("class") == "android.widget.EditText"
+                and FILENAME.fullmatch(n.get("text", "")) for n in root.iter("node")):
+            return root
+        drawer = documents_action(root, lambda n: n.get("content-desc") in
+                                  {"Show roots", "Open navigation drawer"})
+        if drawer is None:
+            return root
+        self.tap_node(root, drawer)
+        def downloads_entry():
+            listing = self.ui()
+            node = documents_action(listing, lambda n: exact_label(n, "Downloads"))
+            return (listing, node) if node is not None else None
+        listing, node = self.wait("enabled SAF Downloads destination row", downloads_entry)
+        self.tap_node(listing, node)
+        return self.picker()
+
     def save(self, fmt, dpi, cap):
         self.configure(fmt, dpi, cap)
         root, _ = self.node(READY)
@@ -234,30 +291,24 @@ class Passport(base.Smoke):
         w, h, exact = int(result[1]), int(result[2]), int(result[3].replace(",", ""))
         require((w, h) == (int(dpi*1.48+.5), int(dpi*1.98+.5)), "Wrong fixed-preset pixel dimensions")
         self.click_text("ফাইল সেভ করুন")
-        root = self.picker()
-        drawer = next((n for n in root.iter("node") if n.get("package") in DOCS
-                       and n.get("content-desc") in {"Show roots", "Open navigation drawer"}), None)
-        if drawer is not None:
-            self.tap_node(root, drawer)
-            def downloads_entry():
-                listing = self.ui()
-                for pkg in sorted(DOCS):
-                    node = self.find(listing, pkg=pkg, text="Downloads")
-                    if node is not None:
-                        return listing, node
-                return None
-            listing, node = self.wait("SAF Downloads destination", downloads_entry)
-            self.tap_node(listing, node)
-            root = self.picker()
+        root = self.open_downloads(self.picker(), creating=True)
         named = [n.get("text", "") for n in root.iter("node") if n.get("package") in DOCS
                  and n.get("class") == "android.widget.EditText" and FILENAME.fullmatch(n.get("text", ""))]
         require(len(named) == 1 and named[0].endswith(".png" if fmt == "PNG" else ".jpg"),
                 "SAF filename/extension does not match format")
         filename = named[0]
         self.saved.append(filename)
-        save = next((n for n in root.iter("node") if n.get("package") in DOCS
-                     and (n.get("resource-id","").endswith(":id/action_menu_save")
-                          or n.get("text","").casefold() == "save")), None)
+        def save_action():
+            current = self.ui()
+            exact_name = any(n.get("package") in DOCS and n.get("class") == "android.widget.EditText"
+                             and n.get("text") == filename for n in current.iter("node"))
+            if not exact_name:
+                return None
+            node = documents_action(current, lambda n: n.get("resource-id", "").endswith(":id/action_menu_save"))
+            if node is None:
+                node = documents_action(current, lambda n: exact_label(n, "Save"))
+            return (current, node) if node is not None else None
+        root, save = self.wait("enabled SAF Save with exact generated filename", save_action)
         self.tap_node(root, save)
         dest = "/sdcard/Download/" + filename
         self.wait("new SAF file in Downloads with verified bytes",
@@ -344,6 +395,25 @@ if __name__ == "__main__":
         root.remove(root[0])
         require(len(photo_nodes(root, pkg)) == 1, "Modern photo semantics absent")
         require(not picker_outline(root), "Unallowlisted UI text leaked")
+        docs = "com.android.documentsui"
+        listing = ET.fromstring(f"""<hierarchy>
+          <node package="{docs}" enabled="false" clickable="false" resource-id="{docs}:id/action_menu_save"
+                text="Save" bounds="[1,1][42,42]"/>
+          <node package="{docs}" enabled="true" clickable="true" bounds="[2,2][80,80]">
+            <node package="{docs}" enabled="true" clickable="false" text="{FIXTURE}" bounds="[3,3][30,30]"/>
+            <node package="{docs}" enabled="true" clickable="false" content-desc="{FIXTURE}" bounds="[31,3][60,30]"/>
+          </node>
+          <node package="{docs}" enabled="true" clickable="true" bounds="[2,90][80,170]">
+            <node package="{docs}" enabled="true" clickable="false" text="Save" bounds="[3,91][30,130]"/>
+          </node>
+        </hierarchy>""")
+        require(documents_action(listing, lambda n: exact_label(n, FIXTURE)) is listing[1],
+                "Exact non-clickable filenames must resolve to their enabled row")
+        require(documents_action(listing, lambda n: exact_label(n, "Save")) is listing[2],
+                "Disabled Save must not shadow the enabled Save wrapper")
+        listing[1].set("package", "android")
+        require(documents_action(listing, lambda n: exact_label(n, FIXTURE)) is None,
+                "Must not follow action into another package")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bands.png"
             fixture(p)
