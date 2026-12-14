@@ -52,10 +52,30 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/camlab-qapdf-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | "$CAMLAB_QA_ANDROID_TOOLS/avdmanager" create avd --name camlab_qapdf --package 'system-images;android-36.1;google_apis;x86_64' --force
-          "$emulator" -avd camlab_qapdf -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/camlab-qapdf-emulator.log" 2>&1 &
+          "$emulator" -version
+          df -h "$RUNNER_TEMP" "$ANDROID_HOME"
+          "$adb" start-server
+          log="$RUNNER_TEMP/camlab-qapdf-emulator.log"
+          "$emulator" -avd camlab_qapdf -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu software -feature -Vulkan -verbose >"$log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          timeout 260 "$adb" -s emulator-5554 wait-for-device
+          finish() {
+            rc=$?
+            trap - EXIT
+            if (( rc != 0 )); then
+              "$adb" devices || true
+              tail -n 100 "$log" || true
+            fi
+            kill "$pid" 2>/dev/null || true
+            exit "$rc"
+          }
+          trap finish EXIT
+          for i in {1..90}; do
+            kill -0 "$pid"
+            if [[ $(timeout 3 "$adb" -s emulator-5554 get-state 2>/dev/null || true) = device ]]; then break; fi
+            sleep 3
+          done
+          test "$(timeout 4 "$adb" -s emulator-5554 get-state)" = device
+          echo 'ADB connected to the 36.1 diagnostic emulator.'
           for i in {1..60}; do
             if [[ $("$adb" -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; then break; fi
             sleep 3
