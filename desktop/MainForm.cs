@@ -1295,64 +1295,7 @@ public sealed partial class MainForm : Form
         ImportImagesToNewDoc(openCropFirst: true);
     }
 
-    private void ImportImagesToNewDoc(bool openCropFirst)
-    {
-        using var ofd = new OpenFileDialog
-        {
-            Title = "camlab — স্ক্যান / ইমপোর্ট করার জন্য ছবি নির্বাচন করুন",
-            Multiselect = true,
-            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp"
-        };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-
-        ClearDocEditorState();
-        _txtDocTitle.Text = _store.BuildDefaultDocTitle();
-        PopulateDocFolderCombo(null);
-        _cbDocTag.SelectedIndex = 0;
-
-        int defFilter = _store.Settings.DefaultFilter;
-        foreach (string f in ofd.FileNames)
-        {
-            var raw = NativeEngine.LoadBitmapOriented(f, 1800);
-            if (_store.Settings.AutoCrop && !openCropFirst)
-            {
-                var cropped = NativeEngine.AutoCropDocument(raw);
-                raw.Dispose();
-                raw = cropped;
-            }
-            _docRawPages.Add(raw);
-            _docPageFilters.Add(defFilter);
-            _docPageBrightness.Add(0);
-            _docPageContrast.Add(0);
-            _docFilteredPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raw, defFilter, 0, 0));
-        }
-
-        _docCurrentIndex = 0;
-        NavigateTo("doc_detail", "📷 ডকুমেন্ট স্ক্যান ও এডিটর", showBack: true);
-        RefreshDocEditorUi();
-
-        if (openCropFirst && _docRawPages.Count > 0)
-        {
-            for (int i = 0; i < _docRawPages.Count; i++)
-            {
-                _docCurrentIndex = i;
-                RefreshDocEditorUi();
-                using var dlg = new CropDialog(_docRawPages[i], autoDetect: true);
-                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.CroppedResult != null)
-                {
-                    _docRawPages[i].Dispose();
-                    _docRawPages[i] = dlg.CroppedResult;
-                    ReprocessCurrentDocPage();
-                }
-                else
-                {
-                    break;
-                }
-            }
-            _docCurrentIndex = 0;
-            RefreshDocEditorUi();
-        }
-    }
+    private void ImportImagesToNewDoc(bool openCropFirst) => PickScanBatch(append: false, openCropFirst);
 
     private void OpenDocumentInDetail(DocRecord doc)
     {
@@ -1389,30 +1332,7 @@ public sealed partial class MainForm : Form
         RefreshDocEditorUi();
     }
 
-    private void AddPagesToCurrentDoc()
-    {
-        using var ofd = new OpenFileDialog { Multiselect = true, Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-
-        int defFilter = _store.Settings.DefaultFilter;
-        foreach (string f in ofd.FileNames)
-        {
-            var raw = NativeEngine.LoadBitmapOriented(f, 1800);
-            if (_store.Settings.AutoCrop)
-            {
-                var cropped = NativeEngine.AutoCropDocument(raw);
-                raw.Dispose();
-                raw = cropped;
-            }
-            _docRawPages.Add(raw);
-            _docPageFilters.Add(defFilter);
-            _docPageBrightness.Add(0);
-            _docPageContrast.Add(0);
-            _docFilteredPages.Add(NativeEngine.ApplyDocFilterWithAdjust(raw, defFilter, 0, 0));
-            _docCurrentIndex = _docRawPages.Count - 1;
-        }
-        RefreshDocEditorUi();
-    }
+    private void AddPagesToCurrentDoc() => PickScanBatch(append: true, openCropFirst: false);
 
     private void OpenCropDialogForCurrentPage()
     {

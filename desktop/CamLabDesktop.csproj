@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="CamLabScanBatchSmoke" />
     <InternalsVisibleTo Include="CamLabPassportExportSmoke" />
   </ItemGroup>
   <ItemGroup>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><AssemblyName>CamLabScanBatchSmoke</AssemblyName>
+    <TargetFramework Condition="'$(ScanBatchNativeTests)' != 'true'">net8.0</TargetFramework>
+    <TargetFramework Condition="'$(ScanBatchNativeTests)' == 'true'">net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms Condition="'$(ScanBatchNativeTests)' == 'true'">true</UseWindowsForms>
+    <DefineConstants Condition="'$(ScanBatchNativeTests)' == 'true'">$(DefineConstants);NATIVE_SCAN_BATCH</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ScanBatchNativeTests)' != 'true'">
+    <Compile Include="../../ScanBatchQueue.cs" Link="ScanBatchQueue.cs" />
+    <Compile Include="../../OriginalImageHeader.cs" Link="OriginalImageHeader.cs" />
+    <Compile Include="../../ScanBatchInputHeader.cs" Link="ScanBatchInputHeader.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ScanBatchNativeTests)' == 'true'">
+    <ProjectReference Include="../../CamLabDesktop.csproj" />
+  </ItemGroup>
+</Project>
