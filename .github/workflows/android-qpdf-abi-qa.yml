@@ -1,0 +1,40 @@
+name: Diagnostic Android qpdf ABI build
+
+on:
+  push:
+    branches: [camlab/qa-android-qpdf-abi]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-qpdf-abi-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-diagnostic:
+    # Dispatch must select the exact throwaway branch too. Never run on main or a release branch.
+    if: github.ref == 'refs/heads/camlab/qa-android-qpdf-abi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - name: Check out diagnostic sources only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check local verifier
+        shell: bash
+        run: |
+          bash -n scripts/qpdf-abi-qa/build.sh
+          python3 scripts/qpdf-abi-qa/verify_elf.py --self-test
+      - name: Build official sources and print diagnostic ELF evidence
+        shell: bash
+        env:
+          QPDF_QA_ABI: ${{ matrix.abi }}
+        run: bash scripts/qpdf-abi-qa/build.sh "$QPDF_QA_ABI"
+      # Intentionally no artifact upload, APK, signing, or publication.
