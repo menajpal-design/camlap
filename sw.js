@@ -2,7 +2,7 @@
 
 // Bump when shipped local app shell files change. The fixed-address runtime pack
 // is separately versioned and survives app-shell updates.
-const SHELL_VERSION = 'v2-ocr-glossary-1';
+const SHELL_VERSION = 'v2-camlab-brand-1';
 const RUNTIME_VERSION = '1';
 const prefix = 'camlab-offline:' + self.registration.scope + ':';
 const shellCacheName = prefix + 'shell:' + SHELL_VERSION;
@@ -40,28 +40,7 @@ const shellUrls = new Set([
     "js/app.js",
     "js/offline.js",
     "assets/camlab_icon.png",
-    "assets/ic_idcard_car_license_60px.webp",
-    "assets/ic_idcard_drive_license_60px.webp",
-    "assets/ic_idcard_drive_license_60px_2.webp",
-    "assets/ic_idcard_emblem.webp",
-    "assets/ic_idcard_emblem_refactor.webp",
-    "assets/ic_idcard_emblem_refactor_portrait.webp",
-    "assets/ic_idcard_firm_60px.webp",
-    "assets/ic_idcard_head.webp",
-    "assets/ic_idcard_head_refactor.webp",
-    "assets/ic_idcard_head_refactor_portrait.webp",
-    "assets/ic_idcard_hkb_60px.webp",
-    "assets/ic_idcard_hkb_60px_2.webp",
-    "assets/ic_idcard_idcard_ch_60px.webp",
-    "assets/ic_idcard_idcard_en_60px.webp",
-    "assets/ic_idcard_more.webp",
-    "assets/ic_idcard_passport_60px.webp",
-    "assets/ic_idcard_property_60px.webp",
-    "assets/ic_idcard_title_60px.webp",
-    "assets/ic_idcard_visa_60px.webp",
-    "assets/icon_type_pdf.webp",
-    "assets/image_idcard.webp",
-    "assets/img_lead_idcards_240_126.webp"
+    "assets/camlab_icon_192.png"
 ].map(appUrl));
 
 const runtime = {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_camlab_bg">#0A2520</color>
+    <color name="ic_camlab_bg">#102623</color>
     <color name="cl_canvas">#F3F7F6</color>
     <color name="cl_ink">#102923</color>
     <color name="cl_body">#344C45</color>

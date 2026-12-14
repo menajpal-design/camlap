@@ -15,6 +15,33 @@ for (const match of html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)
     assert.ok(existsSync(join(root,path)), 'missing local web dependency: '+path);
   }
 }
+const pngDimensions = filename => {
+  const raw = readFileSync(join(root,filename));
+  assert.equal(raw.subarray(0,8).toString('hex'), '89504e470d0a1a0a', filename);
+  assert.equal(raw.subarray(12,16).toString(), 'IHDR', filename);
+  return [raw.readUInt32BE(16), raw.readUInt32BE(20)];
+};
+const pwaIcons = JSON.parse(read('manifest.json')).icons;
+for (const icon of pwaIcons) assert.equal(pngDimensions(icon.src).join('x'), icon.sizes, icon.src);
+assert.deepEqual(pwaIcons.map(icon=>icon.sizes), ['192x192','512x512']);
+const res='android/app/src/main/res/';
+for (const [density,size] of [['mdpi',48],['hdpi',72],['xhdpi',96],['xxhdpi',144],['xxxhdpi',192]]) {
+  assert.deepEqual(pngDimensions(res+'mipmap-'+density+'/ic_launcher.png'), [size,size]);
+}
+assert.deepEqual(pngDimensions(res+'drawable/ic_camlab_foreground.png'), [432,432]);
+const ico=readFileSync(join(root,'desktop/camlab.ico'));
+assert.equal(ico.readUInt32LE(0), 65536, 'Windows ICO header');
+const iconCount=ico.readUInt16LE(4);
+assert.equal(iconCount,7);
+const icoSizes=[];
+for (let icon=0; icon<iconCount; icon++) {
+  const at=6+16*icon;
+  assert.equal(ico[at],ico[at+1],'square Windows icon');
+  icoSizes.push(ico[at] || 256);
+  const length=ico.readUInt32LE(at+8), start=ico.readUInt32LE(at+12);
+  assert.ok(length>0 && start>=6+16*iconCount && start+length<=ico.length,'complete Windows icon image');
+}
+assert.deepEqual(icoSizes,[256,128,64,48,32,24,16]);
 const jsPaths = folder('js').filter(p=>p.endsWith('.js')).map(p=>join('js',p));
 for (const file of jsPaths) execFileSync(process.execPath,['--check',join(root,file)],{stdio:'inherit'});
 const layoutPath = 'android/app/src/main/res/layout/';

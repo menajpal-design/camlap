@@ -101,7 +101,15 @@ async function main() {
         assert.equal(await navigation.getByRole('button', { name: 'হোম' }).getAttribute('aria-current'), null);
         const artwork = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async key =>
             (await (await caches.open(key)).keys()).map(request => new URL(request.url).pathname)))).flat());
-        assert.ok(artwork.every(path => !/assets\/(cs_ic_tabbar_|home_toolbar_share|ic_capture_shutter|ic_crop_|ic_filter_)/.test(path)));
+        assert.ok(artwork.every(path => !/assets\/(cs_ic_tabbar_|home_toolbar_share|ic_capture_shutter|ic_crop_|ic_filter_|ic_idcard_|icon_type_pdf|image_idcard|img_lead_idcards)/.test(path)));
+        const dimensions = await page.evaluate(async () => {
+            const manifest = await (await fetch('manifest.json')).json();
+            return Promise.all(manifest.icons.map(async icon => {
+                const image = await createImageBitmap(await (await fetch(icon.src)).blob());
+                return `${image.width}x${image.height}:${icon.sizes}`;
+            }));
+        });
+        assert.deepEqual(dimensions, ['192x192:192x192', '512x512:512x512']);
         const neural = await page.evaluate(async () => {
             await AiDocDetector.init();
             return { point: !!AiDocDetector.pointSession, t8: !!AiDocDetector.t8Session };
