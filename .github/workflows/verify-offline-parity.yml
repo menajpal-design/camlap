@@ -103,6 +103,8 @@ jobs:
         run: sh android/tests/host/test-page-rotation-history.sh
       - name: Verify Android transparent signature crop and stroke history
         run: sh android/tests/host/test-signature-ink.sh
+      - name: Verify original OCR text is unchanged by formatting preview
+        run: sh android/tests/host/test-ocr-formatting.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr fonts-noto-core fonts-dejavu-core fontconfig python3-venv
@@ -186,6 +188,8 @@ jobs:
           $files = 'source','annotated','locked','owner-only','form','signature-field','cert-marker' | ForEach-Object { Join-Path $samples "$_.pdf" }
           dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj --configuration Release -- $files
           python desktop/tests/pdf-note/fixtures.py check $samples
+      - name: Verify Windows object model input refusal without optional weights
+        run: dotnet run --project desktop/tests/coco-object/CocoObjectSmoke.csproj --configuration Release -- --policy-only
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

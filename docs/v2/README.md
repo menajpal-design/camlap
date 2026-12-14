@@ -24,3 +24,4 @@ This records the existing product against the 20 requested features. It is not a
 - [Reviewed book-spread splitting](PHASE-5-BOOK.md)
 - [Non-destructive editing and export tools](PHASE-5-EDITOR-TOOLS.md)
 - [Web artwork provenance and limits](WEB_ARTWORK_PROVENANCE.md)
+- [Verified optional AI object counting and manual shadow correction](PHASE-4-AI-SAFETY.md)

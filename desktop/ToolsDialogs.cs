@@ -538,6 +538,7 @@ public sealed class ObjectCounterCanvas : Control
     private Bitmap? _image;
     private readonly List<PointF> _pins = new(); // normalized [0..1]
     private RectangleF _imgRect;
+    private CocoObjectDetector.Hit[] _detections = Array.Empty<CocoObjectDetector.Hit>();
 
     public event Action<int>? CountChanged;
     public int PinCount => _pins.Count;
@@ -556,25 +557,50 @@ public sealed class ObjectCounterCanvas : Control
         _image?.Dispose();
         _image = new Bitmap(src);
         _pins.Clear();
+        _detections = Array.Empty<CocoObjectDetector.Hit>();
         CountChanged?.Invoke(0);
         Invalidate();
     }
 
-    public int RunAutoCount()
+    internal (byte[] Pixels, int Width, int Height) PrepareDetectorImage()
     {
-        if (_image == null) return 0;
-        var detected = NativeEngine.CountObjects(_image);
+        if (_image == null) throw new InvalidOperationException("No image is open.");
+        double scale = Math.Min(1d, (double)CocoObjectDetector.MaxSide / Math.Max(_image.Width, _image.Height));
+        int width = Math.Max(1, (int)Math.Round(_image.Width * scale));
+        int height = Math.Max(1, (int)Math.Round(_image.Height * scale));
+        using var resized = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(resized))
+        {
+            g.Clear(Color.White);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(_image, new Rectangle(0, 0, width, height));
+        }
+        return (MainForm.ReadPassportRgb(resized), width, height);
+    }
+
+    internal void SetDetections(CocoObjectDetector.Hit[] hits)
+    {
+        _detections = hits;
         _pins.Clear();
-        _pins.AddRange(detected);
+        _pins.AddRange(hits.Select(box => new PointF((box.X1 + box.X2) / 2, (box.Y1 + box.Y2) / 2)));
         CountChanged?.Invoke(_pins.Count);
         Invalidate();
-        return _pins.Count;
+    }
+
+    private void DrawDetectionBoxes(Graphics g, RectangleF imageRect)
+    {
+        if (_detections.Length == 0) return;
+        using var pen = new Pen(DialogUi.AccentGreen, 2f);
+        foreach (var d in _detections)
+            g.DrawRectangle(pen, imageRect.Left + d.X1 * imageRect.Width, imageRect.Top + d.Y1 * imageRect.Height,
+                (d.X2 - d.X1) * imageRect.Width, (d.Y2 - d.Y1) * imageRect.Height);
     }
 
     public void UndoLastPin()
     {
         if (_pins.Count == 0) return;
         _pins.RemoveAt(_pins.Count - 1);
+        _detections = Array.Empty<CocoObjectDetector.Hit>();
         CountChanged?.Invoke(_pins.Count);
         Invalidate();
     }
@@ -582,6 +608,7 @@ public sealed class ObjectCounterCanvas : Control
     public void ClearPins()
     {
         _pins.Clear();
+        _detections = Array.Empty<CocoObjectDetector.Hit>();
         CountChanged?.Invoke(0);
         Invalidate();
     }
@@ -594,6 +621,7 @@ public sealed class ObjectCounterCanvas : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.DrawImage(_image, 0, 0, _image.Width, _image.Height);
+        DrawDetectionBoxes(g, new RectangleF(0, 0, result.Width, result.Height));
 
         float radius = Math.Clamp(Math.Min(_image.Width, _image.Height) * 0.022f, 12f, 28f);
         using var fillBrush = new SolidBrush(DialogUi.AccentGreen);
@@ -664,11 +692,12 @@ public sealed class ObjectCounterCanvas : Control
             using var f = new Font("Segoe UI", 12f, FontStyle.Bold);
             using var b = new SolidBrush(Color.FromArgb(148, 163, 184));
             using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("🔢 ছবি লোড করুন — অটো কাউন্ট বা ক্লিক করে সবুজ পিন (1, 2, 3...) বসান", f, b, ClientRectangle, sf);
+            g.DrawString("🔢 ছবি লোড করুন — AI কাউন্ট বা ক্লিক করে সবুজ পিন (1, 2, 3...) বসান", f, b, ClientRectangle, sf);
             return;
         }
 
         g.DrawImage(_image, _imgRect);
+        DrawDetectionBoxes(g, _imgRect);
 
         const float r = 13f;
         using var pinFill = new SolidBrush(DialogUi.AccentGreen);
@@ -711,6 +740,7 @@ public sealed class ObjectCounterCanvas : Control
             if (hitIdx >= 0)
             {
                 _pins.RemoveAt(hitIdx);
+                _detections = Array.Empty<CocoObjectDetector.Hit>();
                 CountChanged?.Invoke(_pins.Count);
                 Invalidate();
             }
@@ -723,6 +753,7 @@ public sealed class ObjectCounterCanvas : Control
             float nx = Math.Clamp((e.X - _imgRect.Left) / _imgRect.Width, 0f, 1f);
             float ny = Math.Clamp((e.Y - _imgRect.Top) / _imgRect.Height, 0f, 1f);
             _pins.Add(new PointF(nx, ny));
+            _detections = Array.Empty<CocoObjectDetector.Hit>();
             CountChanged?.Invoke(_pins.Count);
             Invalidate();
         }
@@ -734,6 +765,7 @@ public sealed class ObjectCounterDialog : Form
     private readonly ObjectCounterCanvas _canvas;
     private readonly Label _lblCount;
     private readonly Action<string>? _onExportedFile;
+    private string? _modelPath;
 
     public ObjectCounterDialog(Action<string>? onExportedFile = null, Bitmap? initialImage = null)
     {
@@ -747,6 +779,7 @@ public sealed class ObjectCounterDialog : Form
         ForeColor = Color.White;
         Font = new Font("Segoe UI", 9.5f);
 
+        var topPanel = new Panel { Dock = DockStyle.Top, Height = 70 };
         var topHint = new Label
         {
             Dock = DockStyle.Top,
@@ -755,9 +788,29 @@ public sealed class ObjectCounterDialog : Form
             ForeColor = Color.FromArgb(203, 213, 225),
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleCenter,
-            Text = "🔢 বাম ক্লিক = নতুন সবুজ পিন যোগ (1, 2, 3...)  •  ডান ক্লিক = পিন মুছুন  •  ✨ অটো কাউন্ট = স্বয়ংক্রিয় গণনা"
+            Text = "বাম ক্লিক: পিন যোগ • ডান ক্লিক: পিন মুছুন • AI শুধু নির্বাচিত ক্যাটাগরি গুনবে; ফল মিলিয়ে নিন।"
         };
 
+        var modelTools = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, Padding = new Padding(8, 0, 0, 0) };
+        var model = DialogUi.MakeOutlineBtn("লোকাল ONNX মডেল…", 175, 27);
+        var classes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+        classes.Items.AddRange(CocoObjectDetector.Categories.Cast<object>().ToArray());
+        classes.SelectedIndex = 0;
+        var confidence = new NumericUpDown { Minimum = 30, Maximum = 90, Value = 50, Increment = 5, Width = 50 };
+        var confidenceLabel = new Label { Text = "স্কোর %", AutoSize = true, Padding = new Padding(3, 5, 0, 0) };
+        var status = new Label { Text = "AI মডেল ঐচ্ছিক; ম্যানুয়াল গণনা সব সময় চলে।", AutoSize = true, Padding = new Padding(6, 5, 0, 0) };
+        modelTools.Controls.AddRange(new Control[] { model, classes, confidenceLabel, confidence, status });
+        topPanel.Controls.Add(topHint); topPanel.Controls.Add(modelTools);
+        bool ChooseModel()
+        {
+            using var picker = new OpenFileDialog { Filter = "ONNX Models|*.onnx", FileName = CocoObjectDetector.ModelFile,
+                Title = "ONNX Model Zoo — SSD-MobileNetV1 (opset 12)" };
+            if (picker.ShowDialog(this) != DialogResult.OK) return false;
+            _modelPath = picker.FileName;
+            status.Text = "মডেল নির্বাচিত; AI চালালে ফাইল যাচাই হবে।";
+            return true;
+        }
+        model.Click += (_, _) => ChooseModel();
         _canvas = new ObjectCounterCanvas { Dock = DockStyle.Fill };
 
         var bottomBar = new Panel
@@ -785,19 +838,38 @@ public sealed class ObjectCounterDialog : Form
             _canvas.SetImage(loaded);
         };
 
-        var btnAuto = DialogUi.MakeAccentBtn("✨ অটো কাউন্ট", 132, 38);
+        var btnAuto = DialogUi.MakeAccentBtn("AI কাউন্ট", 132, 38);
         btnAuto.BackColor = DialogUi.AccentGreen;
         btnAuto.Margin = new Padding(8, 0, 0, 0);
-        btnAuto.Click += (s, e) =>
+        btnAuto.Click += async (_, _) =>
         {
-            if (!_canvas.HasImage)
+            if (!_canvas.HasImage) { MessageBox.Show(this, "প্রথমে একটি ছবি লোড করুন।", "camlab"); return; }
+            if (_modelPath == null && !ChooseModel()) return;
+            if (classes.SelectedItem is not CocoObjectDetector.Category category) return;
+            if (_canvas.PinCount > 0 && MessageBox.Show(this, "AI ফল বর্তমান পিনগুলো বদলাবে। চালাবেন?", "camlab",
+                MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            topPanel.Enabled = bottomBar.Enabled = _canvas.Enabled = false;
+            status.Text = "অফলাইনে বিশ্লেষণ চলছে…";
+            try
             {
-                MessageBox.Show("প্রথমে একটি ছবি লোড করুন!", "camlab");
-                return;
+                var input = _canvas.PrepareDetectorImage();
+                string path = _modelPath!;
+                float threshold = (float)confidence.Value / 100;
+                var hits = await Task.Run(() => CocoObjectDetector.Detect(path, input.Pixels, input.Width, input.Height, category.Id, threshold));
+                if (IsDisposed || Disposing) return;
+                if (hits.Length > 0) _canvas.SetDetections(hits);
+                status.Text = hits.Length == 0 ? $"AI: {category.Label} ০ (আগের পিন অপরিবর্তিত)।" : $"AI: {category.Label} {hits.Length} • মিলিয়ে নিন।";
             }
-            int found = _canvas.RunAutoCount();
-            if (found == 0)
-                MessageBox.Show("স্বয়ংক্রিয়ভাবে কোনো আলাদা অবজেক্ট শনাক্ত হয়নি। আপনি ছবিতে ক্লিক করে ম্যানুয়ালি গণনা করতে পারবেন।", "camlab");
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+                or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or System.Runtime.InteropServices.ExternalException or TypeInitializationException)
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    status.Text = "AI চালানো যায়নি; আগের পিন অপরিবর্তিত।";
+                    MessageBox.Show(this, ex.Message, "camlab");
+                }
+            }
+            finally { if (!IsDisposed && !Disposing) topPanel.Enabled = bottomBar.Enabled = _canvas.Enabled = true; }
         };
 
         var btnUndo = DialogUi.MakeOutlineBtn("↩️ আনডু", 90, 38);
@@ -831,7 +903,7 @@ public sealed class ObjectCounterDialog : Form
         bottomBar.Controls.Add(_lblCount);
 
         Controls.Add(_canvas);
-        Controls.Add(topHint);
+        Controls.Add(topPanel);
         Controls.Add(bottomBar);
 
         if (initialImage != null)
@@ -856,7 +928,19 @@ public sealed class ObjectCounterDialog : Form
         ImageCodecInfo jpgCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
         using var encParams = new EncoderParameters(1);
         encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
-        annotated.Save(sfd.FileName, jpgCodec, encParams);
+        string temp = Path.Combine(Path.GetDirectoryName(sfd.FileName)!, ".camlab-object-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                annotated.Save(stream, jpgCodec, encParams);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, sfd.FileName, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+        { MessageBox.Show(this, "নতুন ফাইলের নাম ব্যবহার করুন। " + ex.Message, "camlab"); return; }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
         _onExportedFile?.Invoke(sfd.FileName);
         MessageBox.Show($"✅ গণনাকৃত ছবি ({_canvas.PinCount}টি পিন) সংরক্ষিত হয়েছে!", "camlab");
     }

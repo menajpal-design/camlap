@@ -40,3 +40,48 @@ No arbitrary model code or pickle should be executed by the app or distributed.
    insufficient memory must be visibly unavailable; no glossary or remote
    substitution. Prove disconnected browser and native runs and no outward
    document traffic in tests.
+
+## Android readiness follow-up: not released
+
+The candidate uses API 24+, which meets the documented API 23 minimum for
+[the Android on-device SDK](https://developers.google.com/ml-kit/language/translation/android).
+Google documents `com.google.mlkit:translate:17.0.3`, Bengali (`bn`) and English
+(`en`), and estimated 30 MB per downloaded language model. This proves documented
+support, not working inference or model size on the target phone. The checkout
+does not include that SDK or a model, and the verification machine has SDK
+stubs/build tools only, without ADB, an emulator/system image, or a handset.
+No inference, model download size or latency, decoded output quality, APK
+delta from adding the SDK, or network trace has been measured.
+
+The [ML Kit privacy terms](https://developers.google.com/ml-kit/terms) distinguish
+local input/output processing from SDK metrics and infrastructure traffic.
+The [Android disclosure guide](https://developers.google.com/ml-kit/android-data-disclosure)
+lists source/target languages as diagnostics, plus Firebase Remote Config
+and Installations for Translate. If the release design allows network traffic
+only for explicit model installation, treat this SDK as a comparator, not the
+default: do not promise zero network on the basis of local inference alone.
+[On-device translation terms](https://developers.google.com/ml-kit/language/translation/translation-terms)
+incorporate applicable [Google attribution rules](https://docs.cloud.google.com/translate/attribution)
+for the action, displayed results, and app help/disclosures. Do not extract
+or redistribute its managed models as open weights.
+
+Before suggesting release, prepare an isolated QA build: expose a separate setup
+action with language pair and size disclosure; download on explicit approval
+only, check downloaded model state separately, and never download from OCR or
+Translate. Use a visible missing-model state, explicit `bn → en` and
+`en → bn` selection, and isolated preview result. After setup restart with
+network connections blocked, compare original OCR text and stored/exported
+bytes before and after success or failure, log cold start, elapsed time and
+memory, then repeat with the model missing. Compare SDK traffic with an
+unchanged baseline both during and after setup, without real-document data.
+
+Synthetic fixture examples for both directions:
+- “ফি ১২.৫০ টাকা; এটি পরিশোধ করবেন না।” / “Fee: ১২.৫০ taka; do not pay it.” Preserve the amount verbatim and retain negation.
+- “Bring the receipt on 2030-04-12.” / “২০৩০ সালের ১২ এপ্রিল রসিদ আনুন।” Treat the original date token as protected, not a reformatted match.
+- “Reference DEMO-5X stays unchanged.” / “রেফারেন্স DEMO-5X অপরিবর্তিত থাকবে।” Protected reference must remain literal.
+- Uncertain OCR (“রসিদ [অস্পষ্ট]”) must stay source-only or be flagged as uncertain.
+
+The legacy Android button named “Translate” only reformatted whitespace and
+appended explanatory text to the editable OCR field. It is now a line-format
+preview with explicit copy; it never replaces the OCR field, and no translation
+button or result is presented until a real route passes the gates.

@@ -92,7 +92,7 @@ public class OcrActivity extends AppCompatActivity {
         findViewById(R.id.btn_ocr_copy).setOnClickListener(v -> copyText());
         findViewById(R.id.btn_ocr_clear).setOnClickListener(v -> { etOcrResult.setText(""); tvWordCount.setText("0 শব্দ"); tvOcrStatus.setText("টেক্সট পরিষ্কার করা হয়েছে"); });
         btnHighlightSearch.setOnClickListener(v -> searchInResult());
-        findViewById(R.id.btn_ocr_translate).setOnClickListener(v -> translateAndFormatText());
+        findViewById(R.id.btn_ocr_format_preview).setOnClickListener(v -> showFormatPreview());
         findViewById(R.id.btn_ocr_qr).setOnClickListener(v -> generateQrFromText());
         findViewById(R.id.btn_ocr_scan_qr).setOnClickListener(v -> scanQrFromPreview());
         findViewById(R.id.btn_ocr_qr_history).setOnClickListener(v -> showQrHistoryDialog());
@@ -102,19 +102,23 @@ public class OcrActivity extends AppCompatActivity {
         findViewById(R.id.btn_ocr_save_pdf).setOnClickListener(v -> savePdf());
     }
 
-    private void translateAndFormatText() {
-        String text = etOcrResult.getText().toString().trim();
-        if (text.isEmpty()) {
-            Toast.makeText(this, "অনুবাদ ও ফরম্যাটের জন্য আগে টেক্সট লিখুন বা স্ক্যান করুন", Toast.LENGTH_SHORT).show();
+    private void showFormatPreview() {
+        String source = etOcrResult.getText().toString();
+        if (source.trim().isEmpty()) {
+            Toast.makeText(this, "আগে টেক্সট লিখুন বা স্ক্যান করুন", Toast.LENGTH_SHORT).show();
             return;
         }
-        String cleaned = text.replaceAll("[ \\t]+", " ").replaceAll("\\n{3,}", "\n\n").trim();
-        int words = cleaned.split("\\s+").length;
-        String summary = cleaned + "\n\n--- [camlab সারাংশ ও অনুবাদ সহায়িকা] ---\n"
-                + "• মোট শব্দ: " + words + "টি\n"
-                + "• স্ট্যাটাস: লাইন ও স্পেসিং অটো-ফরম্যাট সম্পন্ন ✓";
-        etOcrResult.setText(summary);
-        tvOcrStatus.setText("🌐 অফলাইন ফরম্যাট ও সারাংশ যোগ করা হয়েছে!");
+        // The optional preview never writes into the OCR field or export source.
+        String formatted = OcrFormatting.preview(source);
+        new AlertDialog.Builder(this).setTitle("লাইন বিন্যাস · অনুবাদ নয়")
+                .setMessage(formatted)
+                .setNegativeButton("বন্ধ", null)
+                .setPositiveButton("কপি", (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Formatted OCR copy", formatted));
+                    }
+                }).show();
     }
 
     private void scanQrFromPreview() {

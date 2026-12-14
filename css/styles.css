@@ -5354,3 +5354,22 @@ body.in-select-mode .cs-tabbar {
     outline-offset: 4px;
     border-radius: 4px;
 }
+
+
+.camlab-paper-cleanup-preview { position: relative; width: fit-content; max-width: 100%; margin-inline: auto; }
+.camlab-paper-cleanup-preview canvas:not([hidden]) {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    margin-inline: auto;
+}
+.camlab-paper-cleanup-preview canvas.manual-shadow { touch-action: none; cursor: crosshair; }
+.camlab-paper-cleanup-selection {
+    position: absolute;
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 2px dashed #2563eb;
+    box-shadow: 0 0 0 1px #fff;
+}
+#camlab-paper-manual input { width: 4.5rem; }

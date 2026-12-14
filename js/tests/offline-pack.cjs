@@ -468,6 +468,88 @@ assert raw.decode('utf-16') == sys.argv[2]
             await page.waitForFunction(text => document.getElementById('reader-pdf-note-status').textContent.includes(text), expected);
         }
         console.log('Cold offline PDF notes: native Unicode annotation on selected page, unchanged source and extractable text, invalid page, malformed, encrypted and signed-marker files refused.');
+        // Real review dialog: selection, shade-only changes, PNG copy, undo and refusal.
+        await page.locator('#btn-reader-close').click();
+        const repairSource = await page.evaluate(async () => {
+            await document.fonts.load('bold 37px "Noto Sans Bengali"', 'বাংলা দলিল');
+            const c = document.createElement('canvas');
+            c.width = 640; c.height = 400;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#f8f8f8'; ctx.fillRect(0, 0, 640, 400);
+            ctx.fillStyle = '#b2b2b2'; ctx.fillRect(55, 55, 390, 250);
+            ctx.fillStyle = '#262626'; ctx.font = 'bold 37px "Noto Sans Bengali"';
+            ctx.fillText('বাংলা দলিল', 100, 143);
+            ctx.fillStyle = '#914231'; ctx.fillRect(270, 166, 95, 43);
+            ctx.fillStyle = '#9c9c9c'; ctx.fillRect(92, 236, 212, 2);
+            ctx.fillStyle = '#b87352'; ctx.fillRect(454, 55, 175, 250);
+            const file = c.toDataURL();
+            const doc = { id: 'repair-manual', title: 'Manual repair fixture', pages: [file], pageCount: 1,
+                thumbnail: file, category: 'All Docs', pageOcr: ['বাংলা দলিল'] };
+            csEngine.documents.unshift(doc);
+            if (!await csEngine.saveToStorage()) throw new Error('Failed to save baseline.');
+            openDocumentDetail(doc.id, true);
+            return file;
+        });
+        await page.locator('#btn-smart-eraser-clean').evaluate(button => button.click());
+        await page.locator('#camlab-paper-cleanup-mode').selectOption('manual_shadow');
+        const repairCanvas = page.locator('#camlab-paper-cleanup canvas');
+        const repairApply = page.locator('#camlab-paper-manual-apply');
+        const repairDownload = page.locator('#camlab-paper-cleanup-download');
+        await repairCanvas.waitFor({ state: 'visible' });
+        assert.ok(await repairDownload.isDisabled());
+        const basePixels = await repairCanvas.evaluate(c => c.toDataURL());
+        const box = await repairCanvas.boundingBox();
+        await page.mouse.move(box.x + box.width * .1, box.y + box.height * .15);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * .68, box.y + box.height * .74, { steps: 8 });
+        await page.mouse.up();
+        assert.match(await page.locator('#camlab-paper-manual [data-edge="l"]').inputValue(), /^10\./);
+        await repairApply.click();
+        await page.locator('#camlab-paper-cleanup-download:enabled').waitFor();
+        const [repair] = await Promise.all([page.waitForEvent('download'), repairDownload.click()]);
+        assert.match(repair.suggestedFilename(), /manual_shadow\.png$/);
+        const repairBytes = fs.readFileSync(await repair.path());
+        const checks = await page.evaluate(async ({ before, after }) => {
+            const read = async source => {
+                const image = await loadImageAsync(source);
+                const c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(image, 0, 0);
+                return ctx.getImageData(0, 0, c.width, c.height).data;
+            };
+            const a = await read(before), b = await read(after);
+            let changed = 0, protectedChanges = 0, protectedCount = 0;
+            for (let i = 0; i < a.length; i += 4) {
+                const x = (i / 4) % 640, y = Math.floor(i / 4 / 640);
+                const low = Math.min(a[i], a[i+1], a[i+2]), high = Math.max(a[i], a[i+1], a[i+2]);
+                const protectedPixel = low < 165 || high - low > 10 || x < 63 || x > 435 || y < 59 || y > 296;
+                const differ = [0, 1, 2, 3].some(channel => a[i+channel] !== b[i+channel]);
+                if (protectedPixel) { protectedCount++; if (differ) protectedChanges++; }
+                if (differ) changed++;
+            }
+            return { changed, protectedChanges, protectedCount, paperBefore: a[(100*640+410)*4], paperAfter: b[(100*640+410)*4] };
+        }, { before: repairSource, after: 'data:image/png;base64,' + repairBytes.toString('base64') });
+        assert.ok(checks.changed > 35000 && checks.paperAfter - checks.paperBefore >= 32, JSON.stringify(checks));
+        assert.ok(checks.protectedCount > 160000);
+        assert.equal(checks.protectedChanges, 0);
+        await page.locator('#camlab-paper-manual-undo').click();
+        assert.equal(await repairCanvas.evaluate(c => c.toDataURL()), basePixels);
+        for (const [edge, value] of [['l','73'],['t','18'],['r','96'],['b','68']]) {
+            await page.locator('#camlab-paper-manual [data-edge="' + edge + '"]').fill(value);
+        }
+        await repairApply.click();
+        assert.match(await page.locator('#camlab-paper-cleanup-status').innerText(), /অনুমান করে ভরা হয়নি/);
+        assert.ok(await repairDownload.isDisabled());
+        assert.equal(await repairCanvas.evaluate(c => c.toDataURL()), basePixels);
+        await page.locator('#camlab-paper-cleanup').getByRole('button',{name:'বন্ধ করুন'}).click();
+        await page.reload();
+        await page.waitForFunction(() => csEngine.documents.some(d => d.id === 'repair-manual'));
+        const untouched = await page.evaluate(() => {
+            const d = csEngine.documents.find(row => row.id === 'repair-manual');
+            return [d.pages[0], d.pageOcr[0]];
+        });
+        assert.deepEqual(untouched, [repairSource, 'বাংলা দলিল']);
+        console.log('Cold offline manual shadow copy: shade lightened without altering dark Bengali ink, red stamp, pencil or outside pixels; undo and opaque-area refusal verified.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

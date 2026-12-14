@@ -189,7 +189,7 @@
             android:background="@drawable/bg_btn_outline" />
     </LinearLayout>
 
-    <!-- Translate & QR Tools + History Strip -->
+    <!-- Line formatting & QR Tools + History Strip -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -199,12 +199,12 @@
         android:paddingBottom="6dp">
 
         <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btn_ocr_translate"
+            android:id="@+id/btn_ocr_format_preview"
             android:layout_width="0dp"
             android:layout_height="36dp"
             android:layout_weight="0.9"
             android:layout_marginEnd="4dp"
-            android:text="🌐 অনুবাদ"
+            android:text="লাইন বিন্যাস"
             android:textAllCaps="false"
             android:textSize="11sp"
             android:textColor="@color/cl_ink"

@@ -1,0 +1,15 @@
+# Offline object detection on Windows
+In **Count**, select **Local ONNX model**, then one supported category and **AI Count**. Manual pins and correction do not require a model. The old contrast/connected-component routine is not used for AI results.
+
+## Optional, user-supplied model
+Manually obtain [SSD-MobileNetV1 opset 12](https://huggingface.co/onnxmodelzoo/ssd_mobilenet_v1_12) from the ONNX Model Zoo. Select the original FP32 graph file `ssd_mobilenet_v1_12.onnx`, not a quantized variant. The application never downloads anything and does not send images, model results or telemetry from this workflow. It checks exact file length (29,461,455 bytes, 28.10 MiB) and SHA-256 `b8fba5e404077d4048d27fcd1667e85e27e192eb9bf51e696c46a3acd7d21058` before creating a CPU inference session. The publisher model card marks it Apache-2.0; neither model weights nor images are redistributed with Cam Lab. Reassess upstream checkpoint-specific notices before bundling weights.
+
+The supported sparse COCO IDs are person 1, bicycle 2, car 3, cat 17, dog 18, bottle 44, cup 47, chair 62 and remote control 75. Only one selected class is counted. The oriented preview is reduced to a maximum side of 640 pixels (aspect preserved); transparent pixels composite onto white. No float normalization is used: source RGB is uint8 NHWC, batch 1, with tensor name `inputs`. The pinned graph returns `detection_boxes`, `detection_classes`, `detection_scores` and `num_detections`. Scores are selection thresholds, not measured correctness probabilities. Default is 50%, adjustable down to 30% for review, which can admit false positives. Small, overlapping or occluded items can be missed. Manual review remains necessary. No tracking, arbitrary classes, or counting dense documents/small items is claimed. One model run at a time, two CPU intra-op threads, no persistent model session or image writes.
+
+## Reproduce real-checkpoint smoke test
+Use .NET 8 and optionally Python/Pillow for conversion. Download the [documentation sample of COCO validation image 39769](https://huggingface.co/datasets/huggingface/documentation-images/blob/main/coco_sample.png) independently. The tested PNG SHA-256 is `cf6f3c4befa148732c7453e0de5afab00f682427435fead2d88b07a9615cdac2`. See [COCO terms](https://cocodataset.org/dataset/termsofuse.htm): annotations and photo licenses differ. The individual Flickr photo license was not verified for redistribution, so no test photo or derived pixels are included.
+
+    python -c "from PIL import Image; open('cats.rgb','wb').write(Image.open('coco_sample.png').convert('RGB').tobytes())"
+    dotnet run --project desktop/tests/coco-object/CocoObjectSmoke.csproj -- ssd_mobilenet_v1_12.onnx cats.rgb
+
+This test cites two visibly distinct cats as ground truth, asserts both localizations at 30%, and records the default-threshold miss of the left cat. The second fixture is a generated blank raster and must return zero cats. Wrong-length and same-size wrong-SHA model files must be rejected. Other category accuracy and Windows interactive performance are not established by this test.

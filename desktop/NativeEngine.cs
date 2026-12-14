@@ -2428,7 +2428,7 @@ public static class NativeEngine
     /// Module 6: Offline connected-component centroid detector for counting discrete objects in an image.
     /// Returns normalized [0..1] object centroids ordered top-to-bottom, left-to-right.
     /// </summary>
-    public static List<PointF> CountObjects(Bitmap src)
+    internal static List<PointF> CountObjectsByContrast(Bitmap src)
     {
         var centroids = new List<PointF>();
         if (src == null || src.Width < 16 || src.Height < 16) return centroids;
