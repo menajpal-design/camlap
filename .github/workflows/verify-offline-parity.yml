@@ -115,6 +115,8 @@ jobs:
         run: sh android/tests/host/test-signature-ink.sh
       - name: Verify original OCR text is unchanged by formatting preview
         run: sh android/tests/host/test-ocr-formatting.sh
+      - name: Verify optional local object count input and model policy
+        run: sh android/tests/host/test-local-coco-count.sh
       - name: Verify searchable Android PDF output
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr fonts-noto-core fonts-dejavu-core fontconfig python3-venv

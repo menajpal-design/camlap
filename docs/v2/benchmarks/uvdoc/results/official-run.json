@@ -1,0 +1,54 @@
+{
+  "runtime": "1.21.1",
+  "threads": 2,
+  "init_ms": 200.68,
+  "grid_output": false,
+  "fixtures": [
+    {
+      "fixture": "flat",
+      "inference_ms": 234.6,
+      "output_shape": [
+        960,
+        720,
+        3
+      ]
+    },
+    {
+      "fixture": "flat_edge",
+      "inference_ms": 252.2,
+      "output_shape": [
+        960,
+        720,
+        3
+      ]
+    },
+    {
+      "fixture": "smooth",
+      "inference_ms": 282.0,
+      "output_shape": [
+        960,
+        720,
+        3
+      ]
+    },
+    {
+      "fixture": "crease",
+      "inference_ms": 224.6,
+      "output_shape": [
+        960,
+        720,
+        3
+      ]
+    },
+    {
+      "fixture": "occluded",
+      "inference_ms": 219.9,
+      "output_shape": [
+        960,
+        720,
+        3
+      ]
+    }
+  ],
+  "process_peak_rss_mib": 199.51
+}

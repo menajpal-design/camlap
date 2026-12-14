@@ -1,0 +1,8 @@
+54cab30dc2cf347b4f3d6971c833b1c3d84f5ef17280f1f6d15796bff20e63d6  uvdoc.onnx
+ebba5f4d5ea615af3f7fd70fc310636fbb2bbd1f566ac0a23d98dd412de50051  wheels/flatbuffers-25.2.10-py2.py3-none-any.whl
+4f3fb5cc4e2898ac5312a7dc03a65133dd2abf9a5e520e69afb880a7251ec97a  wheels/onnx-1.17.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+2742935d6610fe0f58e1995018d9db7e8239d0201d9ebbdb7964a61386b5390a  wheels/onnxruntime-1.21.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+63848923da3325e1bf7e9003d680ce6e14b07e55d0473253a690c3a8b8fd6e61  wheels/protobuf-5.29.5-cp38-abi3-manylinux2014_x86_64.whl
+d870a377322c3053fb97432d548423f165dd15e2af232947592fc07b0d2f3639  ort/ort-wasm-simd-threaded.mjs
+1bf0b9ed7ad025cf9ca88ce6da29e54df3f128a169f8241d71823e81f078d578  ort/ort-wasm-simd-threaded.wasm
+6c5e8696a7993c8af6bbf7666a8acf7f3179165939d9dba459506a59c178061a  ort/ort.min.js

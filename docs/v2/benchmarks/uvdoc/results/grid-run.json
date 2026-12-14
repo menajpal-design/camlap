@@ -1,0 +1,124 @@
+{
+  "runtime": "1.21.1",
+  "threads": 2,
+  "init_ms": 70.74,
+  "grid_output": true,
+  "fixtures": [
+    {
+      "fixture": "flat",
+      "inference_ms": 306.1,
+      "output_shape": [
+        960,
+        720,
+        3
+      ],
+      "nonpositive_grid_cells_pct": 0.0,
+      "oob_samples_pct": 0.0,
+      "jacobian_p01_median_p99": [
+        0.6525105118751526,
+        0.7810770273208618,
+        0.8351250410079957
+      ],
+      "bilinear_reproduction_max_abs": 1.2875991128868947e-07,
+      "source_sample_bbox": [
+        49.167724609375,
+        47.834774017333984,
+        670.1541137695312,
+        918.0758666992188
+      ]
+    },
+    {
+      "fixture": "flat_edge",
+      "inference_ms": 258.7,
+      "output_shape": [
+        960,
+        720,
+        3
+      ],
+      "nonpositive_grid_cells_pct": 0.0,
+      "oob_samples_pct": 0.0,
+      "jacobian_p01_median_p99": [
+        0.6534464240074158,
+        0.7810391187667847,
+        0.833094346523285
+      ],
+      "bilinear_reproduction_max_abs": 1.3416888655637393e-07,
+      "source_sample_bbox": [
+        49.34977722167969,
+        47.93309020996094,
+        670.1503295898438,
+        918.0580444335938
+      ]
+    },
+    {
+      "fixture": "smooth",
+      "inference_ms": 216.8,
+      "output_shape": [
+        960,
+        720,
+        3
+      ],
+      "nonpositive_grid_cells_pct": 0.0,
+      "oob_samples_pct": 0.0,
+      "jacobian_p01_median_p99": [
+        0.6015653967857361,
+        0.7613770961761475,
+        0.8812997579574586
+      ],
+      "bilinear_reproduction_max_abs": 1.2855903774866562e-07,
+      "source_sample_bbox": [
+        50.058738708496094,
+        35.657798767089844,
+        670.7731323242188,
+        951.6319580078125
+      ]
+    },
+    {
+      "fixture": "crease",
+      "inference_ms": 254.5,
+      "output_shape": [
+        960,
+        720,
+        3
+      ],
+      "nonpositive_grid_cells_pct": 0.0,
+      "oob_samples_pct": 0.0,
+      "jacobian_p01_median_p99": [
+        0.6258362412452698,
+        0.7606806755065918,
+        0.8879700541496277
+      ],
+      "bilinear_reproduction_max_abs": 1.3323391179209665e-07,
+      "source_sample_bbox": [
+        49.827919006347656,
+        42.84223175048828,
+        670.929931640625,
+        951.9904174804688
+      ]
+    },
+    {
+      "fixture": "occluded",
+      "inference_ms": 273.5,
+      "output_shape": [
+        960,
+        720,
+        3
+      ],
+      "nonpositive_grid_cells_pct": 0.0,
+      "oob_samples_pct": 0.0,
+      "jacobian_p01_median_p99": [
+        0.6207483768463135,
+        0.7593784332275391,
+        0.9175664663314821
+      ],
+      "bilinear_reproduction_max_abs": 1.369738111822727e-07,
+      "source_sample_bbox": [
+        49.983055114746094,
+        41.51658630371094,
+        672.028564453125,
+        951.993408203125
+      ]
+    }
+  ],
+  "process_peak_rss_mib": 347.35
+}
