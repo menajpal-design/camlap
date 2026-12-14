@@ -47,3 +47,11 @@ Advanced reading-order and layout reconstruction, mixed/merged/borderless
 tables, genuine translation, learned restoration and object detection/counting,
 heterogeneous scans and hardware acceptance. The [translation evaluation](TRANSLATION-EVALUATION.md)
 is a shortlist and release-gate plan, not proof of a working language pack.
+
+## Follow-up: Web Excel and Windows editable Word
+
+Web now offers a separate offline ruled-table OCR action. It verifies complete visible row and column rules for one upright, tightly cropped table; ambiguous, borderless, visibly skewed and partially merged inputs are rejected. A universal grid parser is not claimed. Recognized Bengali/English values and intentional blanks are presented for review before export. XLSX cells are genuine editable strings with inert formula-like text. A cold-offline browser test drives actual upload and review and verifies the download with independent OpenPyXL.
+
+Windows now supports editable DOCX from a selected contiguous range in current editor order. It uses real Bengali/English Tesseract TSV grouping, preserves recognized paragraphs, line breaks and source-page breaks, and provides a per-page text review. It never overwrites the source or invents text for a blank page. Existing OCR Studio's edited text can still be exported without rerunning OCR. See [Windows DOCX test and constraints](../../desktop/tests/ocr-layout/README.md). Exact visual layout, typography, photos and multicolumn reading order are outside this slice.
+
+Android batch-image import now shares the same complete set of eight EXIF transforms as the HD path, including reflected and transposed scans. It scales the bounded decode before rotation/mirroring and reads the input without changing it. Host policy tests cover all eight orientations and bounded geometry; actual handset frame-rate and camera behavior are not claimed.

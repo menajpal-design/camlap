@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(NativeTessSmoke)' == 'true'">$(DefineConstants);NATIVE_TESS_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../OcrLayoutPage.cs" Link="OcrLayoutPage.cs" />
+    <Compile Include="../../OcrOfficeExporter.cs" Link="OcrOfficeExporter.cs" />
+    <Compile Include="../../RuledTableGrid.cs" Link="RuledTableGrid.cs" />
+    <PackageReference Include="Tesseract" Version="5.2.0" Condition="'$(NativeTessSmoke)' == 'true'" />
+  </ItemGroup>
+</Project>

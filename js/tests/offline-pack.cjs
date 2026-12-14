@@ -550,6 +550,66 @@ assert raw.decode('utf-16') == sys.argv[2]
         });
         assert.deepEqual(untouched, [repairSource, 'বাংলা দলিল']);
         console.log('Cold offline manual shadow copy: shade lightened without altering dark Bengali ink, red stamp, pencil or outside pixels; undo and opaque-area refusal verified.');
+        const previousDocuments = await page.evaluate(() => JSON.stringify(csEngine.documents));
+        const tableFixtures = await page.evaluate(async () => {
+            await document.fonts.load('bold 45px "Noto Sans Bengali"', 'বাংলা লেখা');
+            const make = mode => {
+                const c = document.createElement('canvas'); c.width = 1010; c.height = 430;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+                if (mode === 'skew') { ctx.translate(505, 215); ctx.rotate(.045); ctx.translate(-505, -215); }
+                ctx.fillStyle = '#151515';
+                if (mode !== 'borderless') {
+                    for (const x of [55, 355, 655, 955]) {
+                        if (mode === 'merged' && x === 355) ctx.fillRect(x, 150, 4, 240);
+                        else ctx.fillRect(x, 30, 4, 364);
+                    }
+                    for (const y of [30, 150, 270, 390]) ctx.fillRect(55, y, 904, 4);
+                }
+                const rows = [['বাংলা লেখা', 'Invoice', 'Total'], ['Order', '', '750'], ['Notes', 'Phone', 'End']];
+                for (const [r, row] of rows.entries()) for (const [col, value] of row.entries()) {
+                    ctx.font = col === 0 && r === 0 ? 'bold 45px "Noto Sans Bengali"' : 'bold 45px sans-serif';
+                    ctx.fillText(value, 85 + col * 300, 106 + r * 120);
+                }
+                return c.toDataURL().split(',')[1];
+            };
+            return Object.fromEntries(['table','borderless','skew','merged'].map(mode => [mode, make(mode)]));
+        });
+        await page.locator('.cs-tab-item[data-screen="screen-tools"]').click();
+        await page.locator('[data-action="tool-table-ocr"]').click();
+        const tableFile = page.locator('#camlab-table-file');
+        const tableExport = page.locator('#camlab-table-xlsx');
+        for (const mode of ['borderless', 'skew', 'merged']) {
+            await tableFile.setInputFiles({ buffer: Buffer.from(tableFixtures[mode], 'base64'), name: mode+'.png', mimeType: 'image/png' });
+            await page.waitForFunction(() => document.getElementById('camlab-table-status').textContent.includes('রেখা পাওয়া যায়নি'));
+            assert.ok(await tableExport.isDisabled());
+        }
+        await tableFile.setInputFiles({ buffer: Buffer.from(tableFixtures.table, 'base64'), name: 'bilingual-table.png', mimeType: 'image/png' });
+        try { await page.locator('#camlab-table-xlsx:enabled').waitFor({ timeout: 90000 }); }
+        catch (error) { throw new Error(await page.locator('#camlab-table-status').innerText(), {cause: error}); }
+        assert.equal(await page.getByLabel('সেল A1', {exact:true}).inputValue(), 'বাংলা লেখা');
+        assert.equal(await page.getByLabel('সেল B1', {exact:true}).inputValue(), 'Invoice');
+        assert.equal(await page.getByLabel('সেল B2', {exact:true}).inputValue(), '');
+        assert.equal(await page.getByLabel('সেল C2', {exact:true}).inputValue(), '750');
+        await page.getByLabel('সেল C1', {exact:true}).fill('=2+2');
+        const [xlsxTable] = await Promise.all([page.waitForEvent('download'), tableExport.click()]);
+        const tablePath = path.join(tempDir, 'ruled.xlsx');
+        await xlsxTable.saveAs(tablePath);
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys
+from openpyxl import load_workbook
+ws = load_workbook(sys.argv[1]).active
+assert (ws.max_row, ws.max_column) == (3,3)
+assert ws['A1'].value == 'বাংলা লেখা', ws['A1'].value
+assert ws['B1'].value == 'Invoice'
+assert ws['C1'].value == '=2+2' and ws['C1'].data_type == 's'
+assert ws['A2'].value == 'Order'
+assert ws['B2'].value in (None, '')
+assert ws['C2'].value == '750'
+assert ws['B3'].value == 'Phone'
+`, tablePath], { stdio: 'inherit' });
+        assert.equal(await page.evaluate(() => JSON.stringify(csEngine.documents)), previousDocuments);
+        console.log('Cold offline ruled-grid OCR: Bengali + English cell values, interior blank, review edit, literal Excel formula text, and unsupported grids verified.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

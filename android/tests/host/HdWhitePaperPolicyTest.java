@@ -60,6 +60,16 @@ public final class HdWhitePaperPolicyTest {
         check(rotate - one == 48_000_000L, "Rotation must account for a second full bitmap");
         check(HdWhitePaperPolicy.workingBytes(Integer.MAX_VALUE, Integer.MAX_VALUE, 6) == Long.MAX_VALUE,
                 "Oversize dimensions must not overflow preflight");
+        check(ScanImageGeometry.sampleSize(640, 480, 1600) == 1, "Small camera frame must not downsample");
+        check(ScanImageGeometry.sampleSize(4032, 3024, 1600) == 2, "Typical JPEG decode bound");
+        check(ScanImageGeometry.sampleSize(6400, 6400, 4000) == 2, "Decoded pixel budget");
+        check(ScanImageGeometry.sampleSize(Integer.MAX_VALUE, Integer.MAX_VALUE, 1600) > 1,
+                "Oversize dimension arithmetic overflow");
+        check(Arrays.equals(ScanImageGeometry.resized(4032, 3024, 1600), new int[]{1600, 1200})
+                && Arrays.equals(ScanImageGeometry.resized(3024, 4032, 1600), new int[]{1200, 1600}),
+                "Preview limit must be independent of stored orientation");
+        check(ScanImageGeometry.normalize(0) == 1 && ScanImageGeometry.normalize(9) == 1,
+                "Invalid EXIF fallback");
         int[] symbols = {1, 2, 3, 4, 5, 6};
         int[][] expected = {
             {1, 2, 3, 4, 5, 6}, {3, 2, 1, 6, 5, 4}, {6, 5, 4, 3, 2, 1}, {4, 5, 6, 1, 2, 3},
@@ -82,7 +92,7 @@ public final class HdWhitePaperPolicyTest {
         g.fillRect(1500, 600, 280, 125);
         g.dispose();
         byte[] source = jpeg(image);
-        byte[] untouched = source.clone();
+        byte[] untouched = java.security.MessageDigest.getInstance("SHA-256").digest(source);
         BufferedImage full = ImageIO.read(new ByteArrayInputStream(source));
         BufferedImage sample = new BufferedImage(680, 510, BufferedImage.TYPE_INT_RGB);
         Graphics2D scale = sample.createGraphics();
@@ -101,7 +111,7 @@ public final class HdWhitePaperPolicyTest {
         byte[] edited = jpeg(full);
         BufferedImage output = ImageIO.read(new ByteArrayInputStream(edited));
         check(output.getWidth() == w && output.getHeight() == h, "Output resolution changed");
-        check(Arrays.equals(source, untouched) && !Arrays.equals(edited, source), "Input mutated or filter absent");
+        check(Arrays.equals(java.security.MessageDigest.getInstance("SHA-256").digest(source), untouched) && !Arrays.equals(edited, source), "Input mutated or filter absent");
         check(luma(output.getRGB(200, 1000)) > beforeShadow + 55, "Real paper shadow was not lifted");
         check(luma(output.getRGB(350, 310)) < 80, "Ink washed out");
         int stamp = output.getRGB(1550, 650);

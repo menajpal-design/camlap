@@ -103,6 +103,7 @@
     }
     const api = {
         word, wordPages,
+        excelRows: sheet,
         excel: text => sheet(linesOf(text).map(line => line.split('\t'))),
         mime: {
             docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

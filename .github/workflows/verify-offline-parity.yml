@@ -190,6 +190,16 @@ jobs:
           python desktop/tests/pdf-note/fixtures.py check $samples
       - name: Verify Windows object model input refusal without optional weights
         run: dotnet run --project desktop/tests/coco-object/CocoObjectSmoke.csproj --configuration Release -- --policy-only
+      - name: Verify native Windows Bengali and English DOCX layout
+        shell: pwsh
+        run: |
+          python -m pip install python-docx==1.2.0
+          $out = Join-Path $env:RUNNER_TEMP camlab-ocr-layout
+          New-Item -ItemType Directory $out | Out-Null
+          $result = Join-Path $out result.docx
+          Resolve-Path models/tessdata | Out-Null
+          dotnet run --project desktop/tests/ocr-layout/OcrLayoutSmoke.csproj --configuration Release -p:NativeTessSmoke=true -- $result desktop/tests/ocr-layout/fixtures/page1.png desktop/tests/ocr-layout/fixtures/page2.png models/tessdata
+          python desktop/tests/ocr-layout/fixtures.py check $out
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

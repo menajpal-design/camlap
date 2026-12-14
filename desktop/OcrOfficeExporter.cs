@@ -15,23 +15,46 @@ internal static class OcrOfficeExporter
     private static readonly XNamespace Word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly XNamespace Excel = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-    internal static void SaveDocx(string outputPath, string text)
+    internal static void SaveDocx(string outputPath, string text) =>
+        SaveLayoutDocx(outputPath, new[] { OcrLayoutPage.FromManualText(text) });
+
+    internal static void SaveLayoutDocx(string outputPath, IReadOnlyList<OcrLayoutPage> pages)
     {
-        var lines = GetLines(text);
+        if (pages.Count is < 1 or > OcrLayoutPage.MaxPages ||
+            pages.Sum(p => (long)p.ReviewText.Length) > OcrLayoutPage.MaxTextLength ||
+            !pages.Any(p => !string.IsNullOrWhiteSpace(p.ReviewText)))
+            throw new ArgumentException("Choose 1–12 pages with some recognized text (maximum 1,000,000 characters).");
         SavePackage(outputPath, archive =>
         {
             AddManifest(archive, ("/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"));
             AddRelationships(archive, "_rels/.rels", ("rId1", "officeDocument", "word/document.xml"));
-            var paragraphs = lines.Select(line =>
+            var document = new XElement(Word + "body");
+            for (int page = 0; page < pages.Count; page++)
             {
-                var segments = line.Split('\t').SelectMany((segment, index) => index == 0
-                    ? new[] { PreservedText(Word + "t", segment) }
-                    : new[] { new XElement(Word + "tab"), PreservedText(Word + "t", segment) });
-                return new XElement(Word + "p", new XElement(Word + "r", segments));
-            });
-            AddPart(archive, "word/document.xml", new XElement(Word + "document",
-                new XElement(Word + "body", paragraphs)));
-        });
+                var paragraphs = pages[page].Paragraphs;
+                if (paragraphs.Count == 0) paragraphs = new[] { Array.Empty<string>() };
+                for (int p = 0; p < paragraphs.Count; p++)
+                {
+                    var paragraph = new XElement(Word + "p");
+                    if (page > 0 && p == 0)
+                        paragraph.Add(new XElement(Word + "pPr", new XElement(Word + "pageBreakBefore")));
+                    var run = new XElement(Word + "r");
+                    foreach (string rawLine in paragraphs[p].SelectMany(GetLines))
+                    {
+                        if (run.HasElements) run.Add(new XElement(Word + "br"));
+                        string[] segments = rawLine.Split('\t');
+                        for (int i = 0; i < segments.Length; i++)
+                        {
+                            if (i > 0) run.Add(new XElement(Word + "tab"));
+                            run.Add(PreservedText(Word + "t", segments[i]));
+                        }
+                    }
+                    paragraph.Add(run);
+                    document.Add(paragraph);
+                }
+            }
+            AddPart(archive, "word/document.xml", new XElement(Word + "document", document));
+        }, overwrite: false);
     }
 
     internal static void SaveXlsx(string outputPath, string text)

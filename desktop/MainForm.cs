@@ -1176,6 +1176,18 @@ public sealed partial class MainForm : Form
         quickEditRow.Controls.AddRange(new Control[] { btnAutoCrop, btnRot, btnBookSplit, btnEraser, btnDupPage, btnApplyAll });
         enhFlow.Controls.Add(quickEditRow);
 
+        var btnLayout = CreateOutlineButton("Word OCR • বাছাই করা পৃষ্ঠা", 252);
+        btnLayout.Click += async (_, _) =>
+        {
+            if (_docFilteredPages.Count == 0) { MessageBox.Show(this, "প্রথমে একটি পেজ যোগ করুন।", "camlab"); return; }
+            string previousLabel = btnLayout.Text;
+            btnLayout.Text = "Word OCR চলছে…";
+            btnLayout.Enabled = false;
+            try { await OpenLayoutDocx(); }
+            finally { if (!btnLayout.IsDisposed) { btnLayout.Text = previousLabel; btnLayout.Enabled = true; } }
+        };
+        enhFlow.Controls.Add(btnLayout);
+
         enhFlow.Controls.Add(CreateFieldLabel("✨ AI পুনরুদ্ধার ও সুরক্ষা:"));
         var aiEditRow = new FlowLayoutPanel { Width = 256, AutoSize = true, Margin = new Padding(0, 2, 0, 4) };
         var btnAiSuper = CreateOutlineButton("🌟 AI সুপার", 122);

@@ -4670,6 +4670,9 @@ function setupToolsHub() {
                 case 'tool-to-word':
                     void exportDocumentOffice('Word', activeDoc);
                     break;
+                case 'tool-table-ocr':
+                    CamLabTableOcr.open();
+                    break;
                 case 'tool-to-excel':
                     void exportDocumentOffice('Excel', activeDoc);
                     break;

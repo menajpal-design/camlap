@@ -13,7 +13,12 @@ class OCREngine {
         return this._recognizePages(canvases, lang, onProgress, true);
     }
 
-    async _recognizePages(canvases, lang, onProgress, layout) {
+    async recognizeCells(canvases, signal, onProgress) {
+        return this._recognizePages(canvases, 'ben+eng', onProgress, false, signal);
+    }
+
+    async _recognizePages(canvases, lang, onProgress, layout, cellSignal = null) {
+        cellSignal?.throwIfAborted();
         if (!canvases.length) return [];
         if (typeof Tesseract === 'undefined') {
             throw new Error('OCR runtime unavailable');
@@ -25,6 +30,8 @@ class OCREngine {
         let rejectStartup;
         const startupFailed = new Promise((_, reject) => { rejectStartup = reject; });
         let pageIndex = 0;
+        const aborted = () => rejectStartup(cellSignal.reason);
+        cellSignal?.addEventListener('abort', aborted, { once: true });
         try {
             onProgress?.({ status: 'initializing', progress: 0, pageIndex: 0 });
             const offlineRuntime = globalThis.CamLabOffline?.ocrPaths() || {};
@@ -55,16 +62,18 @@ class OCREngine {
 
             // Automatic layout segmentation, not the default single text block.
             if (layout) await worker.setParameters({ tessedit_pageseg_mode: '3' });
+            if (cellSignal) await Promise.race([worker.setParameters({ tessedit_pageseg_mode: '6' }), startupFailed]);
             const pages = [];
             for (pageIndex = 0; pageIndex < canvases.length; pageIndex++) {
+                cellSignal?.throwIfAborted();
                 const entry = canvases[pageIndex];
                 const canvas = typeof entry === 'function' ? await entry() : entry;
                 try {
                     const { data } = layout
                         ? await worker.recognize(canvas, {}, { text: true, hocr: true })
-                        : await worker.recognize(canvas);
+                        : await Promise.race([worker.recognize(canvas), startupFailed]);
                     const text = (data.text || '').trim();
-                    pages.push({ text, paragraphs: layout ? OCREngine.readParagraphs(data.hocr, text) : null });
+                    pages.push({ text, confidence: data.confidence, paragraphs: layout ? OCREngine.readParagraphs(data.hocr, text) : null });
                 } finally {
                     // Factory-created canvases belong to this worker job; release one before decoding the next.
                     if (typeof entry === 'function') canvas.width = canvas.height = 0;
@@ -74,6 +83,7 @@ class OCREngine {
             return pages;
         } finally {
             clearTimeout(startupTimer);
+            cellSignal?.removeEventListener('abort', aborted);
             abandonStartup = true;
             if (worker) await worker.terminate();
         }

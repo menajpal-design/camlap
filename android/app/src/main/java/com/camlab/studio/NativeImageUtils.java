@@ -86,53 +86,54 @@ public final class NativeImageUtils {
      * Load image safely from Uri with EXIF orientation applied and OOM protection.
      */
     public static Bitmap loadBitmapSafe(Context ctx, Uri uri, int maxDim) {
+        Bitmap owned = null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
+                if (is == null) return null;
                 BitmapFactory.decodeStream(is, null, bounds);
             }
-
-            int sample = 1;
-            int w = bounds.outWidth;
-            int h = bounds.outHeight;
-            while ((w / sample) > maxDim * 2 || (h / sample) > maxDim * 2) {
-                sample *= 2;
-            }
-
             BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inSampleSize = sample;
+            opts.inSampleSize = ScanImageGeometry.sampleSize(bounds.outWidth, bounds.outHeight, maxDim);
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            Bitmap decoded;
-            try (InputStream is2 = ctx.getContentResolver().openInputStream(uri)) {
-                decoded = BitmapFactory.decodeStream(is2, null, opts);
+            opts.inScaled = false;
+            try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
+                if (is == null) return null;
+                owned = BitmapFactory.decodeStream(is, null, opts);
             }
-            if (decoded == null) return null;
+            if (owned == null) return null;
 
-            int rotDeg = 0;
+            // Scale before EXIF correction: the extra transform allocation is never larger than the preview.
+            int[] size = ScanImageGeometry.resized(owned.getWidth(), owned.getHeight(), maxDim);
+            if (size[0] != owned.getWidth() || size[1] != owned.getHeight()) {
+                Bitmap reduced = Bitmap.createScaledBitmap(owned, size[0], size[1], true);
+                if (reduced != owned) owned.recycle();
+                owned = reduced;
+            }
+            int orientation = ExifInterface.ORIENTATION_NORMAL;
             try (InputStream exifStream = ctx.getContentResolver().openInputStream(uri)) {
                 if (exifStream != null) {
-                    ExifInterface exif = new ExifInterface(exifStream);
-                    int orient = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-                    if (orient == ExifInterface.ORIENTATION_ROTATE_90) rotDeg = 90;
-                    else if (orient == ExifInterface.ORIENTATION_ROTATE_180) rotDeg = 180;
-                    else if (orient == ExifInterface.ORIENTATION_ROTATE_270) rotDeg = 270;
+                    orientation = ScanImageGeometry.normalize(new ExifInterface(exifStream)
+                            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) { /* Formats without EXIF keep the decoded pixel orientation. */ }
 
-            if (rotDeg != 0) {
-                decoded = rotateBitmap(decoded, rotDeg);
+            if (orientation != ExifInterface.ORIENTATION_NORMAL) {
+                int[] m = ScanImageGeometry.matrix(orientation);
+                Matrix matrix = new Matrix();
+                matrix.setValues(new float[]{m[0], m[1], 0, m[2], m[3], 0, 0, 0, 1});
+                Bitmap oriented = Bitmap.createBitmap(owned, 0, 0, owned.getWidth(), owned.getHeight(), matrix, false);
+                if (oriented != owned) owned.recycle();
+                owned = oriented;
             }
-
-            if (Math.max(decoded.getWidth(), decoded.getHeight()) > maxDim) {
-                float scale = (float) maxDim / Math.max(decoded.getWidth(), decoded.getHeight());
-                int nw = Math.max(1, Math.round(decoded.getWidth() * scale));
-                int nh = Math.max(1, Math.round(decoded.getHeight() * scale));
-                decoded = Bitmap.createScaledBitmap(decoded, nw, nh, true);
-            }
-            return decoded;
-        } catch (Exception e) {
+            Bitmap result = owned;
+            owned = null;
+            return result;
+        } catch (Exception | OutOfMemoryError e) {
             return null;
+        } finally {
+            if (owned != null) owned.recycle();
         }
     }
 

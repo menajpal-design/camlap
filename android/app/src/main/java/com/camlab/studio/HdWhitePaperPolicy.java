@@ -36,27 +36,14 @@ final class HdWhitePaperPolicy {
     }
 
     static int outputWidth(int width, int height, int orientation) {
-        return orientation >= 5 && orientation <= 8 ? height : width;
+        return ScanImageGeometry.swapsAxes(orientation) ? height : width;
     }
 
     static int outputHeight(int width, int height, int orientation) {
-        return orientation >= 5 && orientation <= 8 ? width : height;
+        return ScanImageGeometry.swapsAxes(orientation) ? width : height;
     }
 
-    /** EXIF rotation/reflection A,B,C,D before translation to bounding-box origin. */
-    static int[] orientationMatrix(int orientation) {
-        switch (orientation) {
-            case 1: return new int[]{1, 0, 0, 1};
-            case 2: return new int[]{-1, 0, 0, 1};
-            case 3: return new int[]{-1, 0, 0, -1};
-            case 4: return new int[]{1, 0, 0, -1};
-            case 5: return new int[]{0, 1, 1, 0};
-            case 6: return new int[]{0, -1, 1, 0};
-            case 7: return new int[]{0, -1, -1, 0};
-            case 8: return new int[]{0, 1, -1, 0};
-            default: throw new IllegalArgumentException("Unsupported EXIF orientation");
-        }
-    }
+    static int[] orientationMatrix(int orientation) { return ScanImageGeometry.matrix(orientation); }
 
     interface Pixels {
         void readRow(int y, int[] row);
