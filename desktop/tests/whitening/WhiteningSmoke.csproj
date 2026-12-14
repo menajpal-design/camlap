@@ -10,9 +10,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../DocumentWhitening.cs" Link="DocumentWhitening.cs" />
+    <Compile Include="../../OriginalImageHeader.cs" Link="OriginalImageHeader.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(WhiteningWindowsTests)' == 'true'">
     <Compile Include="../../DocumentWhiteningBitmap.cs" Link="DocumentWhiteningBitmap.cs" />
+    <Compile Include="../../OriginalResolutionImageExport.cs" Link="OriginalResolutionImageExport.cs" />
     <Compile Include="../../NativeEngine.cs" Link="NativeEngine.cs" />
     <Compile Include="../../AiDocDetector.cs" Link="AiDocDetector.cs" />
     <PackageReference Include="QRCoder" Version="1.6.0" />

@@ -633,7 +633,7 @@
                             <button type="button" id="btn-add-textbox" class="cs-icon-btn" style="background:#0f172a; color:#fff; white-space:nowrap;">🔤 টেক্সট বসান</button>
                         </div>
                         <div style="display:flex; gap:8px; margin-top:10px;">
-                            <button type="button" id="btn-smart-eraser-clean" class="cs-icon-btn" style="flex:1; justify-content:center; background:#f59e0b; color:#fff; border-color:#f59e0b; font-weight:700;">🧹 স্মার্ট ইরেজার (দাগ ও ছায়া পরিষ্কার)</button>
+                            <button type="button" id="btn-smart-eraser-clean" class="cs-icon-btn" style="flex:1; justify-content:center; background:#f59e0b; color:#fff; border-color:#f59e0b; font-weight:700;">📄 পেজের ছায়া কমান (আলাদা কপি)</button>
                         </div>
                         <div class="cs-ai-clean-grid" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;">
                             <button type="button" id="btn-erase-handwriting" class="cs-icon-btn" style="justify-content:center; font-size:0.76rem; padding:8px 6px;" title="প্রশ্নপত্র থেকে নীল/লাল/সবুজ হাতের লেখা মুছে সাদা করুন">📝 লেখা মোছা</button>
@@ -922,6 +922,9 @@
                             <div class="cs-tool-icon q-cyan">📺</div>
                             <span class="cs-tool-name">মোয়ারে রিমুভ</span>
                         </div>
+                        <button type="button" class="cs-icon-btn" id="camlab-hd-open" style="min-height:54px;justify-content:center;">
+                            পূর্ণ রেজোলিউশন PNG
+                        </button>
                         <div class="cs-tool-item" data-action="tool-hd-restore">
                             <div class="cs-tool-icon q-indigo">✨</div>
                             <span class="cs-tool-name">HD রিস্টোর</span>
@@ -1984,12 +1987,34 @@
         </div>
     </div>
 
+    <dialog id="camlab-hd-dialog" aria-labelledby="camlab-hd-title"
+        style="width:min(90vw,460px);max-height:86vh;border:1px solid #cbd5e1;border-radius:16px;padding:20px;background:white;color:#0f172a;">
+        <h3 id="camlab-hd-title" style="margin:0;">পূর্ণ রেজোলিউশন PNG</h3>
+        <p>একটি স্থির JPEG বা PNG থেকে আলাদা কপি। ২৫ MiB, ১২.৫ MP, এবং যেকোনো পাশে সর্বোচ্চ ৮১৯২ px।</p>
+        <p style="font-size:0.86rem;">ছবি কাটা বা ছোট করা হয় না। JPEG-এর প্রদর্শিত ওরিয়েন্টেশন রাখা হয়।
+            নতুন PNG-তে স্বচ্ছতা থাকে, তবে মূল ফাইলের মেটাডেটা থাকে না। মূল ফাইল বা লাইব্রেরি বদলায় না।</p>
+        <label for="camlab-hd-file" style="display:block; margin-top:8px;">লোকাল ছবি বাছুন</label>
+        <input type="file" id="camlab-hd-file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" style="max-width:100%;">
+        <label for="camlab-hd-filter" style="display:block;margin-top:10px;">ফিল্টার</label>
+        <select id="camlab-hd-filter" class="cs-select-clean">
+            <option value="magic" selected>ম্যাজিক কালার</option>
+            <option value="paper_soft">নরম সাদা</option>
+            <option value="original">ফিল্টার ছাড়া PNG কপি</option>
+        </select>
+        <p id="camlab-hd-status" role="status" aria-live="polite" style="min-height:2.5em;">একটি স্থির JPEG বা PNG বেছে নিন।</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="camlab-hd-download" class="cs-icon-btn cs-btn-teal-solid" disabled>PNG ডাউনলোড</button>
+            <button type="button" id="camlab-hd-close" class="cs-icon-btn">বন্ধ করুন</button>
+        </div>
+    </dialog>
+
     <!-- Scripts -->
     <script src="js/qr_real.js"></script>
     <script src="js/suits.js"></script>
     <script src="js/ai_doc_detector.js"></script>
     <script src="js/document_whitening.js"></script>
     <script src="js/image_processor.js"></script>
+    <script src="js/paper_cleanup.js"></script>
     <script src="js/library_storage.js"></script>
     <script src="js/media_queue.js"></script>
     <script src="js/camlab_engine.js"></script>
@@ -2003,6 +2028,7 @@
     <script src="js/office_exporter.js"></script>
     <script src="js/pdf_exporter.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/hd_image_export.js"></script>
     <script src="js/offline.js"></script>
 </body>
 </html>

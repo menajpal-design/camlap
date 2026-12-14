@@ -6,7 +6,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 #endif
 
-static class WhiteningSmoke
+static partial class WhiteningSmoke
 {
     private const int Width = 1100;
     private const int Height = 850;
@@ -16,6 +16,7 @@ static class WhiteningSmoke
 
     public static void Main()
     {
+        TestOriginalImageHeaders();
         foreach (bool hardShadow in new[] { false, true })
         {
             int[] source = MakeFixture(hardShadow);
@@ -48,8 +49,9 @@ static class WhiteningSmoke
         Console.WriteLine("PASS: both Windows paper profiles whiten gradient/hard-shadow fixtures while preserving Bengali/English text, pencil, stamps, alpha and manual controls.");
 #if WINDOWS
         TestNativeEntry();
+        TestOriginalResolutionExport();
 #else
-        Console.WriteLine("SKIP: native GDI+ save/reload smoke requires Windows; math verified on this host.");
+        Console.WriteLine("SKIP: native GDI+ and original-size export round-trip require Windows; header and math verified on this host.");
 #endif
     }
 

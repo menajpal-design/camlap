@@ -36,3 +36,28 @@ or eliminate the existing source import size cap. Existing document filter
 settings retain IDs/slider values but those two modes can render differently
 when reopened. Synthetic thresholds are not proof of behavior on every real
 paper, printed pastel surface, portrait or scanner/camera device.
+
+## Original-size edited JPG/PNG
+
+Windows Tools → **মূল রেজোলিউশনে এডিট** selects a single source file outside
+the current vault-document editing workflow. It keeps that exact source open
+read-only, checks encoded JPEG/PNG dimensions and size before GDI+ decodes,
+then applies Magic Color or Soft White and the brightness/contrast values.
+It does not take the editor's proxy bitmap or silently carry over its crop,
+manual rotation, masks or other edits.
+
+The output is a different, newly named JPG or PNG and retains the oriented
+native pixel dimensions. EXIF orientations 1–8 are normalized into pixels;
+usable source DPI is carried into the output (axes swap when needed). PNG
+keeps alpha; JPG composites alpha onto white. This is a re-encoded edited
+image, not an original copy or a metadata-preserving export. Limits are
+32 MiB encoded input, 24 MP decoded and 12,000 pixels per side. One image is
+processed at a time, not a resident batch. This does not change the editor
+proxy size, image or vault storage format, or support original-resolution
+crop/PDF/annotations.
+
+The same smoke command first verifies header limits and malformed declarations
+on any host. Windows additionally checks the production filter+save pipeline
+by reopening a 2200×1700 edited paper fixture (above the current editor cap),
+checking paper, both scripts, pencil and stamps, JPEG/PNG, alpha, usable DPI,
+EXIF orientation, no existing-file overwrite and unchanged source bytes.

@@ -61,6 +61,8 @@ jobs:
           ffmpeg -nostdin -loglevel error -f lavfi -i color=c=white:s=640x480:r=8 -t 2 -pix_fmt yuv420p "$CAMLAB_TEST_CAMERA_FIXTURE"
           node js/tests/ordered-media.cjs
           node js/tests/document-whitening.cjs
+          node js/tests/paper-copy.cjs
+          node js/tests/full-resolution-image.cjs
 
   android:
     runs-on: ubuntu-24.04 # Playwright and Android SDK image compatibility.
@@ -86,6 +88,8 @@ jobs:
         run: sh android/tests/host/test-ordered-scan-import.sh
       - name: Verify bounded and byte-identical Android original staging
         run: sh android/tests/host/test-encoded-scan-staging.sh
+      - name: Verify Android source-resolution edited output
+        run: sh android/tests/host/test-hd-white-paper.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
       - name: Verify physical passport sheet layout

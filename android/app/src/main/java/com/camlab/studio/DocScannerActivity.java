@@ -45,6 +45,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -117,6 +118,9 @@ public class DocScannerActivity extends AppCompatActivity {
     private Future<?> importWorker;
     private File originalStagingFolder; // Only read/written by the editor worker.
     private StagedOriginal pendingOriginalExport;
+    private HdWhitePaperJpeg.Result pendingHdExport;
+    private boolean hdPreparing;
+    private volatile boolean hdClosed;
     private View importPanel;
     private TextView importStatus;
 
@@ -125,6 +129,8 @@ public class DocScannerActivity extends AppCompatActivity {
         final String mime;
         final int width, height;
         final long bytes;
+        boolean book, autoCropped;
+        WeakReference<Bitmap> initialRaw, initialRendered;
 
         StagedOriginal(File file, BitmapFactory.Options probe) {
             this.file = file;
@@ -175,6 +181,7 @@ public class DocScannerActivity extends AppCompatActivity {
     private ActivityResultLauncher<String> pdfImportLauncher;
     private ActivityResultLauncher<String> cameraPermLauncher;
     private ActivityResultLauncher<Intent> originalExportLauncher;
+    private ActivityResultLauncher<Intent> hdExportLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -265,6 +272,20 @@ public class DocScannerActivity extends AppCompatActivity {
             }
             if (destination != null) saveEncodedOriginal(original, destination);
             releaseOriginalIfUnused(original);
+        });
+
+        hdExportLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+            HdWhitePaperJpeg.Result prepared = pendingHdExport;
+            pendingHdExport = null;
+            Uri destination = res.getResultCode() == RESULT_OK && res.getData() != null
+                    ? res.getData().getData() : null;
+            if (prepared == null) {
+                if (destination != null) Toast.makeText(this,
+                        "এডিট সেশন শেষ হয়েছে। পূর্ণ মাপের JPG আবার তৈরি করুন।", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (destination != null) writeHdWhitePaper(prepared, destination);
+            else prepared.file.delete();
         });
 
         cameraPermLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -535,6 +556,9 @@ public class DocScannerActivity extends AppCompatActivity {
                 "📝 Word (.docx) এক্সপোর্ট (OCR)",
                 "🖨️ সরাসরি প্রিন্ট করুন",
                 "🔎 সার্চযোগ্য PDF (বাংলা + ইংরেজি)");
+        HdWhitePaperPolicy.Availability hd = hdAvailability(original, currentPageIdx);
+        opts.add(hd == HdWhitePaperPolicy.Availability.READY
+                ? "মূল রেজোলিউশনে সাদা কাগজ JPG" : "মূল রেজোলিউশন JPG · কেন পাওয়া যাচ্ছে না?");
         if (original != null) opts.add("মূল ছবি হুবহু সংরক্ষণ");
         new AlertDialog.Builder(this)
                 .setTitle("📤 শেয়ার ও এক্সপোর্ট")
@@ -545,9 +569,136 @@ public class DocScannerActivity extends AppCompatActivity {
                     else if (which == 3) runOcrOnCurrentPage();
                     else if (which == 4) printCurrentPage();
                     else if (which == 5) saveSearchablePdf();
+                    else if (which == 6) requestHdWhitePaper(original);
                     else if (original != null) chooseOriginalDestination(original);
                 })
                 .show();
+    }
+
+    private HdWhitePaperPolicy.Availability hdAvailability(StagedOriginal original, int index) {
+        boolean hasSource = original != null && index >= 0 && index < originalSources.size()
+                && originalSources.get(index) == original && original.file.isFile();
+        if (!hasSource) return HdWhitePaperPolicy.Availability.SOURCE_MISSING;
+        boolean edited = original.initialRaw == null || original.initialRendered == null
+                || original.initialRaw.get() != rawPages.get(index)
+                || original.initialRendered.get() != filteredPages.get(index);
+        return HdWhitePaperPolicy.availability(true, original.book, original.autoCropped, edited,
+                original.mime, original.width, original.height);
+    }
+
+    private String hdUnavailableMessage(HdWhitePaperPolicy.Availability reason) {
+        switch (reason) {
+            case SOURCE_MISSING:
+                return "এই এডিট সেশনে মূল ছবি নেই। পুরনো ডকুমেন্ট বা PDF থেকে নয়, মূল JPEG আবার ইমপোর্ট করুন।";
+            case BOOK:
+                return "বইয়ের ভাগ করা পেজের এডিট পূর্ণ মাপে পুনরায় করা যায় না। একটি পূর্ণ ছবি আলাদা করে ইমপোর্ট করুন।";
+            case AUTO_CROPPED:
+                return "অটো ক্রপ করা পেজের জন্য এটি নেই। সেটিংসে অটো ক্রপ বন্ধ করে মূল JPEG আবার ইমপোর্ট করুন।";
+            case EDITED:
+                return "আগের ক্রপ, ঘোরানো বা অন্য এডিট পূর্ণ মাপে পুনরায় করা যায় না। এডিট না-করা JPEG ব্যবহার করুন।";
+            case JPEG_ONLY:
+                return "পূর্ণ মাপের সাদা কাগজ এক্সপোর্ট এখন শুধু JPEG-এর জন্য।";
+            case DIMENSIONS:
+                return "ছবিটি ১২.৫ মেগাপিক্সেল বা ৫০০০-পিক্সেল প্রান্তের সীমার বাইরে। নিচের মাপের স্বাভাবিক JPG বা মূল ফাইল সেভ করুন।";
+            case MEMORY:
+                return "পূর্ণ মাপের ছবি তৈরির জন্য এখন যথেষ্ট মেমরি নেই। স্বাভাবিক JPG বা মূল ফাইল সেভ করতে পারেন।";
+            default:
+                return "পূর্ণ মাপের JPG তৈরি হয়নি।";
+        }
+    }
+
+    private void requestHdWhitePaper(StagedOriginal original) {
+        HdWhitePaperPolicy.Availability eligibility = hdAvailability(original, currentPageIdx);
+        if (eligibility != HdWhitePaperPolicy.Availability.READY) {
+            new AlertDialog.Builder(this).setTitle("মূল রেজোলিউশন JPG")
+                    .setMessage(hdUnavailableMessage(eligibility)).setPositiveButton("ঠিক আছে", null).show();
+            return;
+        }
+        if (hdPreparing || pendingHdExport != null) {
+            Toast.makeText(this, "আগের পূর্ণ মাপের এক্সপোর্ট চলছে…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("মূল রেজোলিউশনে সাদা কাগজ JPG")
+                .setMessage("পুরো JPEG-এ সাদা কাগজ ফিল্টার প্রয়োগ হবে। ছবিটি ছোট করা হবে না; "
+                        + "EXIF অনুযায়ী সোজা হবে। এটি নতুন JPG, তাই মূল ফাইলের মেটাডেটা কপি হবে না।")
+                .setNegativeButton("বাতিল", null)
+                .setPositiveButton("JPG তৈরি করুন", (dialog, button) -> prepareHdWhitePaper(original))
+                .show();
+    }
+
+    private void prepareHdWhitePaper(StagedOriginal original) {
+        if (hdPreparing || pendingHdExport != null
+                || hdAvailability(original, currentPageIdx) != HdWhitePaperPolicy.Availability.READY) return;
+        hdPreparing = true;
+        Toast.makeText(this, "মূল রেজোলিউশনে সাদা কাগজ JPG তৈরি হচ্ছে…", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            HdWhitePaperJpeg.Result result;
+            try {
+                result = HdWhitePaperJpeg.render(getApplicationContext(), original.file, original.bytes,
+                        original.width, original.height, () -> !hdClosed);
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    hdPreparing = false;
+                    if (!isFinishing() && !isDestroyed()) {
+                        String message = error instanceof HdWhitePaperJpeg.Rejected
+                                ? hdUnavailableMessage(((HdWhitePaperJpeg.Rejected) error).reason)
+                                : "পূর্ণ মাপের JPG তৈরি হয়নি। মূল ছবি বা স্বাভাবিক JPG সেভ করতে পারেন।";
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    }
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                hdPreparing = false;
+                if (isFinishing() || isDestroyed()) {
+                    result.file.delete();
+                    return;
+                }
+                if (previewProgress.getVisibility() == View.VISIBLE
+                        || hdAvailability(original, currentPageIdx) != HdWhitePaperPolicy.Availability.READY) {
+                    result.file.delete();
+                    Toast.makeText(this, "পেজ বদলেছে। নতুন পেজ থেকে আবার এক্সপোর্ট চালু করুন।",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                pendingHdExport = result;
+                Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/jpeg")
+                        .putExtra(Intent.EXTRA_TITLE, "CamLab_WhitePaper_" + result.width + "x" + result.height
+                                + "_" + System.currentTimeMillis() + ".jpg");
+                try {
+                    hdExportLauncher.launch(picker);
+                } catch (ActivityNotFoundException e) {
+                    pendingHdExport = null;
+                    result.file.delete();
+                    Toast.makeText(this, "ফাইল সংরক্ষণের অ্যাপ পাওয়া যায়নি", Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private void writeHdWhitePaper(HdWhitePaperJpeg.Result prepared, Uri destination) {
+        executor.execute(() -> {
+            try (InputStream in = new FileInputStream(prepared.file);
+                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                if (out == null) throw new IOException("Destination is not writable");
+                EncodedScanStaging.copyExact(in, out, prepared.bytes);
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) Toast.makeText(this,
+                            "JPG সংরক্ষিত হয়নি। গন্তব্যে অসম্পূর্ণ ফাইল থাকতে পারে।",
+                            Toast.LENGTH_LONG).show();
+                });
+                return;
+            } finally {
+                prepared.file.delete();
+            }
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) Toast.makeText(this, "সাদা কাগজ JPG সংরক্ষিত · "
+                        + prepared.width + " × " + prepared.height + " পিক্সেল", Toast.LENGTH_LONG).show();
+            });
+        });
     }
 
     private void chooseOriginalDestination(StagedOriginal original) {
@@ -840,7 +991,9 @@ public class DocScannerActivity extends AppCompatActivity {
                     filteredPages.set(pageIndex, leftProc);
                     rawPages.add(pageIndex + 1, halves[1]);
                     filteredPages.add(pageIndex + 1, rightProc);
-                    originalSources.add(pageIndex + 1, originalSources.get(pageIndex));
+                    StagedOriginal source = originalSources.get(pageIndex);
+                    if (source != null) source.book = true;
+                    originalSources.add(pageIndex + 1, source);
                     if (currentPageIdx > pageIndex) currentPageIdx++;
                     dirty = true;
                     refreshPreview();
@@ -1205,6 +1358,12 @@ public class DocScannerActivity extends AppCompatActivity {
                 result.add(new ImportedPage(job.bookSplit ? page : original, page, processed, staged));
             }
             retain = !result.isEmpty();
+            if (retain && staged != null) {
+                staged.book = job.bookSplit;
+                staged.autoCropped = cropped != original;
+                staged.initialRaw = new WeakReference<>(result.get(0).raw);
+                staged.initialRendered = new WeakReference<>(result.get(0).filtered);
+            }
             return result;
         } finally {
             if (!retain && staged != null) staged.file.delete();
@@ -1937,6 +2096,7 @@ public class DocScannerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         // Invalidate without publishing UI or writing to storage while tearing down the editor.
+        hdClosed = true;
         scanImports.cancel();
         if (importWorker != null) importWorker.cancel(false);
         executor.execute(() -> EncodedScanStaging.closeSession(originalStagingFolder));

@@ -55,3 +55,35 @@ earlier resolution limits. Do not label these outputs full-resolution.
   reopen/migration; heterogeneous real paper and camera/print tests; reliable
   finger segmentation/correction and conservative treatment of occluded
   text. No hallucinated text or generative identity changes.
+
+## Second slice: source-resolution one-image output
+
+These paths process a new copy at the decoded original resolution, rather
+than increasing the size of every editor page. They do not complete HD PDF,
+batch HD storage, or all editor effects.
+
+- **Web:** Tools → full-resolution PNG runs one JPEG/PNG through a cancellable
+  local worker (25 MiB encoded, 12.5 MP, 8192 px maximum edge). Magic Color
+  and Soft Paper are available. PNG output keeps alpha but is re-encoded.
+  The offline download test opens 2620×1800 PNG and visually oriented
+  1800×2620 JPEG input, checks output dimensions, color/ink marks, alpha,
+  malformed input, and cancellation. Worker/OffscreenCanvas support is required.
+  The existing document detail's “পেজের ছায়া কমান” also previews/downloads a
+  separate PNG for the selected saved page instead of overwriting page one
+  and losing faint ink. This latter tool keeps the *saved page's* dimensions,
+  not unrecoverable source pixels. Both leave the library unchanged.
+- **Windows:** Tools → original-resolution edit opens one local JPG/PNG
+  (32 MiB encoded, 24 MP, 12000 px maximum edge) and saves a new PNG/JPG at
+  its oriented dimensions. Includes Magic Color, Soft White, manual
+  brightness/contrast, usable DPI, PNG transparency, or a JPEG white matte.
+  The CI smoke test covers native save/reopen, source/vault preservation and
+  rejection of invalid/oversized inputs. It does not replay the editor's
+  crop, signature or annotation layers.
+- **Android:** The scan editor can render a new source-resolution White
+  Paper JPEG from a staged JPEG for an uncropped, unsplit and otherwise
+  unedited page. For this workflow, disable Auto Crop before adding the image.
+  It caps at 12.5 MP, 5000 pixels per side and a device-memory budget; it
+  refuses unsupported pages rather than claiming to replay their edits.
+  It normalizes EXIF orientation and does not pass through source metadata.
+  The pure host path verifies a 2400×1800 edited JPEG, orientation matrices
+  and original bytes; actual Android bitmap/picker and phone testing remain open.

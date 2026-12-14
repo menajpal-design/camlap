@@ -4179,47 +4179,23 @@ function setupWatermarkAndSignature() {
         img.src = doc.pages[0];
     });
 
-    // Smart Eraser (Removes gray smudges, stains & background shadows)
-    document.getElementById('btn-smart-eraser-clean')?.addEventListener('click', () => {
-        const doc = csEngine.documents.find(d => d.id === csEngine.currentDocId) || csEngine.documents[0];
-        if (!doc) {
-            alert('দয়া করে প্রথমে একটি ডকুমেন্ট স্ক্যান করুন!');
-            return;
-        }
-
-        const img = new Image();
-        img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = img.width;
-            c.height = img.height;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0);
-
-            const imgData = ctx.getImageData(0, 0, c.width, c.height);
-            const d = imgData.data;
-            for (let i = 0; i < d.length; i += 4) {
-                const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-                // Erase light/medium smudges, stains, and faint pencil/shadow marks to pure paper white
-                if (lum > 148) {
-                    d[i] = 255;
-                    d[i + 1] = 255;
-                    d[i + 2] = 255;
-                } else {
-                    // Sharpen remaining dark ink
-                    d[i] = Math.max(0, Math.round(d[i] * 0.75));
-                    d[i + 1] = Math.max(0, Math.round(d[i + 1] * 0.75));
-                    d[i + 2] = Math.max(0, Math.round(d[i + 2] * 0.75));
-                }
+    // Preview a paper-cleaned copy without replacing the selected record.
+    document.getElementById('btn-smart-eraser-clean')?.addEventListener('click', async () => {
+        const doc = csEngine.documents.find(item => item.id === csEngine.currentDocId);
+        if (doc?.locked) {
+            const pin = await requestPinModal({
+                title: 'লক করা ডকুমেন্ট', subtitle: 'পেজের কপি তৈরির আগে মাস্টার পিন দিন।',
+                confirmLabel: 'প্রিভিউ দেখুন'
+            });
+            if (pin === null || csEngine.currentDocId !== doc.id || !csEngine.documents.includes(doc)) return;
+            if (!csEngine.verifyMasterPin(pin)) {
+                showComfortToast('পিন সঠিক হয়নি।', '🔒');
+                return;
             }
-            ctx.putImageData(imgData, 0, 0);
-
-            doc.pages[0] = c.toDataURL('image/jpeg', 0.92);
-            doc.thumbnail = doc.pages[0];
-            csEngine.saveToStorage();
-            showComfortToast('স্মার্ট ইরেজার দিয়ে ডকুমেন্টের দাগ ও ছায়া পরিষ্কার করা হয়েছে!', '🧹');
-            openDocumentDetail(doc.id, true);
-        };
-        img.src = doc.pages[0];
+        }
+        if (!CamLabPaperCleanup.open(doc)) {
+            showComfortToast('পেজের ছায়া কমাতে আগে একটি ডকুমেন্ট খুলুন।', '📄');
+        }
     });
 
     document.getElementById('btn-stamp-signature')?.addEventListener('click', () => {

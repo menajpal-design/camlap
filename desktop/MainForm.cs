@@ -2018,6 +2018,7 @@ public sealed partial class MainForm : Form
         AddGroup("✨ এডিটিং ও AI", new (string, string, Action)[]
         {
             ("📖", "ডকুমেন্ট রিডার", () => OpenDocumentReaderDialog(_docFilteredPages.Count > 0 ? _docFilteredPages : null, string.IsNullOrWhiteSpace(_txtDocTitle?.Text) ? "ডকুমেন্ট রিডার" : _txtDocTitle.Text)),
+            ("🖼️", "মূল রেজোলিউশনে এডিট", () => OpenOriginalResolutionExport()),
             ("🌟", "AI সুপার ফিল্টার", () => ImportAndApplyAiTool("AI সুপার ফিল্টার", "AiSuper", NativeEngine.ApplyAiSuperFilter)),
             ("📐", "কার্ভ ফ্ল্যাটেন", () => ImportAndApplyAiTool("কার্ভ ফ্ল্যাটেন", "Dewarped", NativeEngine.DewarpCurvedDocument)),
             ("📝", "হাতের লেখা মোছা", () => ImportAndApplyAiTool("হাতের লেখা মোছা", "CleanPaper", NativeEngine.EraseHandwriting)),

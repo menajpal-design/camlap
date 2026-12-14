@@ -5309,3 +5309,23 @@ body.in-select-mode .cs-tabbar {
     font-size: 0.82rem !important;
     text-align: right;
 }
+
+.camlab-paper-cleanup {
+    width: min(92vw, 680px);
+    max-height: 88vh;
+    padding: 1rem;
+    border: 1px solid var(--cs-teal, #00a884);
+    border-radius: 0.8rem;
+    background: var(--cs-surface, white);
+    color: var(--cs-text, #1f2937);
+}
+.camlab-paper-cleanup::backdrop { background: rgba(15, 23, 42, 0.68); }
+.camlab-paper-cleanup-form { display: grid; gap: 0.65rem; }
+.camlab-paper-cleanup-controls { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.camlab-paper-cleanup-controls select { max-width: 100%; }
+.camlab-paper-cleanup canvas {
+    width: 100%;
+    max-height: 52vh;
+    object-fit: contain;
+}
+.camlab-paper-cleanup canvas[hidden] { display: none; }
