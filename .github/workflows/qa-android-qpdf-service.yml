@@ -1,7 +1,7 @@
 name: QA only - isolated Android PDF service
 on:
   push:
-    branches: [camlab/qa-android-qpdf-service]
+    branches: [camlab/qa-android-qpdf-service-sdk]
 permissions:
   contents: read
 jobs:
@@ -31,9 +31,15 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
           test -f "$ANDROID_HOME/ndk/29.0.14206865/source.properties"
-          sdkmanager --install 'emulator' 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'system-images;android-35;default;x86_64'
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdkmanager"; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          fi
+          test -x "$sdkmanager"
+          echo "CAMLAB_QA_ANDROID_TOOLS=$(dirname "$sdkmanager")" >> "$GITHUB_ENV"
+          "$sdkmanager" --install 'emulator' 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'system-images;android-35;default;x86_64'
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          sdkmanager --list_installed
+          "$sdkmanager" --list_installed
       - name: Build signed standalone diagnostic APK from pinned sources
         shell: bash
         run: |
@@ -54,7 +60,7 @@ jobs:
           emulator="$ANDROID_HOME/emulator/emulator"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/camlab-qpdf-avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          printf 'no\n' | avdmanager create avd --name camlab_qpdf_qa --package 'system-images;android-35;default;x86_64' --force
+          printf 'no\n' | "$CAMLAB_QA_ANDROID_TOOLS/avdmanager" create avd --name camlab_qpdf_qa --package 'system-images;android-35;default;x86_64' --force
           "$emulator" -avd camlab_qpdf_qa -port 5554 -wipe-data -no-snapshot -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/qpdf-emulator.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; tail -50 "$RUNNER_TEMP/qpdf-emulator.log"' EXIT
