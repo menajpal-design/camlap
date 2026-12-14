@@ -27,7 +27,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import java.io.File;
-import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -101,7 +100,13 @@ public class IdCardActivity extends AppCompatActivity {
         savePdf.setOnClickListener(v -> exportSheet(true));
         saveImg.setOnClickListener(v -> exportSheet(false));
         print.setOnClickListener(v -> {
-            if (sheetBitmap != null && !busy) NativePdfUtils.printBitmap(this, sheetBitmap, "Cam Lab ID Card", true);
+            if (sheetBitmap == null || busy) return;
+            try {
+                NativePdfUtils.printIdCard(this, included(front), included(back), layout);
+                message("A4 · Actual size / 100% বেছে নিন। Fit to page বন্ধ রাখুন।");
+            } catch (RuntimeException ex) {
+                message("প্রিন্ট খোলা যায়নি। A4 PDF সেভ করে প্রিন্ট করুন।");
+            }
         });
         ArrayAdapter<String> options = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{
                 "সামনে ও পেছনে · উপর-নিচে", "সামনে ও পেছনে · পাশাপাশি", "শুধু সামনের দিক", "শুধু পেছনের দিক"
@@ -335,12 +340,14 @@ public class IdCardActivity extends AppCompatActivity {
     private void exportSheet(boolean pdf) {
         final Bitmap output = sheetBitmap;
         if (output == null || busy) return;
+        final Bitmap f = included(front), b = included(back);
+        final int mode = layout;
         setBusy(true, pdf ? "PDF সংরক্ষণ হচ্ছে…" : "JPG সংরক্ষণ হচ্ছে…");
         executor.execute(() -> {
             try {
                 String name = "CamLab_ID_" + System.currentTimeMillis() + (pdf ? ".pdf" : ".jpg");
                 File saved = pdf
-                        ? NativePdfUtils.saveBitmapsToPdf(getApplicationContext(), Collections.singletonList(output), name, true)
+                        ? NativePdfUtils.saveIdCardPdf(getApplicationContext(), f, b, mode, name)
                         : NativePdfUtils.saveBitmapImage(getApplicationContext(), output, name, Bitmap.CompressFormat.JPEG);
                 if (saved == null) throw new IllegalStateException("No file");
                 runOnUiThread(() -> {
@@ -373,7 +380,7 @@ public class IdCardActivity extends AppCompatActivity {
         if (sheetBitmap == null) tvSheetInfo.setText("এই লেআউটের জন্য অন্তত এক পাশের ছবি যোগ করুন");
         else {
             int count = (included(front) == null ? 0 : 1) + (included(back) == null ? 0 : 1);
-            tvSheetInfo.setText("A4 · " + count + " পাশ · কার্ডের জায়গা ৮৫.৬ × ৫৪ মিমি");
+            tvSheetInfo.setText("A4 · " + count + " পাশ · কার্ডের জায়গা ৮৫.৬০ × ৫৩.৯৮ মিমি · ছবি না টেনে বসানো হয়");
         }
     }
 

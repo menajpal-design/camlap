@@ -1927,18 +1927,21 @@ function setupIDCardScanner() {
     if (fileInput) {
         fileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
+            fileInput.value = '';
             if (!file) return;
+            if (file.size > 15 * 1024 * 1024) {
+                showComfortToast('ছবির ফাইল ১৫ মেগাবাইটের মধ্যে দিন।', '⚠️');
+                return;
+            }
+            const side = idCardScanner.currentStep === 1 ? 'front' : 'back';
+            const version = ++idCardScanner.captureVersion;
             const reader = new FileReader();
-            reader.onload = (evt) => {
-                if (idCardScanner.currentStep === 1) {
-                    idCardScanner.setFrontImage(evt.target.result, () => {
-                        updateIDCardWorkflowView();
-                    });
-                } else {
-                    idCardScanner.setBackImage(evt.target.result, () => {
-                        updateIDCardWorkflowView();
-                    });
-                }
+            reader.onerror = () => {
+                if (version === idCardScanner.captureVersion) showComfortToast('ছবি খোলা যায়নি।', '⚠️');
+            };
+            reader.onload = () => {
+                if (version !== idCardScanner.captureVersion) return;
+                idCardScanner.loadSide(side, reader.result, handleIDSideLoaded);
             };
             reader.readAsDataURL(file);
         });
@@ -1966,36 +1969,34 @@ function setupIDCardScanner() {
     const filterSel = document.getElementById('idcard-filter-mode');
     if (filterSel) {
         filterSel.addEventListener('change', (e) => {
-            idCardScanner.filterMode = e.target.value;
-            if (idCardScanner.frontCanvas) {
-                idCardScanner.frontCanvas = idCardScanner.processCardImage(idCardScanner.frontCanvas);
-            }
-            if (idCardScanner.backCanvas) {
-                idCardScanner.backCanvas = idCardScanner.processCardImage(idCardScanner.backCanvas);
-            }
-            updateIDCardA4Preview();
+            idCardScanner.setFilter(e.target.value);
+            updateIDCardWorkflowView();
         });
     }
 
     // Download A4 PDF
     document.getElementById('btn-idcard-pdf-download')?.addEventListener('click', () => {
-        const sheet = idCardScanner.generateA4Sheet();
-        PDFExporter.exportPagesToPDF([sheet], `ID_Card_Copy_${idCardScanner.selectedTemplate}.pdf`, 'a4');
+        try { idCardScanner.downloadA4PDF(); }
+        catch (error) { showComfortToast(error.message, '⚠️'); }
     });
 
     // Print A4 Sheet
     document.getElementById('btn-idcard-print')?.addEventListener('click', () => {
         const sheet = idCardScanner.generateA4Sheet();
-        PDFExporter.printCanvasListAsPDF([sheet], 'ID Card Copy A4');
+        if (sheet) PDFExporter.printCanvasListAsPDF([sheet], 'ID Card Copy A4', '210mm 297mm');
+        else showComfortToast(idCardScanner.getA4Layout().error, '⚠️');
     });
 
     // Retake button
     document.getElementById('btn-idcard-retake')?.addEventListener('click', () => {
-        idCardScanner.frontCanvas = null;
-        idCardScanner.backCanvas = null;
-        idCardScanner.currentStep = 1;
+        idCardScanner.reset();
         updateIDCardWorkflowView();
     });
+}
+
+function handleIDSideLoaded(canvas) {
+    if (canvas) updateIDCardWorkflowView();
+    else showComfortToast('ছবি খোলা যায়নি বা ১৬ মেগাপিক্সেলের বেশি।', '⚠️');
 }
 
 function updateIDCardWorkflowView() {
@@ -2050,8 +2051,10 @@ function updateIDCardA4Preview() {
     const container = document.getElementById('idcard-a4-canvas-container');
     if (!container) return;
 
+    idCardScanner.antiTheftWatermark = document.getElementById('idcard-watermark-text').value;
     const sheet = idCardScanner.generateA4Sheet();
-    container.innerHTML = '';
+    container.replaceChildren();
+    if (!sheet) { container.textContent = idCardScanner.getA4Layout().error; return; }
     sheet.style.maxWidth = '100%';
     sheet.style.maxHeight = '480px';
     sheet.style.boxShadow = '0 10px 30px rgba(0,0,0,0.5)';
@@ -2870,15 +2873,7 @@ function handleCapturedImage(dataUrl, mode = csEngine.activeCameraMode, targetId
         });
     } else if (mode === 'id_card') {
         navigateToScreen('screen-idcard');
-        if (idCardScanner.currentStep === 1) {
-            idCardScanner.setFrontImage(dataUrl, () => {
-                updateIDCardWorkflowView();
-            });
-        } else {
-            idCardScanner.setBackImage(dataUrl, () => {
-                updateIDCardWorkflowView();
-            });
-        }
+        idCardScanner.loadSide(idCardScanner.currentStep === 1 ? 'front' : 'back', dataUrl, handleIDSideLoaded);
     } else if (mode === 'book') {
         const epoch = mediaEpoch;
         csEngine.splitBookPages(dataUrl, (leftCanvas, rightCanvas) => {

@@ -550,19 +550,47 @@ public final class NativePdfUtils {
         return out;
     }
 
+    static File saveIdCardPdf(Context ctx, Bitmap front, Bitmap back, int mode, String name)
+            throws IOException {
+        File out = new File(getExportsDir(ctx), name);
+        try (OutputStream stream = new FileOutputStream(out)) {
+            IdCardSheetRenderer.writePdf(stream, front, back, mode);
+        } catch (IOException | RuntimeException e) {
+            out.delete();
+            throw e;
+        }
+        copyToPublicDownloads(ctx, out, name, "application/pdf");
+        return out;
+    }
+
+    static void printIdCard(Activity activity, Bitmap front, Bitmap back, int mode) {
+        printPhysicalSheet(activity, "Cam Lab ID Card", IdCardSheetLayout.A4_WIDTH_MM,
+                IdCardSheetLayout.A4_HEIGHT_MM, out -> IdCardSheetRenderer.writePdf(out, front, back, mode));
+    }
+
+    private interface PhysicalSheet {
+        void write(OutputStream out) throws IOException;
+    }
+
     static void printPassport(Activity activity, Bitmap photo, PassportSheetLayout layout, boolean rotate) {
+        printPhysicalSheet(activity, "Cam Lab ID Photo", layout.pageW, layout.pageH,
+                out -> PassportSheetRenderer.writePdf(out, photo, layout, rotate));
+    }
+
+    private static void printPhysicalSheet(Activity activity, String title, float pageW, float pageH,
+                                           PhysicalSheet renderer) {
         PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
         if (pm == null) throw new IllegalStateException("Print service unavailable");
-        boolean landscape = layout.pageW > layout.pageH;
-        int w = Math.round(layout.pageW / 25.4f * 1000);
-        int h = Math.round(layout.pageH / 25.4f * 1000);
-        boolean a4 = Math.abs(Math.min(layout.pageW, layout.pageH) - 210) < .02f
-                && Math.abs(Math.max(layout.pageW, layout.pageH) - 297) < .02f;
+        boolean landscape = pageW > pageH;
+        int w = Math.round(pageW / 25.4f * 1000);
+        int h = Math.round(pageH / 25.4f * 1000);
+        boolean a4 = Math.abs(Math.min(pageW, pageH) - 210) < .02f
+                && Math.abs(Math.max(pageW, pageH) - 297) < .02f;
         PrintAttributes.MediaSize base = a4 ? PrintAttributes.MediaSize.ISO_A4
                 : new PrintAttributes.MediaSize("camlab_photo_" + w + "_" + h,
                         w + " × " + h + " mil", Math.min(w, h), Math.max(w, h));
         PrintAttributes.MediaSize media = landscape ? base.asLandscape() : base.asPortrait();
-        pm.print("Cam Lab ID Photo", new PrintDocumentAdapter() {
+        pm.print(title, new PrintDocumentAdapter() {
             @Override
             public void onLayout(PrintAttributes prev, PrintAttributes next, CancellationSignal cancel,
                                  LayoutResultCallback cb, Bundle extras) {
@@ -573,7 +601,7 @@ public final class NativePdfUtils {
                     cb.onLayoutFailed("Select the matching paper size and orientation, or save the PDF.");
                     return;
                 }
-                cb.onLayoutFinished(new PrintDocumentInfo.Builder("Cam Lab ID Photo.pdf")
+                cb.onLayoutFinished(new PrintDocumentInfo.Builder(title + ".pdf")
                         .setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO).setPageCount(1).build(), true);
             }
 
@@ -585,7 +613,7 @@ public final class NativePdfUtils {
                 for (PageRange range : pages) if (range.getStart() == 0) include = true;
                 if (!include) { cb.onWriteFinished(new PageRange[0]); return; }
                 try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(dest)) {
-                    PassportSheetRenderer.writePdf(out, photo, layout, rotate);
+                    renderer.write(out);
                 } catch (Exception e) {
                     if (cancel.isCanceled()) cb.onWriteCancelled();
                     else cb.onWriteFailed(e.getMessage());

@@ -343,7 +343,7 @@
                 <div class="cs-idcard-a4-controls-pane">
                     <div>
                         <div class="cs-control-title">🛡️ অ্যান্টি-থেফট ওয়াটারমার্ক (জলছাপ)</div>
-                        <input type="text" id="idcard-watermark-text" value="FOR VERIFICATION ONLY" class="cs-input-clean">
+                        <input type="text" id="idcard-watermark-text" maxlength="100" value="FOR VERIFICATION ONLY" class="cs-input-clean">
                         <div class="cs-quick-pills-row">
                             <button class="cs-pill" onclick="document.getElementById('idcard-watermark-text').value = 'শুধুমাত্র সিম রেজিস্ট্রেশন'; updateIDCardA4Preview();">সিম রেজিস্ট্রেশন</button>
                             <button class="cs-pill" onclick="document.getElementById('idcard-watermark-text').value = 'শুধুমাত্র ব্যাংক ভেরিফিকেশন'; updateIDCardA4Preview();">ব্যাংক একাউন্ট</button>
@@ -365,10 +365,11 @@
                         <select id="idcard-filter-mode" class="cs-select-clean">
                             <option value="magic">🪄 ম্যাজিক কালার (Magic Color)</option>
                             <option value="bw">⬛ কালো ও সাদা (B&W)</option>
-                            <option value="original">🖼️ আসল ছবি (Original)</option>
+                            <option value="original" selected>🖼️ আসল ছবি (Original)</option>
                         </select>
                     </div>
 
+                    <small>কার্ড ঘিরে আঁটসাঁট ছবি তুলুন। ছবির অনুপাত আলাদা হলে লেখা না কাটতে সাদা ফাঁকা জায়গা থাকবে। PDF প্রিন্টে Actual Size / 100% ব্যবহার করুন।</small>
                     <button id="btn-idcard-retake" class="cs-icon-btn" style="justify-content:center; margin-top:10px;">🔄 কার্ড পুনরায় স্ক্যান করুন</button>
                 </div>
             </div>

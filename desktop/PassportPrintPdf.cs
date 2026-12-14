@@ -50,16 +50,29 @@ internal static class PassportPrintPdf
 
     internal static void Write(Stream output, Sheet sheet, int width, int height, byte[] rgb)
     {
-        if (width <= 0 || height <= 0 || (long)width * height > 10_000_000 || (long)width * height * 3 != rgb.Length)
-            throw new ArgumentException("Invalid photo raster.");
         var s = sheet.Options;
+        WriteImages(output, PageWidth, PageHeight, s.Width, s.Height, sheet.Tiles, sheet.Marks, new Raster(width, height, rgb));
+    }
+
+    internal sealed record Raster(int Width, int Height, byte[] Rgb);
+
+    internal static void WriteImages(Stream output, decimal pageWidth, decimal pageHeight,
+        decimal tileWidth, decimal tileHeight, Tile[] tiles, Line[] marks, params Raster[] rasters)
+    {
+        if (rasters.Length is < 1 or > 2 || (rasters.Length == 2 && tiles.Length != 2))
+            throw new ArgumentException("Invalid photo placement.");
+        foreach (var raster in rasters)
+            if (raster.Width <= 0 || raster.Height <= 0 || (long)raster.Width * raster.Height > 10_000_000 ||
+                (long)raster.Width * raster.Height * 3 != raster.Rgb.Length)
+                throw new ArgumentException("Invalid photo raster.");
         var commands = new StringBuilder("0 G 0.4 w\n");
-        foreach (Tile tile in sheet.Tiles)
-            commands.Append($"q {Pt(s.Width)} 0 0 {Pt(s.Height)} {Pt(tile.X)} {Pt(PageHeight - tile.Y - s.Height)} cm /Photo Do Q\n");
-        foreach (Line mark in sheet.Marks)
-            commands.Append($"{Pt(mark.X1)} {Pt(PageHeight - mark.Y1)} m {Pt(mark.X2)} {Pt(PageHeight - mark.Y2)} l S\n");
-        using var encoded = new MemoryStream();
-        using (var z = new ZLibStream(encoded, CompressionLevel.Optimal, leaveOpen: true)) z.Write(rgb);
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            Tile tile = tiles[i];
+            commands.Append($"q {Pt(tileWidth)} 0 0 {Pt(tileHeight)} {Pt(tile.X)} {Pt(pageHeight - tile.Y - tileHeight)} cm /Photo{(rasters.Length == 1 ? 0 : i)} Do Q\n");
+        }
+        foreach (Line mark in marks)
+            commands.Append($"{Pt(mark.X1)} {Pt(pageHeight - mark.Y1)} m {Pt(mark.X2)} {Pt(pageHeight - mark.Y2)} l S\n");
         using var pdf = new MemoryStream();
         void Ascii(string value) => pdf.Write(Encoding.ASCII.GetBytes(value));
         var offsets = new List<long>();
@@ -67,16 +80,22 @@ internal static class PassportPrintPdf
         Ascii("%PDF-1.6\n");
         Obj("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>\nendobj\n");
         Obj("<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n");
-        Obj($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Pt(PageWidth)} {Pt(PageHeight)}] /Resources << /XObject << /Photo 5 0 R >> >> /Contents 4 0 R >>\nendobj\n");
+        string resources = rasters.Length == 1 ? "/Photo0 5 0 R" : "/Photo0 5 0 R /Photo1 6 0 R";
+        Obj($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {Pt(pageWidth)} {Pt(pageHeight)}] /Resources << /XObject << {resources} >> >> /Contents 4 0 R >>\nendobj\n");
         string content = commands.ToString();
         Obj($"<< /Length {content.Length} >>\nstream\n{content}endstream\nendobj\n");
-        Obj($"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {encoded.Length} >>\nstream\n");
-        encoded.WriteTo(pdf);
-        Ascii("\nendstream\nendobj\n");
+        foreach (var raster in rasters)
+        {
+            using var encoded = new MemoryStream();
+            using (var z = new ZLibStream(encoded, CompressionLevel.Optimal, leaveOpen: true)) z.Write(raster.Rgb);
+            Obj($"<< /Type /XObject /Subtype /Image /Width {raster.Width} /Height {raster.Height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {encoded.Length} >>\nstream\n");
+            encoded.WriteTo(pdf);
+            Ascii("\nendstream\nendobj\n");
+        }
         long xref = pdf.Position;
-        Ascii("xref\n0 6\n0000000000 65535 f \n");
+        Ascii($"xref\n0 {offsets.Count + 1}\n0000000000 65535 f \n");
         foreach (long position in offsets) Ascii(position.ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n");
-        Ascii($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        Ascii($"trailer\n<< /Size {offsets.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
         pdf.WriteTo(output);
     }
 }

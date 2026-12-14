@@ -5,7 +5,8 @@ final class IdCardSheetLayout {
     static final float A4_WIDTH_MM = 210f;
     static final float A4_HEIGHT_MM = 297f;
     static final float CARD_WIDTH_MM = 85.6f;
-    static final float CARD_HEIGHT_MM = 54f;
+    static final float CARD_HEIGHT_MM = 53.98f;
+    static final float POINTS_PER_MM = 72f / 25.4f;
     static final int BOTH_STACKED = 0, BOTH_SIDE_BY_SIDE = 1, FRONT_ONLY = 2, BACK_ONLY = 3;
     private static final float GAP_MM = 10f;
     private static final float TOP_MM = 24f;

@@ -259,6 +259,82 @@ assert paragraphs(sys.argv[2]) == [['বাংলা সংশোধন'], ['Edi
             '<div class="ocr_par"><span class="ocr_line"><span class="ocrx_word">only</span></span></div>',
             'only with missing words'
         )), null, 'Incomplete hOCR must not overwrite recognized text');
+        // Generic synthetic cards have four corner marks on a deliberately
+        // mismatched aspect ratio: cropping or destructive filtering loses pixels.
+        await page.evaluate(() => navigateToScreen('screen-idcard'));
+        for (const [i, color] of ['#e51931', '#174cdb'].entries()) {
+            const image = await page.evaluate(color => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 500;
+                canvas.height = 500;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 500, 500);
+                ctx.fillStyle = color;
+                for (const x of [0, 425]) for (const y of [0, 425]) ctx.fillRect(x, y, 75, 75);
+                ctx.font = 'bold 43px sans-serif'; ctx.fillText('SAMPLE', 140, 250);
+                return canvas.toDataURL().split(',')[1];
+            }, color);
+            await page.locator('#idcard-step-upload').setInputFiles({ name: `synthetic-${i}.png`,
+                buffer: Buffer.from(image, 'base64'), mimeType: 'image/png' });
+            await page.waitForFunction(side => idCardScanner.currentStep === side, i + 2);
+        }
+        const cardSnapshot = () => page.evaluate(() => [idCardScanner.frontCanvas, idCardScanner.backCanvas].map(canvas => {
+            const ctx = canvas.getContext('2d');
+            const left = Math.round((canvas.width - canvas.height) / 2);
+            return { image: canvas.toDataURL(),
+                corners: [left + 14, canvas.width - left - 14].flatMap(x =>
+                    [14, canvas.height - 14].map(y => [...ctx.getImageData(x, y, 1, 1).data])) };
+        }));
+        const before = await cardSnapshot();
+        for (const [i, side] of before.entries()) {
+            for (const corner of side.corners) assert.deepEqual(corner,
+                i === 0 ? [229, 25, 49, 255] : [23, 76, 219, 255]);
+        }
+        await page.locator('#idcard-filter-mode').selectOption('bw');
+        assert.notEqual((await cardSnapshot())[0].image, before[0].image);
+        await page.locator('#idcard-filter-mode').selectOption('magic');
+        await page.locator('#idcard-filter-mode').selectOption('original');
+        assert.deepEqual(await cardSnapshot(), before);
+        const pdfPaths = [];
+        for (const layout of ['vertical', 'horizontal']) {
+            await page.locator('#idcard-layout-mode').selectOption(layout);
+            const [cardPDF] = await Promise.all([
+                page.waitForEvent('download'),
+                page.locator('#btn-idcard-pdf-download').click()
+            ]);
+            const file = path.join(tempDir, `id-${layout}.pdf`);
+            await cardPDF.saveAs(file);
+            pdfPaths.push(file);
+        }
+        execFileSync(process.env.CAMLAB_TEST_PYTHON || 'python3', ['-c', `
+import sys, re, zlib, math
+from pathlib import Path
+pt = 72 / 25.4
+def near(a, expected): assert math.isclose(a / pt, expected, abs_tol=0.00002), (a / pt, expected)
+for i, f in enumerate(sys.argv[1:]):
+    raw = Path(f).read_bytes()
+    assert b'/PrintScaling /None' in raw
+    media = re.search(rb'/MediaBox \\[0 0 ([.0-9]+) ([.0-9]+)\\]', raw)
+    near(float(media[1]), 210); near(float(media[2]), 297)
+    streams = []
+    for match in re.finditer(rb'/Filter /FlateDecode\\s*>>\\s*stream\\r?\\n', raw):
+        streams.append(zlib.decompress(raw[match.end():]))
+    placements = []
+    for stream in streams:
+        placements.extend(re.findall(rb'([.0-9]+) 0 0 ([.0-9]+) ([.0-9]+) ([.0-9]+) cm\\r?\\n/I[0-9]+ Do', stream))
+    cards = [tuple(map(float, row)) for row in placements if float(row[0]) < 100 * pt]
+    assert len(cards) == 2, placements
+    for w, h, x, y in cards:
+        near(w, 85.60); near(h, 53.98)
+    a, b = cards
+    if i == 0:
+        near(a[2], (210 - 85.6) / 2); near(b[2], (210 - 85.6) / 2)
+        near(a[3] - b[3], 53.98 + 12)
+    else:
+        near(a[3], (297 - 53.98) / 2); near(b[3], (297 - 53.98) / 2)
+        near(b[2] - a[2], 85.6 + 12)
+`, ...pdfPaths], { stdio: 'inherit' });
+        console.log('Cold offline ID scanner: original corner pixels and filter reversibility, aligned front/back ID-1 PDF placement verified.');
         assert.equal(outgoingWhileOffline, 0);
         console.log('Offline package retry, cold restart, neural page detection runtime, Bengali + English OCR, searchable PDF and paragraph/layout-aware Word, edited OCR Word, and selected-document PowerPoint exports verified.');
     } finally {

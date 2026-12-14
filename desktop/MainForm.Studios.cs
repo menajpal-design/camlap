@@ -576,8 +576,12 @@ public sealed partial class MainForm
         btnFrontCrop.Click += (s, e) => CropIdCardSide(true);
         var btnFrontRot = CreateOutlineButton("↻ ৯০°", 68);
         btnFrontRot.Click += (s, e) => { if (_idFrontBmp != null) { _idFrontBmp.RotateFlip(RotateFlipType.Rotate90FlipNone); _pbIdFront.Image = _idFrontBmp; RefreshIdCardSheet(); } };
-        frontBar.Controls.AddRange(new Control[] { btnFrontImp, btnFrontCrop, btnFrontRot });
+        var btnFrontReset = CreateOutlineButton("মূল ছবি", 78);
+        btnFrontReset.Click += (_, _) => ResetIdCardSide(true);
+        frontBar.AutoSize = true;
+        frontBar.Controls.AddRange(new Control[] { btnFrontImp, btnFrontCrop, btnFrontRot, btnFrontReset });
         _pbIdFront = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(241, 245, 249) };
+        _pbIdFront.Image = _idFrontBmp;
         frontCard.Controls.Add(_pbIdFront);
         frontCard.Controls.Add(frontBar);
 
@@ -589,8 +593,12 @@ public sealed partial class MainForm
         btnBackCrop.Click += (s, e) => CropIdCardSide(false);
         var btnBackRot = CreateOutlineButton("↻ ৯০°", 68);
         btnBackRot.Click += (s, e) => { if (_idBackBmp != null) { _idBackBmp.RotateFlip(RotateFlipType.Rotate90FlipNone); _pbIdBack.Image = _idBackBmp; RefreshIdCardSheet(); } };
-        backBar.Controls.AddRange(new Control[] { btnBackImp, btnBackCrop, btnBackRot });
+        var btnBackReset = CreateOutlineButton("মূল ছবি", 78);
+        btnBackReset.Click += (_, _) => ResetIdCardSide(false);
+        backBar.AutoSize = true;
+        backBar.Controls.AddRange(new Control[] { btnBackImp, btnBackCrop, btnBackRot, btnBackReset });
         _pbIdBack = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(241, 245, 249) };
+        _pbIdBack.Image = _idBackBmp;
         backCard.Controls.Add(_pbIdBack);
         backCard.Controls.Add(backBar);
 
@@ -598,7 +606,9 @@ public sealed partial class MainForm
         leftCol.Controls.Add(backCard, 0, 1);
 
         var rightCard = CreateCard("📄 A4 শিট প্রিভিউ (২-সাইড প্রিন্ট রেডি)");
-        var rightBottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(6) };
+        var rightBottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6) };
+        var exactId = CreateAccentButton("ID-1 A4 • 100% PDF", 155);
+        exactId.Click += (_, _) => ShowExactIdCardPrint();
         var btnIdPdf = CreateAccentButton("📄 A4 PDF সেভ", 135);
         btnIdPdf.Click += (s, e) =>
         {
@@ -633,7 +643,7 @@ public sealed partial class MainForm
             PrintBitmap(_idSheetBmp);
         };
         _lblIdStatus = new Label { Text = "সামনের ও পেছনের ছবি যোগ করুন", AutoSize = true, Padding = new Padding(6, 10, 0, 0), ForeColor = _teal };
-        rightBottom.Controls.AddRange(new Control[] { btnIdPdf, btnIdSaveDoc, btnIdJpg, btnIdPrint, _lblIdStatus });
+        rightBottom.Controls.AddRange(new Control[] { exactId, btnIdPdf, btnIdSaveDoc, btnIdJpg, btnIdPrint, _lblIdStatus });
 
         _pbIdSheet = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(226, 232, 240) };
         rightCard.Controls.Add(_pbIdSheet);
@@ -650,25 +660,20 @@ public sealed partial class MainForm
     {
         using var ofd = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
         if (ofd.ShowDialog() != DialogResult.OK) return;
-        var loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, 1800);
-        var cropped = _store.Settings.AutoCrop ? NativeEngine.AutoCropDocument(loaded) : new Bitmap(loaded);
-        loaded.Dispose();
-        var filtered = NativeEngine.EnhanceIdCardColor(cropped);
-        cropped.Dispose();
-
-        if (isFront)
+        Bitmap? loaded = null;
+        try
         {
-            _idFrontBmp?.Dispose();
-            _idFrontBmp = filtered;
-            _pbIdFront.Image = _idFrontBmp;
+            loaded = NativeEngine.LoadBitmapOriented(ofd.FileName, 1800);
+            var working = new Bitmap(loaded);
+            // Keep an untouched oriented copy. ID details should not be auto-enhanced or cropped.
+            if (isFront) { _idFrontSource?.Dispose(); _idFrontSource = loaded; }
+            else { _idBackSource?.Dispose(); _idBackSource = loaded; }
+            loaded = null;
+            SetIdCardSide(isFront, working);
         }
-        else
-        {
-            _idBackBmp?.Dispose();
-            _idBackBmp = filtered;
-            _pbIdBack.Image = _idBackBmp;
-        }
-        RefreshIdCardSheet();
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+        { MessageBox.Show(this, ex.Message, "camlab"); }
+        finally { loaded?.Dispose(); }
     }
 
     private void CropIdCardSide(bool isFront)
@@ -677,19 +682,7 @@ public sealed partial class MainForm
         if (target == null) return;
         using var dlg = new CropDialog(target, true);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.CroppedResult == null) return;
-        if (isFront)
-        {
-            _idFrontBmp?.Dispose();
-            _idFrontBmp = dlg.CroppedResult;
-            _pbIdFront.Image = _idFrontBmp;
-        }
-        else
-        {
-            _idBackBmp?.Dispose();
-            _idBackBmp = dlg.CroppedResult;
-            _pbIdBack.Image = _idBackBmp;
-        }
-        RefreshIdCardSheet();
+        SetIdCardSide(isFront, dlg.CroppedResult);
     }
 
     private void RefreshIdCardSheet()

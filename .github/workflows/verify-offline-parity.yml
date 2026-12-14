@@ -93,7 +93,7 @@ jobs:
         run: sh android/tests/host/test-hd-white-paper.sh
       - name: Verify paper whitening preserves pencil and colored stamps
         run: sh android/tests/host/test-document-whitening.sh
-      - name: Verify physical passport sheet layout
+      - name: Verify physical passport and ID-card sheet geometry
         run: sh android/tests/host/test-passport-sheet.sh
       - name: Verify searchable Android PDF output
         run: |
@@ -158,6 +158,9 @@ jobs:
       - name: Verify exact-size A4 passport PDF
         shell: pwsh
         run: dotnet run --project desktop/tests/passport-print/PassportPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP passport-print-smoke.pdf)
+      - name: Verify both exact-size ID-card A4 PDF layouts
+        shell: pwsh
+        run: dotnet run --project desktop/tests/id-card-print/IdCardPrintSmoke.csproj --configuration Release -- (Join-Path $env:RUNNER_TEMP id-card-stacked.pdf) (Join-Path $env:RUNNER_TEMP id-card-side-by-side.pdf)
       - name: Build Windows test package
         run: dotnet publish desktop/CamLabDesktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output desktop/publish
       - uses: actions/upload-artifact@v4

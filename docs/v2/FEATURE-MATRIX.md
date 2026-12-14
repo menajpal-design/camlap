@@ -42,3 +42,4 @@ complete across platforms.
 | 14 | Web opens/downloads original PDF bytes offline as read-only instead of saving a placeholder. | Durable PDF import, PDF-native editing and annotations. |
 | 8–10 | [Android/Web preserve recognized text structure in editable Word](PHASE-4.md); Windows derives cells for clear rectangular ruled tables with editable review and XLSX. | Exact layout fidelity, columns and complex tables on all platforms, plus representative handset/browser/native OCR coverage. |
 | 17–18 | [Exact passport photo print layout](PHASE-5-PASSPORT-PRINT.md) on Android, Web, and Windows; settings persisted and non-fitting combinations rejected. | Physical printer calibration, handset PDF inspection, and broader ID/studio feature parity. |
+| 16 | [Fixed-size front/back ID-1 PDF](PHASE-5-ID-PRINT.md) on Android, Web and Windows; reversible source handling. | Physical print, real camera fixtures and broader card editor parity. |

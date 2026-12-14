@@ -20,3 +20,4 @@ This records the existing product against the 20 requested features. It is not a
 - [Phase 4 editable structure and grid OCR](PHASE-4.md)
 
 - [Passport photo exact-size print layout](PHASE-5-PASSPORT-PRINT.md)
+- [ID card front/back fixed-size print](PHASE-5-ID-PRINT.md)
