@@ -1,0 +1,336 @@
+{
+  "ort": "1.19.2",
+  "inputs": [
+    "x"
+  ],
+  "outputs": [
+    "save_infer_model/scale_0.tmp_1"
+  ],
+  "init": 153.19999999995343,
+  "heap0": 35100000,
+  "heap": 35100000,
+  "cases": [
+    {
+      "name": "actual-complex",
+      "elapsed": 74.39999999990687,
+      "min": 0.000017996764654526487,
+      "max": 0.9999923706054688,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [
+        21203
+      ],
+      "strandExact": null,
+      "strandPixels": 0,
+      "regions": {
+        "face": {
+          "pixels": 11990,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 99.93,
+          "uncertain": 0.07
+        },
+        "clothes": {
+          "pixels": 4690,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hair": {
+          "pixels": 1705,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hairEdge": {
+          "pixels": 378,
+          "exactRgba": 99.74,
+          "replaced": 0.26,
+          "fg90": 81.75,
+          "uncertain": 17.99
+        },
+        "backLeft": {
+          "pixels": 10780,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        },
+        "backRight": {
+          "pixels": 10340,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        }
+      }
+    },
+    {
+      "name": "same-face-and-cloth-colors",
+      "elapsed": 61.10000000009313,
+      "min": 0.000028990343707846478,
+      "max": 0.9999926090240479,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [
+        21247
+      ],
+      "strandExact": null,
+      "strandPixels": 0,
+      "regions": {
+        "face": {
+          "pixels": 11990,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 99.93,
+          "uncertain": 0.07
+        },
+        "clothes": {
+          "pixels": 4690,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hair": {
+          "pixels": 1705,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hairEdge": {
+          "pixels": 378,
+          "exactRgba": 99.74,
+          "replaced": 0.26,
+          "fg90": 80.95,
+          "uncertain": 18.78
+        },
+        "backLeft": {
+          "pixels": 10780,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        },
+        "backRight": {
+          "pixels": 10340,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        }
+      }
+    },
+    {
+      "name": "weak-hair-edge",
+      "elapsed": 54.300000000046566,
+      "min": 0.000018929769794340245,
+      "max": 0.9999922513961792,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [
+        21282
+      ],
+      "strandExact": 5,
+      "strandPixels": 120,
+      "regions": {
+        "face": {
+          "pixels": 11990,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 99.93,
+          "uncertain": 0.07
+        },
+        "clothes": {
+          "pixels": 4690,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hair": {
+          "pixels": 1705,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "hairEdge": {
+          "pixels": 378,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 74.6,
+          "uncertain": 25.4
+        },
+        "backLeft": {
+          "pixels": 10780,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        },
+        "backRight": {
+          "pixels": 10340,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        },
+        "hairStrands": {
+          "pixels": 354,
+          "exactRgba": 3.67,
+          "replaced": 96.33,
+          "fg90": 0,
+          "uncertain": 3.67
+        }
+      }
+    },
+    {
+      "name": "two-separated",
+      "elapsed": 53.10000000009313,
+      "min": 0.000022401636670110747,
+      "max": 0.9999785423278809,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [
+        5536,
+        5566
+      ],
+      "strandExact": null,
+      "strandPixels": 0,
+      "regions": {
+        "leftFace": {
+          "pixels": 1599,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 94.31,
+          "uncertain": 5.69
+        },
+        "rightFace": {
+          "pixels": 1599,
+          "exactRgba": 99.25,
+          "replaced": 0.75,
+          "fg90": 79.55,
+          "uncertain": 19.7
+        },
+        "midBg": {
+          "pixels": 2665,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        }
+      }
+    },
+    {
+      "name": "two-touching",
+      "elapsed": 62.5,
+      "min": 0.000006438534455810441,
+      "max": 0.9999752044677734,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [
+        18071
+      ],
+      "strandExact": null,
+      "strandPixels": 0,
+      "regions": {
+        "leftFace": {
+          "pixels": 1599,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 100,
+          "uncertain": 0
+        },
+        "rightFace": {
+          "pixels": 1599,
+          "exactRgba": 100,
+          "replaced": 0,
+          "fg90": 91.99,
+          "uncertain": 8.01
+        },
+        "midBg": {
+          "pixels": 2665,
+          "exactRgba": 13.47,
+          "replaced": 86.53,
+          "fg90": 6.12,
+          "uncertain": 7.35
+        }
+      }
+    },
+    {
+      "name": "blank",
+      "elapsed": 59,
+      "min": 0.0010887396056205034,
+      "max": 0.06546428799629211,
+      "maxSumDev": 8.940696716308594e-8,
+      "components": [],
+      "strandExact": null,
+      "strandPixels": 0,
+      "regions": {
+        "entire": {
+          "pixels": 99720,
+          "exactRgba": 0,
+          "replaced": 100,
+          "fg90": 0,
+          "uncertain": 0
+        }
+      }
+    }
+  ],
+  "plainRefusal": {
+    "message": "মুখ ও পোশাক নিরাপদে আলাদা করা যায়নি। ভিন্ন রঙের একরঙা দেয়ালের সামনে আবার ছবি তুলুন, অথবা আসল পটভূমিই রাখুন। আগের ছবি বদলায়নি।",
+    "unchangedPreviewSHA256": "888f76d7ba9d1641ee20629c3f20b3a67fe00fbfc26e40ad749f636d506447d3"
+  },
+  "rssBeforeKiB": {
+    "browser-24": 214660,
+    "renderer-155": 144784,
+    "renderer-74": 447396,
+    "GPU-41": 70276,
+    "network.mojom.NetworkService-42": 84820
+  },
+  "rssAfterKiB": {
+    "browser-24": 216124,
+    "renderer-155": 698116,
+    "renderer-74": 447396,
+    "GPU-41": 81592,
+    "network.mojom.NetworkService-42": 84820
+  },
+  "runtimeResponses": [
+    [
+      "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/js/passport_studio.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/js/office_exporter.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/js/pdf_exporter.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/js/hd_image_export.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/__camlab_ocr/ort-wasm-simd-threaded.mjs",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/__camlab_ocr/ort-wasm-simd-threaded.wasm",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/__camlab_ocr/ort.min.js",
+      true
+    ],
+    [
+      "http://127.0.0.1:48308/__camlab_ocr/ort-wasm-simd-threaded.wasm",
+      true
+    ]
+  ],
+  "networkAttempts": []
+}

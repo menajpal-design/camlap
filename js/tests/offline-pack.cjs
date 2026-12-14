@@ -949,7 +949,10 @@ assert ws['B3'].value == 'Phone'
             await uploadPortrait(kind);
             const before = await rendered();
             await page.locator('#btn-magic-bg').click();
-            await page.waitForFunction(() => document.getElementById('passport-bg-status').textContent.includes('আলাদা করা যায়নি'));
+            await page.waitForFunction(() => {
+                const text = document.getElementById('passport-bg-status').textContent;
+                return text.includes('আলাদা করা যায়নি') && text.includes('আসল পটভূমিই রাখুন') && text.includes('আগের ছবি বদলায়নি');
+            });
             assert.equal(await rendered(), before);
             assert.equal(await page.evaluate(() => passportStudio.bgCutoutEnabled), false);
         }
