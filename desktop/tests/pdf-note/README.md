@@ -23,3 +23,14 @@ With a fresh fixture directory:
     python desktop/tests/pdf-note/fixtures.py check-rotation /tmp/camlab-rotate-fixtures
 
 The independent parser compares two directions on a page with an inherited 180° rotation, no-image searchable page text, byte-identical decoded page streams, crop/media boxes and existing annotations. On the unselected page rendering, only up to 1/255 channel rounding is allowed.
+
+## Highlight a PDF region
+Use **PDF Tools → PDF অঞ্চল হাইলাইট • নতুন কপি**, choose one page, and drag a rectangle on its proportional 10% grid or enter edge percentages measured from the visible crop's top-left. The grid is a **geometry schematic, not a page preview or text selector**. Check exact position in a PDF reader before relying on the output. The PDF contains one editable native `/Highlight` annotation with a quad and a yellow translucent appearance; it does not burn color into pixels or change the page content. It is not semantic text selection, freehand marking or redaction.
+
+This deliberately accepts only unrotated pages with ordinary PDF units and a valid visible crop inside the media box. Existing PDF editing safety rules reject encrypted, signed/certified, forms, automatic actions, scripts and interactive media. Invalid, tiny, or out-of-page selections are refused. Source and existing destination files are never overwritten. A PDF reader that supports annotation editing can move, edit or remove the new highlight.
+
+    python desktop/tests/pdf-note/fixtures.py make /tmp/camlab-highlight-fixtures
+    dotnet run --project desktop/tests/pdf-note/PdfNoteSmoke.csproj -- --highlight /tmp/camlab-highlight-fixtures
+    python desktop/tests/pdf-note/fixtures.py check-highlight /tmp/camlab-highlight-fixtures
+
+PyMuPDF checks precise crop-relative vertices, an actual painted pixel, all decoded page streams, searchable text and the prior note. It independently edits the highlight's comment/opacity, saves, then reads the updated native object back. This test does not rely on a Windows GUI.

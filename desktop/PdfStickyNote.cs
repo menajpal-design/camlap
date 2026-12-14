@@ -5,7 +5,7 @@ using PdfSharp.Pdf.IO;
 
 namespace CamLabDesktop;
 
-internal static class PdfStickyNote
+internal static partial class PdfStickyNote
 {
     internal const long MaxBytes = 32L * 1024 * 1024;
     internal const int MaxPages = 500, MaxText = 1000;

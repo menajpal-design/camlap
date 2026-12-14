@@ -1451,6 +1451,10 @@ public sealed partial class MainForm
         rotate.Click += async (_, _) => { rotate.Enabled = false; try { await OpenPdfCopyTool(rotate: true); } finally { if (!rotate.IsDisposed) rotate.Enabled = true; } };
         flow.Controls.Add(rotate);
 
+        var highlight = CreateOutlineButton("PDF অঞ্চল হাইলাইট • নতুন কপি", 340);
+        highlight.Click += async (_, _) => { highlight.Enabled = false; try { await OpenPdfRegionHighlight(); } finally { if (!highlight.IsDisposed) highlight.Enabled = true; } };
+        flow.Controls.Add(highlight);
+
         var btnAddImgs = CreateAccentButton("📂 একাধিক ছবি নির্বাচন করুন (Add Pages)", 340);
         btnAddImgs.Click += (s, e) =>
         {

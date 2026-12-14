@@ -58,6 +58,12 @@ if sys.argv[1] == "make":
         link_xref = page.get_links()[0]["xref"]
         doc.xref_set_key(link_xref, "A", "<< /S /Launch /F (sample.txt) >>")
         doc.save(folder / "nested-action.pdf")
+    with fitz.open(source) as doc:
+        doc.xref_set_key(doc[1].xref, "UserUnit", "2")
+        doc.save(folder / "user-unit.pdf")
+    with fitz.open(source) as doc:
+        doc.xref_set_key(doc[1].xref, "CropBox", "[-20 40 380 475]")
+        doc.save(folder / "out-of-media-crop.pdf")
 elif sys.argv[1] == "check":
     with fitz.open(source) as old, fitz.open(out) as new:
         assert len(old) == len(new) == 2
@@ -96,5 +102,38 @@ elif sys.argv[1] == "check-rotation":
                 assert max(abs(a - b) for a, b in zip(old_pixmap.samples, new_pixmap.samples)) <= 1
                 assert copy[1].rect.width == original[1].rect.height and copy[1].rect.height == original[1].rect.width
     print("Independent rotation parse: selected inherited 180° rotates left or right; other page retains its rotation and decoded content stream; searchable text, boxes and note retained.")
+elif sys.argv[1] == "check-highlight":
+    with fitz.open(source) as original, fitz.open(folder / "highlighted.pdf") as edited:
+        assert len(original) == len(edited) == 2
+        assert original.metadata["title"] == edited.metadata["title"]
+        for i in range(2):
+            a, b = original[i], edited[i]
+            assert a.read_contents() == b.read_contents()
+            assert a.get_text("words") == b.get_text("words")
+            assert a.cropbox == b.cropbox and a.mediabox == b.mediabox
+            assert a.rotation == b.rotation and a.get_images() == b.get_images()
+        page1, page2 = edited[0], edited[1]
+        assert not list(page1.annots() or [])
+        note, mark = list(page2.annots() or [])
+        assert note.type[1] == "Text" and note.info["content"] == "existing note"
+        assert mark.type[1] == "Highlight" and abs(mark.opacity - 0.36) < 0.001
+        for actual, expected in zip(mark.vertices, ((18.5, 43.5), (277.5, 43.5), (18.5, 65.25), (277.5, 65.25)), strict=True):
+            assert all(abs(v - q) < 0.05 for v, q in zip(actual, expected, strict=True)), mark.vertices
+        # Appearance actually changes a white interior pixel, without touching an outside pixel.
+        before, after = original[1].get_pixmap(), page2.get_pixmap()
+        assert before.pixel(260, 60) == (255, 255, 255)
+        assert after.pixel(260, 60)[2] < 235
+        assert before.pixel(300, 87) == after.pixel(300, 87)
+        # Independently edit then reopen the native annotation; no re-encoding the page.
+        mark.set_info(content="editable native highlight")
+        mark.update(opacity=.55)
+        edited.save(folder / "independently-edited-highlight.pdf")
+    with fitz.open(folder / "independently-edited-highlight.pdf") as reopened, fitz.open(source) as original:
+        page = reopened[1]
+        updated = [ann for ann in page.annots() if ann.type[1] == "Highlight"][0]
+        assert updated.info["content"] == "editable native highlight"
+        assert abs(updated.opacity - .55) < .001
+        assert page.read_contents() == original[1].read_contents()
+    print("Independent native Highlight: exact crop-relative quad, visible appearance, editable annotation and unchanged searchable page content.")
 else:
-    raise SystemExit("expected make, check, or check-rotation")
+    raise SystemExit("expected make, check, check-rotation, or check-highlight")

@@ -3,6 +3,61 @@ using PdfSharp.Pdf.IO;
 using System.Security.Cryptography;
 
 static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+if (args[0] == "--highlight")
+{
+    string folder = args[1], sourcePath = Path.Combine(folder, "source.pdf"),
+        destination = Path.Combine(folder, "highlighted.pdf");
+    var area = new PdfStickyNote.RegionPercent(5, 10, 75, 15);
+    var sourceHash = Hash(sourcePath);
+    using (var stream = File.OpenRead(sourcePath))
+    using (var document = PdfStickyNote.OpenForCopy(stream))
+    {
+        var page = PdfStickyNote.GetHighlightPageGeometry(document, 2);
+        if (page != new PdfStickyNote.PageGeometry(10, 40, 380, 475))
+            throw new Exception("Wrong visible box before mapping.");
+        var rect = PdfStickyNote.MapHighlightRegion(page, area);
+        if (rect != new PdfStickyNote.PageGeometry(28.5, 409.75, 287.5, 431.5))
+            throw new Exception("Incorrect crop-offset or Y-axis coordinate mapping.");
+        foreach (var invalid in new[] { new PdfStickyNote.RegionPercent(-1, 0, 25, 30),
+            new PdfStickyNote.RegionPercent(60, 5, 40, 20), new PdfStickyNote.RegionPercent(10, 10, 10.1m, 11) })
+        {
+            try { PdfStickyNote.SaveHighlightCopy(document, 2, invalid, destination); throw new Exception("Invalid area accepted"); }
+            catch (ArgumentException) { }
+            if (File.Exists(destination)) throw new Exception("Invalid region created an output copy.");
+        }
+        try { PdfStickyNote.SaveHighlightCopy(document, 3, area, destination); throw new Exception("Invalid page accepted"); }
+        catch (ArgumentOutOfRangeException) { }
+        try { PdfStickyNote.SaveHighlightCopy(document, 2, area, sourcePath); throw new Exception("Existing source overwritten"); }
+        catch (IOException) { }
+        PdfStickyNote.SaveHighlightCopy(document, 2, area, destination);
+    }
+    var copyHash = Hash(destination);
+    using (var stream = File.OpenRead(sourcePath))
+    using (var document = PdfStickyNote.OpenForCopy(stream))
+    {
+        try { PdfStickyNote.SaveHighlightCopy(document, 2, area, destination); throw new Exception("Existing copy overwritten"); }
+        catch (IOException) { }
+    }
+    if (Hash(sourcePath) != sourceHash || Hash(destination) != copyHash) throw new Exception("Existing bytes changed.");
+    foreach (string mode in new[] { "locked", "owner-only", "form", "signature-field", "cert-marker", "action-marker", "nested-action",
+        "rotation-source", "ambiguous-rotation", "user-unit", "out-of-media-crop" })
+    {
+        string path = Path.Combine(folder, mode + ".pdf"), denied = Path.Combine(folder, mode + "-highlight-denied.pdf");
+        string hash = Hash(path);
+        using var stream = File.OpenRead(path);
+        try
+        {
+            using var document = PdfStickyNote.OpenForCopy(stream);
+            PdfStickyNote.SaveHighlightCopy(document, 2, area, denied);
+            throw new Exception("Unsupported input accepted: " + mode);
+        }
+        catch (Exception ex) when (ex is PdfReaderException or NotSupportedException) { }
+        if (File.Exists(denied) || Hash(path) != hash) throw new Exception("Denied input generated output or altered bytes.");
+    }
+    Console.WriteLine("PDF highlight mapped to cropped page; source/copy immutability, invalid-area, active, signed, encrypted and transformed refusals passed.");
+    return;
+}
+
 if (args[0] == "--rotation")
 {
     string folder = args[1];
